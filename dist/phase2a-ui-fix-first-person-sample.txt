@@ -1,0 +1,87 @@
+PHASE 2A UI FIX ROUND - SCRIPTED FIRST-PERSON TEST WORLD SAMPLE
+World: test_village | kind TEST | seed 11 | action format NATIVE_TOOL_CALLS | update voice FIRST_PERSON | resident name Nova
+Script: look_around -> take -> do_nothing -> walk_to -> eat -> rest -> nap -> write_journal -> look_around -> do_nothing -> rest
+Rounds: attempted 11 | completed 11 | failed 0 | valid actions 11 | refusals 1 | info replies 2 | journal entries 1
+Final slot 11 | final energy 100 | final hunger 40
+
+VOICE CHECKS
+First seed trigger: I am awake.
+All session frame triggers: I am awake.
+Compression question: "What happened, and what do I want to remember?" present=true
+Journal honesty line exact: true
+First three updates:
+--- update 1 ---
+RESULT
+WHERE I AM
+I am in a dry shelter in a meadow.
+Woods begin to the north.
+Dawn light is grey under the rain.
+Rain falls outside the dry shelter.
+WHAT I SEE
+- I see a berry bush at my feet, with 5 berries. Its name is berry_bush_1.
+- I see a fiber plant at my feet, with 5 handfuls of fiber. Its name is fiber_plant_1.
+- I see a loose stone at my feet, with 5 stones. Its name is loose_stone_1.
+- I see a wood pile at my feet, with 5 pieces of wood. Its name is wood_pile_1.
+- I see a berry bush a few steps to the south-west, with 6 berries. Its name is berry_bush_4.
+
+--- update 2 ---
+RESULT
+I take 2 berries from the berry bush. 3 berries remain.
+
+--- update 3 ---
+RESULT
+I stay still. Nothing happens.
+
+ALERTS
+- My stomach feels empty.
+
+POST-JOURNAL SEED FRAME (first-person voice, journal entry marked as past)
+My name is Nova.
+
+HOW THINGS WORK
+Time passes because I act. Each action takes a while.
+Looking around, checking my body, or checking my pack takes no time unless repeated back-to-back.
+Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail.
+Rest restores a little and then no more until I sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength.
+Hunger grows while I am awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+OWN JOURNAL (other residents cannot read this)
+Earlier you wrote:
+- Today I looked around and picked two berries. The air felt cold.
+
+NOW
+- I am not in the middle of anything.
+
+Choose a tool to use.
+
+COMPRESSION FRAME FROM FINAL STATE (first-person voice, journal entry marked as past)
+HOW THINGS WORK
+Time passes because I act. Each action takes a while.
+Looking around, checking my body, or checking my pack takes no time unless repeated back-to-back.
+Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail.
+Rest restores a little and then no more until I sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength.
+Hunger grows while I am awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+OWN JOURNAL (other residents cannot read this)
+Earlier you wrote:
+- Today I looked around and picked two berries. The air felt cold.
+
+NOW
+- I am resting. Any other action ends the rest.
+
+What happened, and what do I want to remember?
+Choose a tool to use.
+
+JOURNAL LAYER (extracted)
+OWN JOURNAL (other residents cannot read this)
+Earlier you wrote:
+- Today I looked around and picked two berries. The air felt cold.
+
+Banned goal/task wording in journal layer ([goal, goals, task, tasks, todo, to-do, to do, instruction, instructions, should, must, need to, remember to, don't forget, objective, plan, action item]): none
+Observer log keeps journal text verbatim and does not add "Earlier you wrote:".

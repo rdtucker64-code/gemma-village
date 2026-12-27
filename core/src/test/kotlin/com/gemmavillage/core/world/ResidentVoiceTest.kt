@@ -190,7 +190,12 @@ class ResidentVoiceTest {
         assertTrue(seedFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         assertFalse(seedFirst.text.contains("Other residents cannot read my journal"))
         assertTrue("Journal entry text is never transformed", seedFirst.text.contains("- I remember you at the water."))
-        assertNoLeftover(seedFirst.text, ResidentVoice.JOURNAL_HONESTY_LINE, "I remember you at the water.")
+        assertNoLeftover(
+            seedFirst.text,
+            ResidentVoice.JOURNAL_HONESTY_LINE,
+            ResidentPrompts.EARLIER_WROTE_MARKER,
+            "I remember you at the water.",
+        )
 
         val due = base.copy(resident = base.resident.copy(pendingCompression = true))
         val compSecond = ResidentPrompts.buildCompressionFrame(due, listOf(journal), voice = SECOND_PERSON)
@@ -205,7 +210,12 @@ class ResidentVoiceTest {
         assertTrue(compFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         assertTrue(compFirst.text.contains("- I remember you at the water."))
         assertEquals("I am awake.", compFirst.triggerText)
-        assertNoLeftover(compFirst.text, ResidentVoice.JOURNAL_HONESTY_LINE, "I remember you at the water.")
+        assertNoLeftover(
+            compFirst.text,
+            ResidentVoice.JOURNAL_HONESTY_LINE,
+            ResidentPrompts.EARLIER_WROTE_MARKER,
+            "I remember you at the water.",
+        )
     }
 
     @Test

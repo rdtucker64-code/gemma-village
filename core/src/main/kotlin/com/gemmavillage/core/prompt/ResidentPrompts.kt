@@ -111,6 +111,8 @@ object ResidentPrompts {
             appendLine("If you write something that cannot be done here, nothing happens.")
         }.trimEnd()
     }
+    /** Marks each returned journal entry as something written in the past, never a goal or task. */
+    const val EARLIER_WROTE_MARKER = "Earlier you wrote:"
     const val NOW_HEADER = "NOW"
     const val ALERTS_HEADER = "ALERTS"
     const val EVENTS_HEADER = "SINCE YOU LAST REMEMBERED"
@@ -474,7 +476,7 @@ object ResidentPrompts {
         }
         for (entry in entries) {
             val text = entry.text.replace('\n', ' ').replace('\r', ' ').trim()
-            builder.append("\n- ").append(text)
+            builder.append("\n").append(EARLIER_WROTE_MARKER).append("\n- ").append(text)
         }
         return builder.toString()
     }

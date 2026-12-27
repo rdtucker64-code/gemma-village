@@ -69,6 +69,7 @@ import com.gemmavillage.core.world.InterventionRecord
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.ResidentUpdateVoice
+import com.gemmavillage.core.world.ResidentVoice
 import com.gemmavillage.core.world.WORLD_SIZE
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldGenerator
@@ -259,26 +260,18 @@ private fun WorldSetupCard(
             )
             val canCreate = (!ui.hasWorld || testMode) && installed.isNotEmpty()
             Text("Action format (locked at world creation)", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (option in ResidentActionFormat.entries) {
-                    if (option == actionFormat) {
-                        Button(onClick = { actionFormatName = option.name }, enabled = canCreate) { Text(option.label) }
-                    } else {
-                        OutlinedButton(onClick = { actionFormatName = option.name }, enabled = canCreate) { Text(option.label) }
-                    }
-                }
-            }
+            OptionButtons(
+                options = ResidentActionFormat.entries.map { it.name to it.label },
+                selected = actionFormat.name,
+                enabled = canCreate,
+            ) { actionFormatName = it }
             Text(actionFormat.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Update voice (locked at world creation)", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (option in ResidentUpdateVoice.entries) {
-                    if (option == updateVoice) {
-                        Button(onClick = { updateVoiceName = option.name }, enabled = canCreate) { Text(option.label) }
-                    } else {
-                        OutlinedButton(onClick = { updateVoiceName = option.name }, enabled = canCreate) { Text(option.label) }
-                    }
-                }
-            }
+            OptionButtons(
+                options = ResidentUpdateVoice.entries.map { it.name to it.label },
+                selected = updateVoice.name,
+                enabled = canCreate,
+            ) { updateVoiceName = it }
             Text(updateVoice.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (installed.isEmpty()) {
                 Text(
@@ -302,15 +295,11 @@ private fun WorldSetupCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text("Backend", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (option in selected.backends) {
-                        if (option == backend) {
-                            Button(onClick = { backendName = option.name }, enabled = canCreate) { Text(option.label) }
-                        } else {
-                            OutlinedButton(onClick = { backendName = option.name }, enabled = canCreate) { Text(option.label) }
-                        }
-                    }
-                }
+                OptionButtons(
+                    options = selected.backends.map { it.name to it.label },
+                    selected = backend?.name.orEmpty(),
+                    enabled = canCreate,
+                ) { backendName = it }
             }
             CreationSection(
                 title = "Model parameters",
@@ -476,13 +465,23 @@ private fun WorldSetupCard(
             }
             }
             CreationSection(
-                title = "Advanced model",
+                title = "Prompt builder",
                 subtitle = "Editable prompt text, tools visible/hidden, offered verbs, save as new default",
                 expanded = promptExpanded,
                 onToggle = { promptExpanded = !promptExpanded },
             ) {
+                val defaultTrigger = when (updateVoice) {
+                    ResidentUpdateVoice.NAME_ADDRESSED -> when (nameMode) {
+                        "BLANK" -> ResidentVoice.trigger(updateVoice, "")
+                        "CUSTOM" -> ResidentVoice.trigger(updateVoice, customName.trim().ifBlank { "Name" })
+                        else -> ResidentVoice.trigger(updateVoice, "Name")
+                    }
+                    else -> ResidentVoice.trigger(updateVoice, "")
+                }
                 AdvancedPromptPanel(
                     prompts = promptConfig,
+                    voice = updateVoice,
+                    defaultTrigger = defaultTrigger,
                     enabled = canCreate,
                     status = promptStatus,
                     onChange = { promptConfig = it.normalized(); promptStatus = null },

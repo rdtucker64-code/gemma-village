@@ -1,17 +1,24 @@
 package com.gemmavillage.app.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -31,12 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.BodyRuleToggles
 import com.gemmavillage.core.config.ItemSize
 import com.gemmavillage.core.config.Phenomenon
-import com.gemmavillage.core.config.PhenomenonNames
 import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.SizeRules
 import com.gemmavillage.core.config.ThingNames
@@ -45,6 +53,8 @@ import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.config.WorldGenConfig
 import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.ItemKind
+import com.gemmavillage.core.world.ResidentUpdateVoice
+import com.gemmavillage.core.world.ResidentVoice
 import com.gemmavillage.core.world.itemLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -93,55 +103,234 @@ fun CreationSection(
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Compact field building blocks: each item shows its label and control with the value right
+// under it. Small boxes only, never full-width text areas.
+// ---------------------------------------------------------------------------------------------
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ConfigTextField(
-    label: String,
-    value: String,
-    enabled: Boolean,
-    singleLine: Boolean = true,
-    supporting: String? = null,
-    onChange: (String) -> Unit,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(label) },
-        singleLine = singleLine,
-        enabled = enabled,
-        supportingText = supporting?.let { { Text(it, style = MaterialTheme.typography.bodySmall) } },
+fun CompactFlow(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
     )
 }
 
 @Composable
-fun ConfigNumberField(
+fun CompactItem(
+    modifier: Modifier = Modifier.width(156.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun compactInputColors(enabled: Boolean): androidx.compose.ui.graphics.Color =
+    if (enabled) MaterialTheme.colorScheme.onSurface
+    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+
+@Composable
+private fun CompactInputBox(
+    enabled: Boolean,
+    modifier: Modifier = Modifier.width(78.dp),
+    content: @Composable () -> Unit,
+) {
+    val borderColor = if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant
+    Box(
+        modifier = modifier
+            .border(1.dp, borderColor, RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        content()
+    }
+}
+
+/** Small label above a small number box. The value sits directly under its label. */
+@Composable
+fun CompactNumberField(
     label: String,
     value: Int,
     enabled: Boolean,
+    modifier: Modifier = Modifier.width(156.dp),
     onChange: (Int) -> Unit,
 ) {
     var text by remember { mutableStateOf(value.toString()) }
     LaunchedEffect(value) {
         if (text.toIntOrNull() != value) text = value.toString()
     }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { raw ->
-            val clean = buildString {
-                raw.forEachIndexed { index, ch ->
-                    if (ch.isDigit() || (ch == '-' && index == 0)) append(ch)
-                }
-            }.take(6)
-            text = clean
-            clean.toIntOrNull()?.let(onChange)
-        },
-        label = { Text(label) },
-        singleLine = true,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    CompactItem(modifier) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        CompactInputBox(enabled) {
+            BasicTextField(
+                value = text,
+                onValueChange = { raw ->
+                    val clean = buildString {
+                        raw.forEachIndexed { index, ch ->
+                            if (ch.isDigit() || (ch == '-' && index == 0)) append(ch)
+                        }
+                    }.take(6)
+                    text = clean
+                    clean.toIntOrNull()?.let(onChange)
+                },
+                singleLine = true,
+                enabled = enabled,
+                textStyle = MaterialTheme.typography.bodySmall.copy(color = compactInputColors(enabled)),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
+/** Small label above a small text box. */
+@Composable
+fun CompactTextField(
+    label: String,
+    value: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier.width(156.dp),
+    singleLine: Boolean = true,
+    onChange: (String) -> Unit,
+) {
+    CompactItem(modifier) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        CompactTextFieldBox(enabled, Modifier.fillMaxWidth()) {
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = singleLine,
+                enabled = enabled,
+                textStyle = MaterialTheme.typography.bodySmall.copy(color = compactInputColors(enabled)),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactTextFieldBox(
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val borderColor = if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant
+    Box(
+        modifier = modifier
+            .border(1.dp, borderColor, RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        content()
+    }
+}
+
+/** Compact toggle: label on the left, switch on the right. */
+@Composable
+fun CompactToggle(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    width: Dp = 156.dp,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.width(width),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+@Composable
+private fun CompactOptionButton(
+    text: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val padding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+    if (selected) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            contentPadding = padding,
+            modifier = Modifier.height(36.dp),
+        ) { Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            contentPadding = padding,
+            modifier = Modifier.height(36.dp),
+        ) { Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
+    }
+}
+
+/** Options wrap onto new lines so every choice stays visible on a narrow phone screen. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun OptionButtons(
+    options: List<Pair<String, String>>,
+    selected: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for ((value, text) in options) {
+            CompactOptionButton(text, value == selected, enabled) { onSelect(value) }
+        }
+    }
+}
+
+/** Compact choice: label above, small option buttons directly underneath (they wrap). */
+@Composable
+fun ChoiceRow(
+    label: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OptionButtons(options, selected, enabled, onSelect)
+    }
+}
+
+/** Compact label + value on one small line, slider directly underneath. */
 @Composable
 fun ConfigSliderRow(
     label: String,
@@ -162,61 +351,107 @@ fun ConfigSliderRow(
                 valueRange = min..max,
                 steps = steps.coerceAtLeast(0),
                 enabled = enabled,
+                modifier = Modifier.height(32.dp),
             )
         }
     }
 }
 
 @Composable
-fun ChoiceRow(
+fun ToggleRow(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    CompactToggle(label = label, checked = checked, enabled = enabled, width = 220.dp, onChange = onChange)
+}
+
+/**
+ * Prompt or sensation text field: shows a small preview of the current text (or the built-in
+ * default) with an Edit button. Edit opens the text editor dialog to edit and save.
+ */
+@Composable
+fun PreviewEditField(
     label: String,
-    options: List<Pair<String, String>>,
-    selected: String,
+    value: String,
+    defaultPreview: String,
     enabled: Boolean,
-    onSelect: (String) -> Unit,
+    supporting: String? = null,
+    onSave: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.bodySmall)
+    var editing by remember { mutableStateOf(false) }
+    val cleanDefault = defaultPreview.replace(Regex("\\s+"), " ").trim()
+    val cleanValue = value.replace(Regex("\\s+"), " ").trim()
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            for ((value, text) in options) {
-                if (value == selected) {
-                    Button(
-                        onClick = { onSelect(value) },
-                        enabled = enabled,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) { Text(text, maxLines = 1) }
-                } else {
-                    OutlinedButton(
-                        onClick = { onSelect(value) },
-                        enabled = enabled,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) { Text(text, maxLines = 1) }
-                }
-            }
+            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            OutlinedButton(
+                onClick = { editing = true },
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                modifier = Modifier.height(34.dp),
+            ) { Text("Edit", style = MaterialTheme.typography.bodySmall) }
+        }
+        Text(
+            if (cleanValue.isEmpty()) "Default: $cleanDefault" else cleanValue,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (cleanValue.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+            else MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!supporting.isNullOrBlank()) {
+            Text(
+                supporting,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
-}
-
-@Composable
-fun ToggleRow(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    if (editing) {
+        var draft by remember(value) { mutableStateOf(value) }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text(label) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        singleLine = false,
+                        minLines = 4,
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Leave blank to use the default. Default: $cleanDefault",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSave(draft)
+                        editing = false
+                    },
+                    enabled = enabled,
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 
-/** Advanced model: editable prompt text, visible/hidden verbs, offered verbs, save/reset defaults. */
+/** Prompt builder: previews with Edit buttons, visible/hidden verbs, offered verbs, save/reset. */
 @Composable
 fun AdvancedPromptPanel(
     prompts: PromptConfig,
+    voice: ResidentUpdateVoice,
+    defaultTrigger: String,
     enabled: Boolean,
     status: String?,
     onChange: (PromptConfig) -> Unit,
@@ -231,41 +466,45 @@ fun AdvancedPromptPanel(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        ConfigTextField(
-            label = "Seed frame text (blank = generated frame)",
+        PreviewEditField(
+            label = "Seed frame text",
             value = prompts.seedFrameOverride,
+            defaultPreview = "generated seed frame: name, rules, own journal, now, alerts",
             enabled = enabled,
-            singleLine = false,
             supporting = "A non-blank value replaces the generated seed frame body. {name} becomes the resident name.",
-            onChange = { onChange(prompts.copy(seedFrameOverride = it)) },
+            onSave = { onChange(prompts.copy(seedFrameOverride = it)) },
         )
-        ConfigTextField(
-            label = "Order line (blank = default)",
+        PreviewEditField(
+            label = "Order line",
             value = prompts.orderLine,
+            defaultPreview = PromptConfig.DEFAULT_ORDER_LINE,
             enabled = enabled,
-            supporting = "Default: \"${PromptConfig.DEFAULT_ORDER_LINE}\". Used in native frames.",
-            onChange = { onChange(prompts.copy(orderLine = it)) },
+            supporting = "Used in native frames. Blank = default.",
+            onSave = { onChange(prompts.copy(orderLine = it)) },
         )
-        ConfigTextField(
-            label = "Journal question (blank = default)",
+        PreviewEditField(
+            label = "Journal question",
             value = prompts.journalQuestion,
+            defaultPreview = ResidentVoice.journalQuestion(voice),
             enabled = enabled,
-            supporting = "Default (second/name voice): \"What happened, and what do you want to remember?\"",
-            onChange = { onChange(prompts.copy(journalQuestion = it)) },
+            supporting = "Compression frame question, verbatim in every voice. Blank = default for the locked voice.",
+            onSave = { onChange(prompts.copy(journalQuestion = it)) },
         )
-        ConfigTextField(
-            label = "Journal honesty line (blank = default exact line)",
+        PreviewEditField(
+            label = "Journal honesty line",
             value = prompts.journalHonestyLine,
+            defaultPreview = PromptConfig.DEFAULT_HONESTY_LINE,
             enabled = enabled,
-            supporting = "Default: \"${PromptConfig.DEFAULT_HONESTY_LINE}\". Stays exact in first-person voice.",
-            onChange = { onChange(prompts.copy(journalHonestyLine = it)) },
+            supporting = "Stays exact in first-person voice. Blank = default.",
+            onSave = { onChange(prompts.copy(journalHonestyLine = it)) },
         )
-        ConfigTextField(
-            label = "Trigger text (blank = default per voice)",
+        PreviewEditField(
+            label = "Trigger text",
             value = prompts.triggerText,
+            defaultPreview = defaultTrigger,
             enabled = enabled,
-            supporting = "Default: second/name \"You are awake.\" / \"Name, you are awake.\"; first person \"I am awake.\"",
-            onChange = { onChange(prompts.copy(triggerText = it)) },
+            supporting = "First message after a seed or compression frame, verbatim in every voice. Blank = default for the locked voice.",
+            onSave = { onChange(prompts.copy(triggerText = it)) },
         )
         Text("Tools visible / hidden and offered verbs", style = MaterialTheme.typography.labelLarge)
         for (verb in PromptConfig.ALL_OFFERABLE) {
@@ -319,17 +558,17 @@ fun AdvancedPromptPanel(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedButton(
                 onClick = onSaveDefault,
-                enabled = enabled || true,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            ) { Text("Save prompt set as new default", maxLines = 1) }
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) { Text("Save prompt set as new default", style = MaterialTheme.typography.bodySmall) }
             OutlinedButton(
                 onClick = onResetFactory,
                 enabled = true,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            ) { Text("Reset prompts to factory defaults", maxLines = 1) }
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) { Text("Reset prompts to factory defaults", style = MaterialTheme.typography.bodySmall) }
         }
         if (!status.isNullOrBlank()) {
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -356,77 +595,94 @@ fun WorldGenerationPanel(
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Thing names (blank resets a name to its default)", style = MaterialTheme.typography.labelLarge)
-        for ((key, default) in ThingNames.EDITABLE_LABELS) {
-            ConfigTextField(
-                label = key,
-                value = gen.names.label(key, default),
-                enabled = enabled,
-                onChange = { text ->
-                    val next = if (text.isBlank()) gen.names.reset(key) else gen.names.withLabel(key, text)
-                    updateGen(gen.copy(names = next))
-                },
-            )
-        }
-        for (phenomenon in Phenomenon.entries) {
-            ConfigTextField(
-                label = "phenomenon.${phenomenon.key}",
-                value = worldConfig.phenomena.labelFor(phenomenon),
-                enabled = enabled,
-                onChange = { text ->
-                    val next = if (text.isBlank()) worldConfig.phenomena.reset(phenomenon)
-                    else worldConfig.phenomena.withLabel(phenomenon, text)
-                    runCatching { onWorldChange(worldConfig.copy(phenomena = next)) }
-                },
-            )
+        CompactFlow {
+            for ((key, default) in ThingNames.EDITABLE_LABELS) {
+                CompactTextField(
+                    label = key,
+                    value = gen.names.label(key, default),
+                    enabled = enabled,
+                    onChange = { text ->
+                        val next = if (text.isBlank()) gen.names.reset(key) else gen.names.withLabel(key, text)
+                        updateGen(gen.copy(names = next))
+                    },
+                )
+            }
+            for (phenomenon in Phenomenon.entries) {
+                CompactTextField(
+                    label = "phenomenon.${phenomenon.key}",
+                    value = worldConfig.phenomena.labelFor(phenomenon),
+                    enabled = enabled,
+                    onChange = { text ->
+                        val next = if (text.isBlank()) worldConfig.phenomena.reset(phenomenon)
+                        else worldConfig.phenomena.withLabel(phenomenon, text)
+                        runCatching { onWorldChange(worldConfig.copy(phenomena = next)) }
+                    },
+                )
+            }
         }
         Text("What is safe to eat and food values", style = MaterialTheme.typography.labelLarge)
-        for (item in ItemKind.entries) {
-            ToggleRow(
-                label = "${gen.itemLabel(item)} (${item.id}) safe to eat",
-                checked = gen.food.isEdible(item.id),
-                enabled = enabled,
-            ) { on ->
-                runCatching { updateGen(gen.copy(food = gen.food.withEdible(item.id, on))) }
+        CompactFlow {
+            for (item in ItemKind.entries) {
+                Column(
+                    modifier = Modifier.width(176.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    CompactToggle(
+                        label = "${gen.itemLabel(item)} (${item.id}) safe to eat",
+                        checked = gen.food.isEdible(item.id),
+                        enabled = enabled,
+                        width = 176.dp,
+                    ) { on ->
+                        runCatching { updateGen(gen.copy(food = gen.food.withEdible(item.id, on))) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CompactNumberField(
+                            label = "${item.id} hunger delta",
+                            value = gen.food.hungerFor(item.id, bodyConfig),
+                            enabled = enabled,
+                            modifier = Modifier.width(85.dp),
+                            onChange = { value ->
+                                runCatching { updateGen(gen.copy(food = gen.food.withHunger(item.id, value))) }
+                            },
+                        )
+                        CompactNumberField(
+                            label = "${item.id} health delta",
+                            value = gen.food.healthFor(item.id, bodyConfig),
+                            enabled = enabled,
+                            modifier = Modifier.width(85.dp),
+                            onChange = { value ->
+                                runCatching { updateGen(gen.copy(food = gen.food.withHealth(item.id, value))) }
+                            },
+                        )
+                    }
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ConfigNumberField(
-                    label = "${item.id} hunger delta",
-                    value = gen.food.hungerFor(item.id, bodyConfig),
+        }
+        Text("Weather frequencies: day weights (each block must total above zero)", style = MaterialTheme.typography.labelLarge)
+        CompactFlow {
+            for (phenomenon in WeatherFrequencies.DAY_ORDER) {
+                CompactNumberField(
+                    label = phenomenon.key,
+                    value = gen.weatherFrequencies.dayWeight(phenomenon),
                     enabled = enabled,
                     onChange = { value ->
-                        runCatching { updateGen(gen.copy(food = gen.food.withHunger(item.id, value))) }
-                    },
-                )
-                ConfigNumberField(
-                    label = "${item.id} health delta",
-                    value = gen.food.healthFor(item.id, bodyConfig),
-                    enabled = enabled,
-                    onChange = { value ->
-                        runCatching { updateGen(gen.copy(food = gen.food.withHealth(item.id, value))) }
+                        runCatching { updateGen(gen.copy(weatherFrequencies = gen.weatherFrequencies.withDay(phenomenon, value))) }
                     },
                 )
             }
         }
-        Text("Weather frequencies (weights; each block must total above zero)", style = MaterialTheme.typography.labelLarge)
-        for (phenomenon in WeatherFrequencies.DAY_ORDER) {
-            ConfigNumberField(
-                label = "day weight · ${phenomenon.key}",
-                value = gen.weatherFrequencies.dayWeight(phenomenon),
-                enabled = enabled,
-                onChange = { value ->
-                    runCatching { updateGen(gen.copy(weatherFrequencies = gen.weatherFrequencies.withDay(phenomenon, value))) }
-                },
-            )
-        }
-        for (phenomenon in WeatherFrequencies.NIGHT_ORDER) {
-            ConfigNumberField(
-                label = "night weight · ${phenomenon.key}",
-                value = gen.weatherFrequencies.nightWeight(phenomenon),
-                enabled = enabled,
-                onChange = { value ->
-                    runCatching { updateGen(gen.copy(weatherFrequencies = gen.weatherFrequencies.withNight(phenomenon, value))) }
-                },
-            )
+        Text("Weather frequencies: night weights", style = MaterialTheme.typography.labelLarge)
+        CompactFlow {
+            for (phenomenon in WeatherFrequencies.NIGHT_ORDER) {
+                CompactNumberField(
+                    label = phenomenon.key,
+                    value = gen.weatherFrequencies.nightWeight(phenomenon),
+                    enabled = enabled,
+                    onChange = { value ->
+                        runCatching { updateGen(gen.copy(weatherFrequencies = gen.weatherFrequencies.withNight(phenomenon, value))) }
+                    },
+                )
+            }
         }
         Text(
             "Weather totals: day ${WeatherFrequencies.DAY_ORDER.sumOf { gen.weatherFrequencies.dayWeight(it) }} | " +
@@ -456,18 +712,26 @@ fun WorldGenerationPanel(
             selected = gen.minutesPerActionReply.toString(),
             enabled = enabled,
         ) { selected -> runCatching { updateGen(gen.copy(minutesPerActionReply = selected.toInt())) } }
-        ConfigNumberField(
-            label = "Perception radius (tiles)",
-            value = bodyConfig.sightRadius,
-            enabled = enabled,
-            onChange = { value -> updateBody(bodyConfig.copy(sightRadius = value.coerceIn(1, 16))) },
-        )
-        ConfigNumberField(
-            label = "Take reach (tiles)",
-            value = bodyConfig.takeReachTiles,
-            enabled = enabled,
-            onChange = { value -> updateBody(bodyConfig.copy(takeReachTiles = value.coerceAtLeast(0))) },
-        )
+        CompactFlow {
+            CompactNumberField(
+                label = "Perception radius (tiles)",
+                value = bodyConfig.sightRadius,
+                enabled = enabled,
+                onChange = { value -> updateBody(bodyConfig.copy(sightRadius = value.coerceIn(1, 16))) },
+            )
+            CompactNumberField(
+                label = "Take reach (tiles)",
+                value = bodyConfig.takeReachTiles,
+                enabled = enabled,
+                onChange = { value -> updateBody(bodyConfig.copy(takeReachTiles = value.coerceAtLeast(0))) },
+            )
+            CompactToggle(
+                label = "Depletion on take (stored for 2B)",
+                checked = gen.depletionEnabled,
+                enabled = enabled,
+                width = 176.dp,
+            ) { on -> runCatching { updateGen(gen.copy(depletionEnabled = on)) } }
+        }
         ConfigSliderRow(
             label = "Resource scarcity (stored for 2B)",
             valueText = String.format(Locale.US, "%.0f%%", gen.resourceScarcity * 100.0),
@@ -493,11 +757,6 @@ fun WorldGenerationPanel(
             max = 5f,
             enabled = enabled,
         ) { raw -> runCatching { updateGen(gen.copy(yieldPerTake = ((raw * 2f).roundToInt() / 2f).toDouble())) } }
-        ToggleRow(
-            label = "Depletion on take (stored for 2B)",
-            checked = gen.depletionEnabled,
-            enabled = enabled,
-        ) { on -> runCatching { updateGen(gen.copy(depletionEnabled = on)) } }
         Text(
             "Item sizes and size conditions (stored for 2B; enforced in Phase 2B)",
             style = MaterialTheme.typography.labelLarge,
@@ -510,18 +769,6 @@ fun WorldGenerationPanel(
                 enabled = enabled,
             ) { selected -> runCatching { updateGen(gen.withSize(item.id, ItemSize.fromStored(selected))) } }
         }
-        ConfigNumberField(
-            label = "Pack capacity (size units, 2B)",
-            value = gen.sizeRules.packCapacity,
-            enabled = enabled,
-            onChange = { value -> runCatching { updateGen(gen.copy(sizeRules = gen.sizeRules.copy(packCapacity = value))) } },
-        )
-        ConfigNumberField(
-            label = "Carry limit (most items, 2B)",
-            value = gen.sizeRules.carryLimit,
-            enabled = enabled,
-            onChange = { value -> runCatching { updateGen(gen.copy(sizeRules = gen.sizeRules.copy(carryLimit = value))) } },
-        )
         ChoiceRow(
             label = "Not-takeable size (this size and larger, 2B)",
             options = ItemSize.entries.map { it.name to it.label },
@@ -530,13 +777,27 @@ fun WorldGenerationPanel(
         ) { selected ->
             runCatching { updateGen(gen.copy(sizeRules = SizeRules(gen.sizeRules.packCapacity, gen.sizeRules.carryLimit, ItemSize.fromStored(selected)))) }
         }
+        CompactFlow {
+            CompactNumberField(
+                label = "Pack capacity (size units, 2B)",
+                value = gen.sizeRules.packCapacity,
+                enabled = enabled,
+                onChange = { value -> runCatching { updateGen(gen.copy(sizeRules = gen.sizeRules.copy(packCapacity = value))) } },
+            )
+            CompactNumberField(
+                label = "Carry limit (most items, 2B)",
+                value = gen.sizeRules.carryLimit,
+                enabled = enabled,
+                onChange = { value -> runCatching { updateGen(gen.copy(sizeRules = gen.sizeRules.copy(carryLimit = value))) } },
+            )
+        }
         Text(
             "Item sizes, pack capacity, carry limit, not-takeable, yield per take, depletion, scarcity, " +
                 "and regrowth are saved with the world now. Their systems arrive in Phase 2B and are not enforced in 2A.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedButton(onClick = onReset, enabled = true) { Text("Reset world parameters to defaults") }
+        OutlinedButton(onClick = onReset, enabled = true) { Text("Reset world parameters to defaults", style = MaterialTheme.typography.bodySmall) }
     }
 }
 
@@ -556,55 +817,74 @@ fun BodyParametersPanel(
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Stat names", style = MaterialTheme.typography.labelLarge)
-        for ((key, default) in listOf("energy" to "Energy", "hunger" to "Hunger", "health" to "Health")) {
-            ConfigTextField(
-                label = "stat name · $key",
-                value = body.statName(key, default),
-                enabled = enabled,
-                onChange = { text ->
-                    val next = if (text.isBlank()) body.copy(statNames = body.statNames - key) else body.withStatName(key, text)
-                    runCatching { onBodyChange(next) }
-                },
-            )
+        CompactFlow {
+            for ((key, default) in listOf("energy" to "Energy", "hunger" to "Hunger", "health" to "Health")) {
+                CompactTextField(
+                    label = "stat name · $key",
+                    value = body.statName(key, default),
+                    enabled = enabled,
+                    modifier = Modifier.width(130.dp),
+                    onChange = { text ->
+                        val next = if (text.isBlank()) body.copy(statNames = body.statNames - key) else body.withStatName(key, text)
+                        runCatching { onBodyChange(next) }
+                    },
+                )
+            }
         }
         Text("Starting values and depletion", style = MaterialTheme.typography.labelLarge)
-        ConfigNumberField("Start ${body.statName("energy", "Energy")}", body.startEnergy, enabled) { v -> update(body.copy(startEnergy = v.coerceIn(0, 100))) }
-        ConfigNumberField("Start ${body.statName("hunger", "Hunger")}", body.startHunger, enabled) { v -> update(body.copy(startHunger = v.coerceIn(0, 100))) }
-        ConfigNumberField("Start ${body.statName("health", "Health")}", body.startHealth, enabled) { v -> update(body.copy(startHealth = v.coerceIn(body.healthFloor, 100))) }
-        ConfigNumberField("Energy drain per turn while awake", body.awakeEnergyDrain, enabled) { v -> update(body.copy(awakeEnergyDrain = v.coerceAtLeast(0))) }
-        ConfigNumberField("Energy drain every N awake turns", body.awakeEnergyDrainEveryTurns, enabled) { v -> update(body.copy(awakeEnergyDrainEveryTurns = v.coerceAtLeast(1))) }
-        ConfigNumberField("Hunger gain per turn while awake", body.hungerPerTurn, enabled) { v -> update(body.copy(hungerPerTurn = v.coerceAtLeast(0))) }
-        ConfigNumberField("Hunger gain every N awake turns", body.hungerGainEveryTurns, enabled) { v -> update(body.copy(hungerGainEveryTurns = v.coerceAtLeast(1))) }
-        ToggleRow("${body.statName("energy", "Energy")} on", energyEnabled, enabled) { on -> onTogglesChange(BodyRuleToggles(energyEnabled = on, hungerEnabled = hungerEnabled)) }
-        ToggleRow("${body.statName("hunger", "Hunger")} on", hungerEnabled, enabled) { on -> onTogglesChange(BodyRuleToggles(energyEnabled = energyEnabled, hungerEnabled = on)) }
+        CompactFlow {
+            CompactNumberField("Start ${body.statName("energy", "Energy")}", body.startEnergy, enabled) { v -> update(body.copy(startEnergy = v.coerceIn(0, 100))) }
+            CompactNumberField("Start ${body.statName("hunger", "Hunger")}", body.startHunger, enabled) { v -> update(body.copy(startHunger = v.coerceIn(0, 100))) }
+            CompactNumberField("Start ${body.statName("health", "Health")}", body.startHealth, enabled) { v -> update(body.copy(startHealth = v.coerceIn(body.healthFloor, 100))) }
+            CompactNumberField("Energy drain per turn while awake", body.awakeEnergyDrain, enabled) { v -> update(body.copy(awakeEnergyDrain = v.coerceAtLeast(0))) }
+            CompactNumberField("Energy drain every N awake turns", body.awakeEnergyDrainEveryTurns, enabled) { v -> update(body.copy(awakeEnergyDrainEveryTurns = v.coerceAtLeast(1))) }
+            CompactNumberField("Hunger gain per turn while awake", body.hungerPerTurn, enabled) { v -> update(body.copy(hungerPerTurn = v.coerceAtLeast(0))) }
+            CompactNumberField("Hunger gain every N awake turns", body.hungerGainEveryTurns, enabled) { v -> update(body.copy(hungerGainEveryTurns = v.coerceAtLeast(1))) }
+            CompactToggle(
+                label = "${body.statName("energy", "Energy")} on",
+                checked = energyEnabled,
+                enabled = enabled,
+                width = 110.dp,
+            ) { on -> onTogglesChange(BodyRuleToggles(energyEnabled = on, hungerEnabled = hungerEnabled)) }
+            CompactToggle(
+                label = "${body.statName("hunger", "Hunger")} on",
+                checked = hungerEnabled,
+                enabled = enabled,
+                width = 110.dp,
+            ) { on -> onTogglesChange(BodyRuleToggles(energyEnabled = energyEnabled, hungerEnabled = on)) }
+        }
         Text("Effort costs per verb", style = MaterialTheme.typography.labelLarge)
-        ConfigNumberField("Walk energy per tile", body.walkEnergyPerTile, enabled) { v -> update(body.copy(walkEnergyPerTile = v.coerceAtLeast(0))) }
-        ConfigNumberField("Walk minimum energy", body.walkMinEnergy, enabled) { v -> update(body.copy(walkMinEnergy = v.coerceAtLeast(0))) }
-        ConfigNumberField("Walk tiles per turn", body.walkTilesPerTurn, enabled) { v -> update(body.copy(walkTilesPerTurn = v.coerceAtLeast(1))) }
-        ConfigNumberField("Take energy", body.takeEnergy, enabled) { v -> update(body.copy(takeEnergy = v.coerceAtLeast(0))) }
-        ConfigNumberField("Eat energy", body.eatEnergy, enabled) { v -> update(body.copy(eatEnergy = v.coerceAtLeast(0))) }
-        ConfigNumberField("Non-food eat energy", body.nonFoodEatEnergy, enabled) { v -> update(body.copy(nonFoodEatEnergy = v.coerceAtLeast(0))) }
-        ConfigNumberField("Rain effort extra", body.rainEffortExtra, enabled) { v -> update(body.copy(rainEffortExtra = v.coerceAtLeast(0))) }
-        ConfigNumberField("Do-nothing energy cost", body.doNothingEnergyCost, enabled) { v -> update(body.copy(doNothingEnergyCost = v.coerceAtLeast(0))) }
+        CompactFlow {
+            CompactNumberField("Walk energy per tile", body.walkEnergyPerTile, enabled) { v -> update(body.copy(walkEnergyPerTile = v.coerceAtLeast(0))) }
+            CompactNumberField("Walk minimum energy", body.walkMinEnergy, enabled) { v -> update(body.copy(walkMinEnergy = v.coerceAtLeast(0))) }
+            CompactNumberField("Walk tiles per turn", body.walkTilesPerTurn, enabled) { v -> update(body.copy(walkTilesPerTurn = v.coerceAtLeast(1))) }
+            CompactNumberField("Take energy", body.takeEnergy, enabled) { v -> update(body.copy(takeEnergy = v.coerceAtLeast(0))) }
+            CompactNumberField("Eat energy", body.eatEnergy, enabled) { v -> update(body.copy(eatEnergy = v.coerceAtLeast(0))) }
+            CompactNumberField("Non-food eat energy", body.nonFoodEatEnergy, enabled) { v -> update(body.copy(nonFoodEatEnergy = v.coerceAtLeast(0))) }
+            CompactNumberField("Rain effort extra", body.rainEffortExtra, enabled) { v -> update(body.copy(rainEffortExtra = v.coerceAtLeast(0))) }
+            CompactNumberField("Do-nothing energy cost", body.doNothingEnergyCost, enabled) { v -> update(body.copy(doNothingEnergyCost = v.coerceAtLeast(0))) }
+        }
         Text("Threshold values", style = MaterialTheme.typography.labelLarge)
-        ConfigNumberField("Energy tired at or below", body.energyTiredThreshold, enabled) { v -> update(body.copy(energyTiredThreshold = v)) }
-        ConfigNumberField("Energy heavy at or below", body.energyHeavyThreshold, enabled) { v -> update(body.copy(energyHeavyThreshold = v)) }
-        ConfigNumberField("Energy very heavy at or below", body.energyVeryHeavyThreshold, enabled) { v -> update(body.copy(energyVeryHeavyThreshold = v)) }
-        ConfigNumberField("Hunger hollow at or above", body.hungerHollowThreshold, enabled) { v -> update(body.copy(hungerHollowThreshold = v)) }
-        ConfigNumberField("Hunger empty at or above", body.hungerEmptyThreshold, enabled) { v -> update(body.copy(hungerEmptyThreshold = v)) }
-        ConfigNumberField("Hunger aching at or above", body.hungerAchingThreshold, enabled) { v -> update(body.copy(hungerAchingThreshold = v)) }
-        ConfigNumberField("Health aching at or below", body.healthAchingThreshold, enabled) { v -> update(body.copy(healthAchingThreshold = v)) }
-        ConfigNumberField("Health worn at or below", body.healthWornThreshold, enabled) { v -> update(body.copy(healthWornThreshold = v)) }
-        ConfigNumberField("Health sore at or below", body.healthSoreThreshold, enabled) { v -> update(body.copy(healthSoreThreshold = v)) }
-        ConfigNumberField("Hunger high threshold (sleep recovery halved)", body.hungerHighThreshold, enabled) { v -> update(body.copy(hungerHighThreshold = v)) }
+        CompactFlow {
+            CompactNumberField("Energy tired at or below", body.energyTiredThreshold, enabled) { v -> update(body.copy(energyTiredThreshold = v)) }
+            CompactNumberField("Energy heavy at or below", body.energyHeavyThreshold, enabled) { v -> update(body.copy(energyHeavyThreshold = v)) }
+            CompactNumberField("Energy very heavy at or below", body.energyVeryHeavyThreshold, enabled) { v -> update(body.copy(energyVeryHeavyThreshold = v)) }
+            CompactNumberField("Hunger hollow at or above", body.hungerHollowThreshold, enabled) { v -> update(body.copy(hungerHollowThreshold = v)) }
+            CompactNumberField("Hunger empty at or above", body.hungerEmptyThreshold, enabled) { v -> update(body.copy(hungerEmptyThreshold = v)) }
+            CompactNumberField("Hunger aching at or above", body.hungerAchingThreshold, enabled) { v -> update(body.copy(hungerAchingThreshold = v)) }
+            CompactNumberField("Health aching at or below", body.healthAchingThreshold, enabled) { v -> update(body.copy(healthAchingThreshold = v)) }
+            CompactNumberField("Health worn at or below", body.healthWornThreshold, enabled) { v -> update(body.copy(healthWornThreshold = v)) }
+            CompactNumberField("Health sore at or below", body.healthSoreThreshold, enabled) { v -> update(body.copy(healthSoreThreshold = v)) }
+            CompactNumberField("Hunger high threshold (sleep recovery halved)", body.hungerHighThreshold, enabled) { v -> update(body.copy(hungerHighThreshold = v)) }
+        }
         Text("Exact sensation text per threshold", style = MaterialTheme.typography.labelLarge)
         for ((key, default) in BodySensations.EDITABLE_TEXTS) {
-            ConfigTextField(
+            PreviewEditField(
                 label = "sensation · $key",
-                value = body.sensationTexts[key]?.trim()?.takeIf { it.isNotEmpty() } ?: default,
+                value = body.sensationTexts[key]?.trim()?.takeIf { it.isNotEmpty() } ?: "",
+                defaultPreview = default,
                 enabled = enabled,
-                singleLine = false,
-                onChange = { text ->
+                onSave = { text ->
                     val next = if (text.isBlank()) body.copy(sensationTexts = body.sensationTexts - key)
                     else body.withSensationText(key, text)
                     runCatching { onBodyChange(next) }
@@ -612,21 +892,23 @@ fun BodyParametersPanel(
             )
         }
         Text("Rest, nap, long rest, and limits", style = MaterialTheme.typography.labelLarge)
-        ConfigNumberField("Rest energy per turn", body.restEnergyPerTurn, enabled) { v -> update(body.copy(restEnergyPerTurn = v.coerceAtLeast(0))) }
-        ConfigNumberField("Rest cap per awake period", body.restMaxEnergyPerAwakePeriod, enabled) { v -> update(body.copy(restMaxEnergyPerAwakePeriod = v.coerceAtLeast(0))) }
-        ConfigNumberField("Nap turns", body.napTurns, enabled) { v -> update(body.copy(napTurns = v.coerceAtLeast(1))) }
-        ConfigNumberField("Nap energy per turn", body.napEnergyPerTurn, enabled) { v -> update(body.copy(napEnergyPerTurn = v.coerceAtLeast(0))) }
-        ConfigNumberField("Nap cap between long rests", body.maxNapsBetweenLongRests, enabled) { v -> update(body.copy(maxNapsBetweenLongRests = v.coerceAtLeast(0))) }
-        ConfigNumberField("Long rest turns", body.longRestTurns, enabled) { v -> update(body.copy(longRestTurns = v.coerceAtLeast(1))) }
-        ConfigNumberField("Long rest energy per turn", body.longRestEnergyPerTurn, enabled) { v -> update(body.copy(longRestEnergyPerTurn = v.coerceAtLeast(0))) }
-        ConfigNumberField("Sleep exposed energy penalty per turn", body.sleepExposedPenaltyPerTurn, enabled) { v -> update(body.copy(sleepExposedPenaltyPerTurn = v.coerceAtLeast(0))) }
-        ConfigNumberField("Sleep cold energy penalty per turn", body.sleepColdPenaltyPerTurn, enabled) { v -> update(body.copy(sleepColdPenaltyPerTurn = v.coerceAtLeast(0))) }
-        ConfigNumberField("Sleep wet energy penalty per turn", body.sleepWetPenaltyPerTurn, enabled) { v -> update(body.copy(sleepWetPenaltyPerTurn = v.coerceAtLeast(0))) }
-        ConfigNumberField("Exposed health loss per hour", body.sleepExposedHealthLossPerHour, enabled) { v -> update(body.copy(sleepExposedHealthLossPerHour = v.coerceAtLeast(0))) }
-        ConfigNumberField("Health floor", body.healthFloor, enabled) { v -> update(body.copy(healthFloor = v.coerceIn(0, 99))) }
-        ConfigNumberField("Spent threshold (nap/rest becomes long rest)", body.spentEnergyThreshold, enabled) { v -> update(body.copy(spentEnergyThreshold = v.coerceIn(1, 100))) }
-        ConfigNumberField("Collapse wake energy threshold", body.collapseWakeEnergy, enabled) { v -> update(body.copy(collapseWakeEnergy = v.coerceIn(1, 100))) }
-        OutlinedButton(onClick = onReset, enabled = true) { Text("Reset body parameters to defaults") }
+        CompactFlow {
+            CompactNumberField("Rest energy per turn", body.restEnergyPerTurn, enabled) { v -> update(body.copy(restEnergyPerTurn = v.coerceAtLeast(0))) }
+            CompactNumberField("Rest cap per awake period", body.restMaxEnergyPerAwakePeriod, enabled) { v -> update(body.copy(restMaxEnergyPerAwakePeriod = v.coerceAtLeast(0))) }
+            CompactNumberField("Nap turns", body.napTurns, enabled) { v -> update(body.copy(napTurns = v.coerceAtLeast(1))) }
+            CompactNumberField("Nap energy per turn", body.napEnergyPerTurn, enabled) { v -> update(body.copy(napEnergyPerTurn = v.coerceAtLeast(0))) }
+            CompactNumberField("Nap cap between long rests", body.maxNapsBetweenLongRests, enabled) { v -> update(body.copy(maxNapsBetweenLongRests = v.coerceAtLeast(0))) }
+            CompactNumberField("Long rest turns", body.longRestTurns, enabled) { v -> update(body.copy(longRestTurns = v.coerceAtLeast(1))) }
+            CompactNumberField("Long rest energy per turn", body.longRestEnergyPerTurn, enabled) { v -> update(body.copy(longRestEnergyPerTurn = v.coerceAtLeast(0))) }
+            CompactNumberField("Sleep exposed energy penalty per turn", body.sleepExposedPenaltyPerTurn, enabled) { v -> update(body.copy(sleepExposedPenaltyPerTurn = v.coerceAtLeast(0))) }
+            CompactNumberField("Sleep cold energy penalty per turn", body.sleepColdPenaltyPerTurn, enabled) { v -> update(body.copy(sleepColdPenaltyPerTurn = v.coerceAtLeast(0))) }
+            CompactNumberField("Sleep wet energy penalty per turn", body.sleepWetPenaltyPerTurn, enabled) { v -> update(body.copy(sleepWetPenaltyPerTurn = v.coerceAtLeast(0))) }
+            CompactNumberField("Exposed health loss per hour", body.sleepExposedHealthLossPerHour, enabled) { v -> update(body.copy(sleepExposedHealthLossPerHour = v.coerceAtLeast(0))) }
+            CompactNumberField("Health floor", body.healthFloor, enabled) { v -> update(body.copy(healthFloor = v.coerceIn(0, 99))) }
+            CompactNumberField("Spent threshold (nap/rest becomes long rest)", body.spentEnergyThreshold, enabled) { v -> update(body.copy(spentEnergyThreshold = v.coerceIn(1, 100))) }
+            CompactNumberField("Collapse wake energy threshold", body.collapseWakeEnergy, enabled) { v -> update(body.copy(collapseWakeEnergy = v.coerceIn(1, 100))) }
+        }
+        OutlinedButton(onClick = onReset, enabled = true) { Text("Reset body parameters to defaults", style = MaterialTheme.typography.bodySmall) }
     }
 }
 

@@ -192,7 +192,11 @@ class ResidentPromptsTest {
         val frame = ResidentPrompts.buildCompressionFrame(base, own, history)
         assertEquals(FrameKind.COMPRESSION, frame.kind)
         assertTrue(frame.text.contains("HOW THINGS WORK"))
-        assertTrue(frame.text.contains("OWN JOURNAL (other residents cannot read this)\n- Earlier memory kept."))
+        assertTrue(
+            frame.text.contains(
+                "OWN JOURNAL (other residents cannot read this)\nEarlier you wrote:\n- Earlier memory kept.",
+            ),
+        )
         assertTrue(frame.text.contains("SINCE YOU LAST REMEMBERED"))
         assertTrue(frame.text.contains("You take 2 berries from the berry bush."))
         assertTrue(frame.text.contains("You rest a while."))
