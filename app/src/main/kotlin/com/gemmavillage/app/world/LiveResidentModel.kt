@@ -6,6 +6,9 @@ import com.gemmavillage.core.bench.TextParseOutcome
 import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelEntry
 import com.gemmavillage.core.model.ModelRunSettings
+import com.gemmavillage.core.prompt.ConversationFrame
+import com.gemmavillage.core.prompt.EnvironmentUpdate
+import com.gemmavillage.core.prompt.FrameKind
 import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.tools.ToolCallTextParser
 import com.gemmavillage.core.tools.V1Tool
@@ -15,8 +18,8 @@ import com.gemmavillage.core.turn.ResidentModelSession
 import com.gemmavillage.core.turn.RoundOptions
 import com.gemmavillage.core.turn.TurnPolicy
 import com.gemmavillage.core.world.ActionCall
-import com.gemmavillage.core.world.TurnKind
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -39,13 +42,22 @@ private class LiveOpenApiTool(private val tool: V1Tool) : OpenApiTool {
 }
 
 /**
- * LiteRT-LM live adapter. One engine serves the resident's turns. Every round opens a fresh
- * conversation (action: 5 tools, journal: write_journal alone) so no chain of thought or old
- * reply is ever fed back; the layered prompt carries all memory the resident gets. Retry options
- * reduce or disable thinking and recreate the conversation with the smaller thinking budget.
+ * LiteRT-LM live adapter. One engine instance serves all residents. Each resident id owns one
+ * persistent conversation:
+ * - start(frame): opens a fresh conversation with the seed/compression world frame as the
+ *   system instruction (Role.SYSTEM) and native tool declarations. No Role.USER message is used.
+ * - send(update): appends only a Role.TOOL environment message (result + new threshold alerts)
+ *   to that same conversation and generates the next reply.
+ * - retry(): discards the last invalid exchange and reopens from the clean transcript, resending
+ *   only the same environment update.
+ *
+ * The first generation after a system-only seed uses one minimal Role.TOOL neutral trigger
+ * (Content.ToolResponse("environment", {"value": " "})) because LiteRT-LM rejects empty message
+ * content. Gemma 4's canonical template renders a tool message as a tool_response and continues
+ * generation without a user turn.
  *
  * Text-form tool call syntax (for example <|tool_call>call:write_journal{...}) is parsed as a
- * fallback for every v1 tool when the native tool-call list is empty.
+ * fallback when the native tool-call list is empty.
  */
 class LiveResidentModel(
     private val entry: ModelEntry,
@@ -57,7 +69,7 @@ class LiveResidentModel(
 ) : AutoCloseable {
     private val run: ModelRunSettings = settings.effective(entry)
     private var engine: Engine? = null
-    private val sessions = HashMap<Boolean, ResidentSession>()
+    private val sessions = HashMap<String, ResidentSession>()
 
     var loadTimeMs: Long? = null
         private set
@@ -83,11 +95,14 @@ class LiveResidentModel(
         loadTimeMs = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(0L)
     }
 
-    /** Returns the session for this turn kind. [ResidentSession.restart] opens a fresh conversation. */
-    fun sessionFor(journalTurn: Boolean): ResidentModelSession {
+    /** Returns the persistent session for one resident id. One engine, separate conversations. */
+    fun sessionFor(residentId: String): ResidentModelSession {
         val active = engine ?: error("Model is not loaded.")
-        return sessions.getOrPut(journalTurn) { ResidentSession(active, journalTurn) }
+        return sessions.getOrPut(residentId) { ResidentSession(active) }
     }
+
+    /** Number of live per-resident conversations kept on the one engine (for memory reports). */
+    fun liveSessionCount(): Int = sessions.size
 
     override fun close() {
         sessions.values.forEach { runCatching { it.close() } }
@@ -114,25 +129,33 @@ class LiveResidentModel(
 
     private inner class ResidentSession(
         private val active: Engine,
-        private val journalTurn: Boolean,
     ) : ResidentModelSession {
         private val native = format == ActionFormat.NATIVE_TOOL_CALLS
         private var conversation: Conversation? = null
+        private var systemText: String = ""
+        private var offeredNames: Set<String> = emptySet()
         private var currentOptions: RoundOptions? = null
+        // Clean successful transcript after the system instruction, used to rebuild on retry.
+        private val transcript = ArrayList<Message>()
+        private var transcriptBeforeLast: List<Message> = emptyList()
+        private var lastEnvironment: EnvironmentUpdate? = null
 
-        private fun open(options: RoundOptions) {
+        private fun offeredFor(options: RoundOptions): Set<String> =
+            if (options.offeredTools.isEmpty()) V1Tools.PHASE_5_ACTION_VERBS else options.offeredTools
+
+        private fun openFresh(options: RoundOptions, frameText: String) {
             closeConversation()
-            val offeredNames = if (options.offeredTools.isEmpty()) {
-                if (journalTurn) setOf("write_journal") else V1Tools.PHASE_1_ALWAYS_OFFERED_ACTION_VERBS
-            } else {
-                options.offeredTools
+            systemText = if (native) frameText else {
+                val names = offeredFor(options)
+                val verbs = V1Tools.ALL.filter { it.name in names }.map { it.name }
+                frameText + "\n\n" + ResidentPrompts.textFormatSystemInstruction(verbs)
             }
+            offeredNames = offeredFor(options)
             val offered = V1Tools.ALL.filter { it.name in offeredNames }
             val (thinkingEnabled, thinkingBudget) = effectiveThinking(options)
             val config = ConversationConfig(
-                systemInstruction = Contents.of(
-                    if (native) "" else ResidentPrompts.textFormatSystemInstruction(offered.map { it.name }),
-                ),
+                systemInstruction = Contents.of(systemText),
+                initialMessages = emptyList(),
                 tools = if (native) offered.map { liveTool -> tool(LiveOpenApiTool(liveTool)) } else emptyList(),
                 samplerConfig = SamplerConfig(
                     topK = run.topK,
@@ -140,7 +163,7 @@ class LiveResidentModel(
                     temperature = run.temperature,
                 ),
                 automaticToolCalling = false,
-                maxOutputToken = options.maxOutputTokens ?: run.maxOutputTokens(journalTurn),
+                maxOutputToken = options.maxOutputTokens ?: run.maxOutputTokens(false),
                 thinkingConfig = ThinkingConfig(
                     enableThinking = thinkingEnabled,
                     thinkingTokenBudget = thinkingBudget,
@@ -150,18 +173,89 @@ class LiveResidentModel(
             currentOptions = options
         }
 
-        override fun restart(options: RoundOptions) {
-            open(options)
+        private fun openForRetry(options: RoundOptions) {
+            closeConversation()
+            val offered = V1Tools.ALL.filter { it.name in offeredNames }
+            val (thinkingEnabled, thinkingBudget) = effectiveThinking(options)
+            val config = ConversationConfig(
+                systemInstruction = Contents.of(systemText),
+                initialMessages = transcript.toList(),
+                tools = if (native) offered.map { liveTool -> tool(LiveOpenApiTool(liveTool)) } else emptyList(),
+                samplerConfig = SamplerConfig(
+                    topK = run.topK,
+                    topP = run.topP,
+                    temperature = run.temperature,
+                ),
+                automaticToolCalling = false,
+                maxOutputToken = options.maxOutputTokens ?: run.maxOutputTokens(false),
+                thinkingConfig = ThinkingConfig(
+                    enableThinking = thinkingEnabled,
+                    thinkingTokenBudget = thinkingBudget,
+                ),
+            )
+            conversation = active.createConversation(config)
+            currentOptions = options
         }
 
-        override fun send(prompt: String, options: RoundOptions): ModelTurnReply {
-            if (conversation == null || currentOptions != options) open(options)
-            val (thinkingEnabled, _) = effectiveThinking(options)
-            return runCall(prompt, thinkingEnabled)
+        private fun environmentMessage(text: String): Message =
+            Message.tool(Contents.of(Content.ToolResponse("environment", mapOf("value" to text))))
+
+        override fun start(frame: ConversationFrame, options: RoundOptions): ModelTurnReply {
+            transcript.clear()
+            transcriptBeforeLast = emptyList()
+            lastEnvironment = null
+            openFresh(options, frame.text)
+            val trigger = environmentMessage(" ")
+            val reply = runMessage(conversation!!, trigger, options)
+            if (reply.calls.isNotEmpty() && reply.error == null) {
+                transcript += trigger
+                transcript += modelMessage(reply)
+            }
+            transcriptBeforeLast = transcript.toList()
+            return reply
         }
+
+        override fun send(update: EnvironmentUpdate, options: RoundOptions): ModelTurnReply {
+            if (conversation == null) return ModelTurnReply(error = "Conversation is not seeded.")
+            transcriptBeforeLast = transcript.toList()
+            lastEnvironment = update
+            val envMessage = environmentMessage(update.text)
+            val reply = runMessage(conversation!!, envMessage, options)
+            if (reply.calls.isNotEmpty() && reply.error == null) {
+                transcript += envMessage
+                transcript += modelMessage(reply)
+            }
+            return reply
+        }
+
+        override fun retry(options: RoundOptions): ModelTurnReply {
+            if (conversation == null && systemText.isEmpty()) return ModelTurnReply(error = "Conversation is not seeded.")
+            transcript.clear()
+            transcript.addAll(transcriptBeforeLast)
+            openForRetry(options)
+            val update = lastEnvironment ?: return start(
+                ConversationFrame(FrameKind.SEED, systemText, emptyMap(), 0),
+                options,
+            )
+            val envMessage = environmentMessage(update.text)
+            val reply = runMessage(conversation!!, envMessage, options)
+            if (reply.calls.isNotEmpty() && reply.error == null) {
+                transcript += envMessage
+                transcript += modelMessage(reply)
+            }
+            return reply
+        }
+
+        private fun modelMessage(reply: ModelTurnReply): Message =
+            Message.model(
+                Contents.of(reply.text),
+                emptyList(),
+                reply.thought?.let { mapOf("thought" to it) } ?: emptyMap(),
+            )
 
         override fun close() {
             closeConversation()
+            transcript.clear()
         }
 
         private fun closeConversation() {
@@ -171,41 +265,44 @@ class LiveResidentModel(
             if (old != null) runCatching { old.close() }
         }
 
-        private fun runCall(prompt: String, thinkingEnabled: Boolean): ModelTurnReply = try {
-            val message = conversation!!.sendMessage(
-                prompt,
-                extraContext = mapOf("enable_thinking" to thinkingEnabled),
-            )
-            val text = message.contents.toString()
-            val nativeCalls = message.toolCalls.map { call ->
-                ActionCall(call.name, call.arguments.mapValues { (_, value) -> value?.toString() })
-            }
-            var calls = nativeCalls
-            if (calls.isEmpty()) calls = ToolCallTextParser.parseAll(text)
-            if (calls.isEmpty() && format == ActionFormat.TEXT_LINES) {
-                when (val parsed = TextActionParser.parse(text, V1Tools.NAMES)) {
-                    is TextParseOutcome.Action -> calls = listOf(ActionCall(parsed.action.tool, parsed.action.arguments))
-                    else -> Unit
+        private fun runMessage(activeConversation: Conversation, message: Message, options: RoundOptions): ModelTurnReply {
+            val (thinkingEnabled, _) = effectiveThinking(options)
+            return try {
+                val response = activeConversation.sendMessage(
+                    message,
+                    extraContext = mapOf("enable_thinking" to thinkingEnabled),
+                )
+                val text = response.contents.toString()
+                val nativeCalls = response.toolCalls.map { call ->
+                    ActionCall(call.name, call.arguments.mapValues { (_, value) -> value?.toString() })
                 }
+                var calls = nativeCalls
+                if (calls.isEmpty()) calls = ToolCallTextParser.parseAll(text)
+                if (calls.isEmpty() && format == ActionFormat.TEXT_LINES) {
+                    when (val parsed = TextActionParser.parse(text, V1Tools.NAMES)) {
+                        is TextParseOutcome.Action -> calls = listOf(ActionCall(parsed.action.tool, parsed.action.arguments))
+                        else -> Unit
+                    }
+                }
+                val thought = thoughtFrom(response.channels)
+                val stats = statsFrom(response)
+                val outTokens = metricTokens(stats, "output_token", "decode_token", "generated_token")
+                    ?: ((text.length + 3) / 4)
+                val thinkTokens = metricTokens(stats, "thinking_token", "thought_token")
+                    ?: (((thought?.length ?: 0) + 3) / 4)
+                ModelTurnReply(
+                    calls = calls,
+                    text = text,
+                    thought = thought,
+                    finishReason = response.finishReason,
+                    rawText = text,
+                    thinkingTokens = thinkTokens,
+                    outputTokens = outTokens,
+                    stats = stats,
+                )
+            } catch (t: Throwable) {
+                ModelTurnReply(error = t.message ?: t.javaClass.simpleName)
             }
-            val thought = thoughtFrom(message.channels)
-            val stats = statsFrom(message)
-            val outTokens = metricTokens(stats, "output_token", "decode_token", "generated_token")
-                ?: ((text.length + 3) / 4)
-            val thinkTokens = metricTokens(stats, "thinking_token", "thought_token")
-                ?: (((thought?.length ?: 0) + 3) / 4)
-            ModelTurnReply(
-                calls = calls,
-                text = text,
-                thought = thought,
-                finishReason = message.finishReason,
-                rawText = text,
-                thinkingTokens = thinkTokens,
-                outputTokens = outTokens,
-                stats = stats,
-            )
-        } catch (t: Throwable) {
-            ModelTurnReply(error = t.message ?: t.javaClass.simpleName)
         }
     }
 

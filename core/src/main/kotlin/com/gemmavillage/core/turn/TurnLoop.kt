@@ -1,8 +1,10 @@
 package com.gemmavillage.core.turn
 
 import com.gemmavillage.core.model.ModelRunSettings
-import com.gemmavillage.core.prompt.PromptBuild
+import com.gemmavillage.core.prompt.ConversationFrame
+import com.gemmavillage.core.prompt.EnvironmentUpdate
 import com.gemmavillage.core.prompt.PromptHistoryEntry
+import com.gemmavillage.core.prompt.PromptBudget
 import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.tools.V1Tools
 import com.gemmavillage.core.world.ActionCall
@@ -33,18 +35,20 @@ data class RoundOptions(
     val thinkingEnabled: Boolean? = null,
     val thinkingBudgetTokens: Int? = null,
     val maxOutputTokens: Int? = null,
-    /** Verbs offered for this round's situation. The model session exposes only these. */
+    /** Stable verbs offered for this round's phase. */
     val offeredTools: Set<String> = emptySet(),
 )
 
 /**
- * One model session for a resident turn kind. Each reply opens a fresh conversation (via
- * [restart]) so no chain of thought or old reply is fed back. A free information call is
- * followed by a fresh conversation whose prompt contains that result before the action call.
+ * One persistent conversation per resident (keyed by resident id in the adapter). [start] opens
+ * a fresh conversation with the system frame (seed or compression); [send] adds only an
+ * environment/tool update and generates the next reply; [retry] regenerates after an invalid
+ * output without adding the same update twice.
  */
 interface ResidentModelSession {
-    fun send(prompt: String, options: RoundOptions = RoundOptions()): ModelTurnReply
-    fun restart(options: RoundOptions = RoundOptions()) {}
+    fun start(frame: ConversationFrame, options: RoundOptions = RoundOptions()): ModelTurnReply
+    fun send(update: EnvironmentUpdate, options: RoundOptions = RoundOptions()): ModelTurnReply
+    fun retry(options: RoundOptions = RoundOptions()): ModelTurnReply = ModelTurnReply(error = "retry not supported")
     fun close() {}
 }
 
@@ -106,13 +110,22 @@ data class TurnOutcome(
     val thinkingTokens: Int = 0,
     val outputTokens: Int = 0,
     val attempts: List<AttemptRecord> = emptyList(),
-    /** True when a valid action call (applied or refused) or a journal write ended the turn. */
+    /** True when a valid action call (applied or refused) or a journal write ended the reply. */
     val consumedSlot: Boolean = false,
     /** True when no valid action call was produced after all bounded attempts. */
     val failed: Boolean = false,
     val promptVersion: String = "",
     /** Behavior log: true when a look_around result was obtained in this turn. */
     val lookedAround: Boolean = false,
+    /** seed, update, or compression for this reply. */
+    val conversationMode: String = "",
+    val contextSeedTokens: Int = 0,
+    val contextUpdateTokens: Int = 0,
+    val contextReplyTokens: Int = 0,
+    val contextTotalTokens: Int = 0,
+    val windowReplies: Int = 0,
+    val timeAdvancedMinutes: Int = 0,
+    val wakeReason: String? = null,
 )
 
 object TurnPolicy {
@@ -136,7 +149,7 @@ object TurnPolicy {
     const val MODEL_TEXT_MAX_CHARS = 4000
     const val RAW_OUTPUT_MAX_CHARS = 8000
 
-    /** One action tool call per turn. Extra calls in one reply are ignored. */
+    /** One action tool call per reply. Extra calls in one reply are ignored. */
     const val MAX_TOOL_CALLS_PER_ROUND = 1
 
     const val END_ACTION_APPLIED = "action_applied"
@@ -155,26 +168,19 @@ object TurnPolicy {
     fun maxOutputTokens(journalTurn: Boolean): Int =
         if (journalTurn) MAX_OUTPUT_TOKENS_JOURNAL else MAX_OUTPUT_TOKENS
 
-    /** Tokens left for the reply and tool call after the thinking budget. */
     fun replyRoomTokens(journalTurn: Boolean): Int =
         maxOutputTokens(journalTurn) - LIVE_THINKING_BUDGET_TOKENS
 
-    /** True when a LiteRT finish reason shows that the output cap stopped the reply. */
     fun budgetExhausted(finishReason: String?): Boolean {
         val text = finishReason?.lowercase(Locale.US) ?: return false
         return "max" in text || "length" in text || "budget" in text || "limit" in text
     }
 
-    /** A round without a valid tool call is retried with less or no thinking. */
     fun retryable(endReason: String): Boolean = endReason == END_NO_TOOL_CALL ||
         endReason == END_BUDGET_EXHAUSTED ||
         endReason == END_INVALID_CALL ||
         endReason == END_MODEL_ERROR
 
-    /**
-     * Attempt 0 uses the saved thinking budget. Attempt 1 halves it, attempt 2 disables thinking,
-     * so the reply and tool call have room inside the same output cap.
-     */
     fun optionsForAttempt(attempt: Int, settings: ModelRunSettings, journalTurn: Boolean): RoundOptions {
         val baseThinking = settings.thinkingBudgetTokens
         val maxOut = settings.maxOutputTokens(journalTurn)
@@ -201,12 +207,12 @@ object TurnPolicy {
 }
 
 /**
- * One 15-minute turn with bounded retries. The prompt is built fresh from the capped memory
- * layers before the first reply. Free information calls (look_around, check_body, check_pack)
- * are applied once each per action turn without advancing time; a fresh conversation then gets
- * the result before the one action call. A reply with no valid action call fails the attempt
- * and is retried with a smaller thinking budget; after the last attempt the turn is failed and
- * the caller must not advance the clock or consume the turn.
+ * One reply in a persistent conversation. The seed/compression frame is delivered as the system
+ * instruction when a window opens; later replies receive only the last result and new threshold
+ * alerts as an environment/tool update. Flat time: action replies advance 15 in-world minutes,
+ * the first information-only reply advances 0, a second consecutive information-only reply
+ * advances 15, and a sleep reply resolves to wake/interruption in one generation. Bounded retries
+ * lower thinking; failed compression keeps the detailed events and pending journal ask.
  */
 class TurnLoop(
     private val clock: () -> Long = System::currentTimeMillis,
@@ -225,14 +231,28 @@ class TurnLoop(
         settings: ModelRunSettings = ModelRunSettings(),
         nowEpochMs: Long = clock(),
     ): TurnOutcome {
-        var promptBuild: PromptBuild = ResidentPrompts.buildLayered(initialState, ownJournal, turn.kind, history)
-        var prompt = promptBuild.text
+        val journalTurn = turn.kind == TurnKind.JOURNAL
+        val mode: String
+        var frame: ConversationFrame? = null
+        var update: EnvironmentUpdate? = null
+        val initialSeeded = initialState.resident.conversationSeeded
+        if (journalTurn) {
+            mode = "compression"
+            frame = ResidentPrompts.buildCompressionFrame(initialState, ownJournal, history)
+        } else if (!initialSeeded) {
+            mode = "seed"
+            frame = ResidentPrompts.buildSeedFrame(initialState, ownJournal)
+        } else {
+            mode = "update"
+            update = ResidentPrompts.buildEnvironmentUpdate(initialState)
+        }
+        val layerTokens = frame?.layerTokens ?: update?.layerTokens ?: emptyMap()
+        val promptTokens = frame?.totalTokens ?: update?.totalTokens ?: 0
+        val allWarnings = ArrayList<String>()
+        frame?.budgetOverflows?.forEach { allWarnings += "prompt budget: $it" }
+
         var state = initialState
         val attempts = ArrayList<AttemptRecord>()
-        val allWarnings = ArrayList<String>()
-        promptBuild.budgetOverflows.forEach { allWarnings += "prompt budget: $it" }
-        val infoResults = ArrayList<String>()
-
         var finalReason = TurnPolicy.END_NO_TOOL_CALL
         var finalNoAction: String? = null
         var finalCall: ActionCall? = null
@@ -249,30 +269,42 @@ class TurnLoop(
         var consumed = false
         var failed = false
         var lookedAround = false
+        var timeAdvanced = 0
+        var wakeReason: String? = null
+        var ctxSeed = initialState.resident.contextSeedTokens
+        var ctxUpdate = initialState.resident.contextUpdateTokens
+        var ctxReply = initialState.resident.contextReplyTokens
+        var ctxReplies = initialState.resident.windowReplies
+        val deliveredAlertCount = initialState.resident.pendingAlerts.size
+        val replyCountBefore = initialState.resident.replyCount
+        val priorInfoReplies = initialState.resident.consecutiveInfoReplies
+        val maxFreeInfo = initialState.body.maxConsecutiveFreeInfoReplies
 
         val attemptsLimit = maxAttempts.coerceAtLeast(1)
-        val maxReplies = attemptsLimit + V1Tools.INFO_VERBS.size + 3
         var actionAttempt = 0
         var replyIndex = 0
 
-        while (replyIndex < maxReplies) {
+        while (true) {
             if (shouldStopTurn()) {
                 finalReason = TurnPolicy.END_STOP_TURN
                 finalNoAction = "stopped by observer before an action"
                 consumed = true
                 break
             }
-            val options = TurnPolicy.optionsForAttempt(actionAttempt, settings, turn.kind == TurnKind.JOURNAL)
-                .copy(offeredTools = V1Tools.offeredIn(state, turn.kind))
+            replyIndex += 1
+            val options = TurnPolicy.optionsForAttempt(actionAttempt, settings, journalTurn)
+                .copy(offeredTools = V1Tools.offeredIn(initialState, turn.kind))
             val attemptStarted = clock()
-            runCatching { session.restart(options) }
             val reply = try {
-                session.send(prompt, options)
+                when {
+                    mode == "update" && actionAttempt > 0 -> session.retry(options)
+                    mode == "update" -> session.send(update!!, options)
+                    else -> session.start(frame!!, options)
+                }
             } catch (t: Throwable) {
                 ModelTurnReply(error = t.message ?: t.javaClass.simpleName)
             }
             val attemptEnded = clock()
-            replyIndex += 1
             val rawText = (reply.rawText ?: reply.text).take(TurnPolicy.RAW_OUTPUT_MAX_CHARS)
             val modelText = reply.text.trim().take(TurnPolicy.MODEL_TEXT_MAX_CHARS)
             val thought = reply.thought?.trim()?.takeIf { it.isNotBlank() }?.take(TurnPolicy.THOUGHT_MAX_CHARS)
@@ -325,83 +357,166 @@ class TurnLoop(
                         endReason = TurnPolicy.END_DUPLICATE_CALL
                         noActionReason = "duplicate call ignored"
                         consumed = true
-                    } else if (turn.kind == TurnKind.ACTION && call.tool in V1Tools.INFO_VERBS) {
+                    } else if (!journalTurn && call.tool in V1Tools.INFO_VERBS) {
+                        attempted = 1
+                        oldAlertsAtAction = deliveredAlertCount
                         val res = WorldRules.apply(state, turn.kind, call, nowEpochMs)
                         callResult = res
                         finalResult = res
-                        onCall(AppliedCall(callId, replyIndex, call, res))
                         if (res.invalid) {
                             endReason = TurnPolicy.END_INVALID_CALL
                             noActionReason = "invalid call: ${res.resultText}"
-                        } else if (res.applied) {
-                            endReason = TurnPolicy.END_INFO_CALL
-                            validCall = true
-                            state = res.state
-                            if (call.tool == "look_around") lookedAround = true
-                            infoResults += res.resultText
-                            promptBuild = ResidentPrompts.buildLayered(
-                                state = state,
-                                ownJournal = ownJournal,
-                                turnKind = turn.kind,
-                                history = history,
-                                perceptionLines = infoResults.toList(),
-                            )
-                            prompt = promptBuild.text
                         } else {
-                            endReason = TurnPolicy.END_INFO_REFUSED
+                            onCall(AppliedCall(callId, replyIndex, call, res))
+                            if (res.applied) applied = 1
                             validCall = true
-                            infoResults += res.resultText
-                            promptBuild = ResidentPrompts.buildLayered(
-                                state = state,
-                                ownJournal = ownJournal,
-                                turnKind = turn.kind,
-                                history = history,
-                                perceptionLines = infoResults.toList(),
+                            lookedAround = call.tool == "look_around"
+                            val charged = priorInfoReplies >= maxFreeInfo
+                            var resultText = res.resultText
+                            state = res.state
+                            if (charged) {
+                                val timeRes = WorldRules.advanceActionTime(state)
+                                state = timeRes.state
+                                if (timeRes.resultText.isNotBlank()) resultText = "$resultText ${timeRes.resultText}"
+                                timeAdvanced = timeRes.minutes
+                                wakeReason = timeRes.wakeReason
+                            }
+                            val replyTokens = thinkingTokens + outputTokens
+                            if (mode == "seed") {
+                                ctxSeed = frame!!.totalTokens
+                                ctxUpdate = 0
+                                ctxReply = replyTokens
+                                ctxReplies = 1
+                            } else {
+                                ctxSeed = initialState.resident.contextSeedTokens
+                                ctxUpdate = initialState.resident.contextUpdateTokens + (update?.totalTokens ?: 0)
+                                ctxReply = initialState.resident.contextReplyTokens + replyTokens
+                                ctxReplies = initialState.resident.windowReplies + 1
+                            }
+                            val resident = state.resident
+                            state = state.copy(
+                                resident = resident.copy(
+                                    pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
+                                    pendingResult = resultText,
+                                    conversationSeeded = true,
+                                    consecutiveInfoReplies = (priorInfoReplies + 1).coerceAtMost(1_000_000),
+                                    awakeTurnsSinceCompression = if (charged) {
+                                        (resident.awakeTurnsSinceCompression + 1).coerceAtMost(1_000_000)
+                                    } else {
+                                        resident.awakeTurnsSinceCompression
+                                    },
+                                    infoCallsThisTurn = emptyList(),
+                                    replyCount = replyCountBefore + 1,
+                                    contextSeedTokens = ctxSeed,
+                                    contextUpdateTokens = ctxUpdate,
+                                    contextReplyTokens = ctxReply,
+                                    windowReplies = ctxReplies,
+                                ),
                             )
-                            prompt = promptBuild.text
+                            consumed = true
+                            endReason = if (res.applied) TurnPolicy.END_INFO_CALL else TurnPolicy.END_INFO_REFUSED
                         }
                     } else {
                         attempted = 1
-                        val oldAlertCount = state.resident.pendingAlerts.size
                         val res = WorldRules.apply(state, turn.kind, call, nowEpochMs)
                         callResult = res
                         finalResult = res
                         when {
                             res.invalid -> {
-                                onCall(AppliedCall(callId, replyIndex, call, res))
                                 endReason = TurnPolicy.END_INVALID_CALL
                                 noActionReason = "invalid call: ${res.resultText}"
                             }
                             else -> {
-                                // A valid action call, applied or refused. A refused call still
-                                // spends the turn and returns its descriptive fact to the resident.
                                 onCall(AppliedCall(callId, replyIndex, call, res))
-                                state = res.state
                                 validCall = true
-                                consumed = true
                                 if (res.applied) applied = 1
-                                if (res.endTurn) journalEntry = res.journalEntry
-                                // Consume alerts that were already shown in this turn's prompt,
-                                // keeping any new alert raised by the action for the next prompt.
-                                val resident = state.resident
-                                state = state.copy(
-                                    resident = resident.copy(
-                                        pendingAlerts = resident.pendingAlerts.drop(oldAlertCount),
-                                        infoCallsThisTurn = emptyList(),
-                                        awakeTurnsSinceCompression = if (turn.kind == TurnKind.ACTION) {
-                                            (resident.awakeTurnsSinceCompression + 1).coerceAtMost(1_000_000)
-                                        } else {
-                                            resident.awakeTurnsSinceCompression
-                                        },
-                                    ),
-                                )
-                                when {
-                                    res.endTurn -> endReason = TurnPolicy.END_JOURNAL_WRITTEN
-                                    !res.applied -> {
-                                        endReason = TurnPolicy.END_CALL_REFUSED
-                                        noActionReason = "call refused: ${res.resultText}"
+                                state = res.state
+                                consumed = true
+                                var resultText = res.resultText
+                                if (journalTurn && res.endTurn) {
+                                    journalEntry = res.journalEntry
+                                    if (state.resident.asleep) {
+                                        val sleepRes = WorldRules.completeSleep(state)
+                                        state = sleepRes.state
+                                        if (sleepRes.resultText.isNotBlank()) resultText = "$resultText ${sleepRes.resultText}"
+                                        wakeReason = sleepRes.wakeReason
+                                        timeAdvanced = sleepRes.minutes
+                                    } else {
+                                        val timeRes = WorldRules.advanceActionTime(state)
+                                        state = timeRes.state
+                                        if (timeRes.resultText.isNotBlank()) resultText = "$resultText ${timeRes.resultText}"
+                                        wakeReason = timeRes.wakeReason
+                                        timeAdvanced = timeRes.minutes
                                     }
-                                    else -> endReason = TurnPolicy.END_ACTION_APPLIED
+                                    val replyTokens = thinkingTokens + outputTokens
+                                    val resident = state.resident
+                                    state = state.copy(
+                                        resident = resident.copy(
+                                            pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
+                                            pendingResult = "",
+                                            conversationSeeded = false,
+                                            consecutiveInfoReplies = 0,
+                                            infoCallsThisTurn = emptyList(),
+                                            replyCount = replyCountBefore + 1,
+                                            contextSeedTokens = 0,
+                                            contextUpdateTokens = 0,
+                                            contextReplyTokens = 0,
+                                            windowReplies = 0,
+                                        ),
+                                    )
+                                    ctxSeed = frame!!.totalTokens
+                                    ctxUpdate = 0
+                                    ctxReply = replyTokens
+                                    ctxReplies = 1
+                                    endReason = TurnPolicy.END_JOURNAL_WRITTEN
+                                } else {
+                                    val isSleepCall = call.tool == "sleep" || call.tool == "nap"
+                                    if (isSleepCall && res.applied && state.resident.asleep) {
+                                        val sleepRes = WorldRules.completeSleep(state)
+                                        state = sleepRes.state
+                                        resultText = sleepRes.resultText
+                                        wakeReason = sleepRes.wakeReason
+                                        timeAdvanced = sleepRes.minutes
+                                    } else {
+                                        val timeRes = WorldRules.advanceActionTime(state)
+                                        state = timeRes.state
+                                        if (timeRes.resultText.isNotBlank()) {
+                                            resultText = if (resultText.isBlank()) timeRes.resultText else "$resultText ${timeRes.resultText}"
+                                        }
+                                        wakeReason = timeRes.wakeReason
+                                        timeAdvanced = timeRes.minutes
+                                    }
+                                    val replyTokens = thinkingTokens + outputTokens
+                                    if (mode == "seed") {
+                                        ctxSeed = frame!!.totalTokens
+                                        ctxUpdate = 0
+                                        ctxReply = replyTokens
+                                        ctxReplies = 1
+                                    } else {
+                                        ctxSeed = initialState.resident.contextSeedTokens
+                                        ctxUpdate = initialState.resident.contextUpdateTokens + (update?.totalTokens ?: 0)
+                                        ctxReply = initialState.resident.contextReplyTokens + replyTokens
+                                        ctxReplies = initialState.resident.windowReplies + 1
+                                    }
+                                    val resident = state.resident
+                                    state = state.copy(
+                                        resident = resident.copy(
+                                            pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
+                                            pendingResult = resultText,
+                                            conversationSeeded = true,
+                                            consecutiveInfoReplies = 0,
+                                            awakeTurnsSinceCompression =
+                                                (resident.awakeTurnsSinceCompression + 1).coerceAtMost(1_000_000),
+                                            infoCallsThisTurn = emptyList(),
+                                            replyCount = replyCountBefore + 1,
+                                            contextSeedTokens = ctxSeed,
+                                            contextUpdateTokens = ctxUpdate,
+                                            contextReplyTokens = ctxReply,
+                                            windowReplies = ctxReplies,
+                                        ),
+                                    )
+                                    endReason = if (res.applied) TurnPolicy.END_ACTION_APPLIED else TurnPolicy.END_CALL_REFUSED
+                                    if (!res.applied) noActionReason = "call refused: ${res.resultText}"
                                 }
                             }
                         }
@@ -433,31 +548,57 @@ class TurnLoop(
             finalNoAction = noActionReason
             finalCall = call
 
-            // Free information calls continue the same turn without spending time.
-            if (endReason == TurnPolicy.END_INFO_CALL || endReason == TurnPolicy.END_INFO_REFUSED) {
-                continue
-            }
             if (consumed || endReason == TurnPolicy.END_DUPLICATE_CALL) break
-
-            val more = TurnPolicy.retryable(endReason) && actionAttempt < attemptsLimit - 1 && !shouldStopTurn()
+            val compressionRefused = journalTurn && endReason == TurnPolicy.END_CALL_REFUSED
+            val more = (TurnPolicy.retryable(endReason) || compressionRefused) &&
+                actionAttempt < attemptsLimit - 1 && !shouldStopTurn()
             if (!more) {
-                failed = TurnPolicy.failed(endReason) && !validCall
+                failed = (TurnPolicy.failed(endReason) || compressionRefused) && !validCall
                 if (endReason == TurnPolicy.END_STOP_TURN || endReason == TurnPolicy.END_DUPLICATE_CALL) failed = false
                 break
             }
             actionAttempt += 1
-            val nextBudget = TurnPolicy.optionsForAttempt(actionAttempt, settings, turn.kind == TurnKind.JOURNAL)
+            val nextBudget = TurnPolicy.optionsForAttempt(actionAttempt, settings, journalTurn)
                 .thinkingBudgetTokens ?: 0
-            allWarnings += "attempt ${replyIndex} failed ($endReason); retrying with thinking budget $nextBudget"
+            allWarnings += "attempt $replyIndex failed ($endReason); retrying with thinking budget $nextBudget"
         }
 
-        if (!consumed && !failed && (finalReason == TurnPolicy.END_INFO_CALL || finalReason == TurnPolicy.END_INFO_REFUSED)) {
-            finalReason = TurnPolicy.END_NO_TOOL_CALL
-            finalNoAction = "model did not make an action call after information calls"
-            failed = true
-            consumed = false
+        if (failed) {
+            if (journalTurn) {
+                allWarnings += "compression failed after bounded retries: detailed events retained and journal remains pending"
+                val resident = initialState.resident
+                state = initialState.copy(
+                    resident = resident.copy(
+                        conversationSeeded = false,
+                        pendingResult = "",
+                        contextSeedTokens = 0,
+                        contextUpdateTokens = 0,
+                        contextReplyTokens = 0,
+                        windowReplies = 0,
+                    ),
+                )
+                ctxSeed = 0
+                ctxUpdate = 0
+                ctxReply = 0
+                ctxReplies = 0
+            } else {
+                state = initialState.copy(
+                    resident = initialState.resident.copy(
+                        conversationSeeded = initialSeeded,
+                        pendingResult = initialState.resident.pendingResult,
+                    ),
+                )
+                ctxSeed = initialState.resident.contextSeedTokens
+                ctxUpdate = initialState.resident.contextUpdateTokens
+                ctxReply = initialState.resident.contextReplyTokens
+                ctxReplies = initialState.resident.windowReplies
+            }
+            timeAdvanced = 0
+            wakeReason = null
+            finalReason = finalReason
         }
-        if (attempts.isEmpty()) failed = finalReason != TurnPolicy.END_STOP_TURN
+
+        val contextTotal = ctxSeed + ctxUpdate + ctxReply
         return TurnOutcome(
             state = state,
             callsAttempted = attempted,
@@ -472,18 +613,29 @@ class TurnLoop(
             finishReason = finalFinish,
             noActionReason = finalNoAction,
             warnings = allWarnings.toList(),
-            promptLayerTokens = promptBuild.layerTokens,
-            promptTotalTokens = promptBuild.totalTokens,
+            promptLayerTokens = layerTokens,
+            promptTotalTokens = promptTokens,
             rawOutput = finalRaw,
             thinkingTokens = finalThinking,
             outputTokens = finalOutput,
             attempts = attempts.toList(),
             consumedSlot = consumed && !failed,
             failed = failed,
-            promptVersion = promptBuild.version,
+            promptVersion = PromptBudget.VERSION,
             lookedAround = lookedAround,
+            conversationMode = mode,
+            contextSeedTokens = ctxSeed,
+            contextUpdateTokens = ctxUpdate,
+            contextReplyTokens = ctxReply,
+            contextTotalTokens = contextTotal,
+            windowReplies = ctxReplies,
+            timeAdvancedMinutes = timeAdvanced,
+            wakeReason = wakeReason,
         )
     }
+
+    // Unused placeholder to keep local variable scope explicit for info alert slicing if needed later.
+    private var oldAlertsAtAction: Int = 0
 
     private fun estimateTokens(text: String): Int =
         if (text.isEmpty()) 0 else (text.length + 3) / 4

@@ -87,12 +87,12 @@ object PlaceText {
         return "${band(distance)} ${directionWord(dx, dy)}"
     }
 
-    /** Relation of the resident to home in plain words, such as "a short walk east of home". */
-    fun homeRelation(state: WorldState): String {
+    /** Relation of the resident to the shelter in plain words, such as "a short walk east of the shelter". */
+    fun shelterRelation(state: WorldState): String {
         val dx = state.resident.x - state.homeX
         val dy = state.resident.y - state.homeY
         val distance = max(abs(dx), abs(dy))
-        if (distance == 0) return "at home"
+        if (distance == 0) return "at the shelter"
         val dir = directionWord(dx, dy)
         val size = when {
             distance <= 2 -> "just"
@@ -101,7 +101,7 @@ object PlaceText {
             distance <= 16 -> "a walk"
             else -> "a long walk"
         }
-        return "$size $dir of home"
+        return "$size $dir of the shelter"
     }
 
     /** One-line statement of where the resident is: place type, home relation, direction. */
@@ -110,9 +110,9 @@ object PlaceText {
         val terrain = map.terrainAt(resident.x, resident.y)
         val lines = ArrayList<String>()
         if (state.isAtHome()) {
-            lines += "You are at home, a dry shelter ${terrainPhrase(terrain)}."
+            lines += "You are in a dry shelter ${terrainPhrase(terrain)}."
         } else {
-            lines += "You are ${terrainPhrase(terrain)}, ${homeRelation(state)}."
+            lines += "You are ${terrainPhrase(terrain)}, ${shelterRelation(state)}."
         }
         // Nearby terrain landmarks within sight.
         val radius = state.body.sightRadius

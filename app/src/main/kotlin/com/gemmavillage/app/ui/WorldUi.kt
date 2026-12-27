@@ -70,7 +70,6 @@ import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldSpeed
 import com.gemmavillage.core.world.WorldWeather
 import com.gemmavillage.core.world.WorldState
-import com.gemmavillage.core.world.WorldTickScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -510,7 +509,7 @@ private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
             )
             Text(
                 "${state.resident.name} at (${state.resident.x}, ${state.resident.y})" +
-                    (if (state.isAtHome()) ", at home" else "") +
+                    (if (state.isAtHome()) ", at the shelter" else "") +
                     " on ${map.terrainAt(state.resident.x, state.resident.y).label}.",
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -522,8 +521,9 @@ private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
             WorldRules.activityLine(state, map)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Text("Carrying: ${WorldRules.inventorySummary(state)}", style = MaterialTheme.typography.bodySmall)
             Text(
-                "Clock: 15-minute turns · 96 turns per day · ${WorldClock.slotDurationRealMs(record.meta.kind, record.meta.speed == WorldSpeed.FAST, record.state.config.clock) / 1000L} s per turn · " +
-                    "tick 1 s · one action call per turn (free information calls excepted)",
+                "Flat time: each action reply advances 15 in-world minutes · information-only reply +0 · " +
+                    "second consecutive information-only reply +15 · sleep resolves to wake in one reply · " +
+                    "${WorldClock.slotDurationRealMs(record.meta.kind, record.meta.speed == WorldSpeed.FAST, record.state.config.clock) / 1000L} s live pacing per reply",
                 style = MaterialTheme.typography.bodySmall,
             )
             ClockTickText(record, ui)
@@ -550,16 +550,11 @@ private fun ClockTickText(record: WorldRecord, ui: WorldUiState) {
     val text = when {
         ui.paused -> "World clock paused at ${WorldClock.clockLabel(record.state.slot)}."
         ui.stopped -> "World clock stopped at ${WorldClock.clockLabel(record.state.slot)}."
-        now >= meta.nextSlotDueMs -> "World clock ${WorldClock.clockLabel(record.state.slot)} · round due now"
-        fastTest -> {
-            val remain = (meta.nextSlotDueMs - now + 999L) / 1000L
-            "World clock ${WorldClock.clockLabel(record.state.slot)} · next turn starts after the round ends · next round in $remain s"
-        }
+        now >= meta.nextSlotDueMs -> "World clock ${WorldClock.clockLabel(record.state.slot)} · reply due now"
+        fastTest -> "World clock ${WorldClock.clockLabel(record.state.slot)} · next reply starts right after the current reply ends"
         else -> {
-            val start = meta.nextSlotDueMs - duration
-            val secs = WorldTickScheduler.worldSecondInSlot(start, now, duration)
             val remain = (meta.nextSlotDueMs - now + 999L) / 1000L
-            "World clock ${WorldClock.clockLabelWithSeconds(record.state.slot, secs)} · next round in $remain sec"
+            "World clock ${WorldClock.clockLabel(record.state.slot)} · observer time · next reply in $remain sec"
         }
     }
     Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
@@ -609,7 +604,7 @@ fun WorldMapCard(state: WorldState) {
             }
             Text(
                 "Green meadow · dark green woods · sand shore · blue water · brown broken bridge (not passable) · " +
-                    "dots: berries, wood, fiber, stone · blue square: home · black dot: resident",
+                    "dots: berries, wood, fiber, stone · blue square: the shelter · black dot: resident",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

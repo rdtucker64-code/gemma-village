@@ -1,7 +1,9 @@
 package com.gemmavillage.core.prompt
 
+import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.Phenomenon
 import com.gemmavillage.core.config.WorldConfig
+import com.gemmavillage.core.world.BodySensations
 
 /** Body facts shown to a resident. Values are clamped to 0..100 by the rules. */
 data class BodyState(val energy: Int, val hunger: Int, val health: Int) {
@@ -54,13 +56,16 @@ object PromptComposer {
             appendLine()
 
             appendLine("BODY")
+            val bodyLines = ArrayList<String>()
+            val thresholds = BodyRuleConfig()
             if (config.body.energyEnabled) {
-                appendLine("Energy: ${sections.body.energy}/100")
+                BodySensations.energyLine(sections.body.energy, thresholds, true)?.let { bodyLines += it }
             }
             if (config.body.hungerEnabled) {
-                appendLine("Hunger: ${sections.body.hunger}/100")
+                BodySensations.hungerLine(sections.body.hunger, thresholds, true)?.let { bodyLines += it }
             }
-            appendLine("Health: ${sections.body.health}/100")
+            BodySensations.healthLine(sections.body.health, thresholds)?.let { bodyLines += it }
+            if (bodyLines.isEmpty()) appendLine("(nothing feels wrong)") else bodyLines.forEach { appendLine(it) }
             appendLine()
 
             appendLine("TOOLS")

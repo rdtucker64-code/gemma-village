@@ -1,7 +1,6 @@
 package com.gemmavillage.core.prompt
 
 import com.gemmavillage.core.config.BodyRuleConfig
-import com.gemmavillage.core.world.AlertRules
 import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.PlaceText
@@ -14,7 +13,7 @@ import com.gemmavillage.core.world.WorldWeather
 import kotlin.math.abs
 import kotlin.math.max
 
-/** One completed past round, used by the mechanical memory layers. No chain of thought. */
+/** One completed past reply, used only by the mechanical compression history. No chain of thought. */
 data class PromptHistoryEntry(
     val day: Int,
     val hour: Int,
@@ -27,12 +26,11 @@ data class PromptHistoryEntry(
     val health: Int,
 )
 
-/**
- * Result of building one resident prompt: text, per-layer token counts, prompt version, and any
- * budget overflows. An overflow means mandatory content alone exceeds its budget; it is reported
- * so tests and logs surface it as a bug, never hidden by dropping rules or alerts.
- */
-data class PromptBuild(
+enum class FrameKind { SEED, COMPRESSION }
+
+/** The one-time system instruction for a persistent conversation window. */
+data class ConversationFrame(
+    val kind: FrameKind,
     val text: String,
     val layerTokens: Map<String, Int>,
     val totalTokens: Int,
@@ -40,14 +38,22 @@ data class PromptBuild(
     val budgetOverflows: List<String> = emptyList(),
 )
 
-/** Fixed hard token budgets for the prompt layers. One token is estimated as four characters. */
+/** The only content added to a live persistent conversation for a new reply. */
+data class EnvironmentUpdate(
+    val result: String,
+    val alerts: List<String>,
+    val text: String,
+    val layerTokens: Map<String, Int>,
+    val totalTokens: Int,
+)
+
+/** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "phase4-15min-2026-12-27.1"
+    const val VERSION = "phase5-persistent-2026-12-27.1"
     const val RULES_TOKENS = 560
-    const val MOMENT_TOKENS = 300
-    const val PERCEPTION_TOKENS = 600
-    const val EVENTS_TOKENS = 760
     const val JOURNAL_TOKENS = 760
+    const val EVENTS_TOKENS = 760
+    const val STATE_TOKENS = 320
     const val TOTAL_TOKENS = 3000
     const val CHARS_PER_TOKEN = 4
 
@@ -56,207 +62,155 @@ object PromptBudget {
 }
 
 /**
- * Token limits for one prompt build. Tests use tiny limits to prove the drop priority. The
- * defaults are the production budgets in [PromptBudget].
- */
-data class PromptLimits(
-    val rulesTokens: Int = PromptBudget.RULES_TOKENS,
-    val momentTokens: Int = PromptBudget.MOMENT_TOKENS,
-    val perceptionTokens: Int = PromptBudget.PERCEPTION_TOKENS,
-    val eventsTokens: Int = PromptBudget.EVENTS_TOKENS,
-    val journalTokens: Int = PromptBudget.JOURNAL_TOKENS,
-    val totalTokens: Int = PromptBudget.TOTAL_TOKENS,
-)
-
-/**
- * Builds each round's resident prompt fresh from capped layers:
- * 1. rules (mandatory),
- * 2. NOW: threshold alerts, current activity, last action result (mandatory),
- * 3. WHAT YOU PERCEIVE: only an info-call result in this turn, or current perception/body for a
- *    compression round (mandatory when present; absent from a base action prompt),
- * 4. SINCE YOU LAST REMEMBERED: detailed actions, results, weather, and body changes since the
- *    last compression, at most 24 turns (optional, oldest lines shed first),
- * 5. OWN JOURNAL: her own entries, whole, chronological oldest to newest; newest entries are
- *    always kept, older entries enter by mechanical recency and place relevance (optional,
- *    older entries shed first).
+ * Builds the persistent-conversation messages for one resident:
+ * - SEED (system instruction, once per compression window): rules, her own journal entries
+ *   (recent always, older by recency/place), current activity, and active threshold alerts.
+ * - ENVIRONMENT UPDATE (tool/environment message per later reply): only the last action result
+ *   and new threshold alerts. No repeated rules, scenery, body, or inventory.
+ * - COMPRESSION (system instruction for the journal reset): rules, her journal entries, events
+ *   since the last compression, current activity/alerts, and the exact journal question.
  *
- * The base action prompt carries no surroundings, sun, weather, inventory, or body list. Those
- * come only from look_around, check_body, and check_pack results, or in the compression prompt.
- * Chain of thought is never an input. No summary, goal, importance ranking, loop flag, or
- * observer warning enters the prompt. Internal times and day numbers never appear.
+ * All text is descriptive. No goals, no advice, no numbers, no engine-written summaries.
  */
 object ResidentPrompts {
     const val CALL_TOOL_LINE = "Call exactly one tool now."
-    const val ACTION_QUESTION = PromptComposer.MORNING_QUESTION
-    const val JOURNAL_QUESTION = PromptComposer.EVENING_QUESTION
+    const val JOURNAL_QUESTION = "What happened, and what do you want to remember?"
     const val JOURNAL_HEADER = PromptComposer.JOURNAL_HEADER
     const val RULES_HEADER = "HOW THINGS WORK"
-    const val MOMENT_HEADER = "NOW"
-    const val PERCEPTION_HEADER = "WHAT YOU PERCEIVE"
+    const val NOW_HEADER = "NOW"
+    const val ALERTS_HEADER = "ALERTS"
     const val EVENTS_HEADER = "SINCE YOU LAST REMEMBERED"
+    const val RESULT_HEADER = "RESULT"
+    const val SENSATION_HEADER = "SENSATION"
 
-    /** Convenience: prompt text only. */
-    fun build(
-        state: WorldState,
-        ownJournal: List<JournalEntry>,
-        turnKind: TurnKind,
-        history: List<PromptHistoryEntry> = emptyList(),
-        perceptionLines: List<String>? = null,
-    ): String = buildLayered(state, ownJournal, turnKind, history, perceptionLines = perceptionLines).text
-
-    fun buildLayered(
-        state: WorldState,
-        ownJournal: List<JournalEntry>,
-        turnKind: TurnKind,
-        history: List<PromptHistoryEntry> = emptyList(),
-        limits: PromptLimits = PromptLimits(),
-        perceptionLines: List<String>? = null,
-    ): PromptBuild {
-        val map = WorldRules.mapOf(state)
+    /** Seed frame: rules + own journal + current activity + any active threshold alerts. */
+    fun buildSeedFrame(state: WorldState, ownJournal: List<JournalEntry>): ConversationFrame {
         val overflows = ArrayList<String>()
-        val rulesText = mandatoryLayer(
-            RULES_HEADER,
-            ruleLines(state, turnKind),
-            limits.rulesTokens,
-            "rules",
-            overflows,
-        )
-        val momentText = mandatoryLayer(
-            MOMENT_HEADER,
-            momentLines(state, history),
-            limits.momentTokens,
-            "moment",
-            overflows,
-        )
-
-        val perceived = when {
-            turnKind == TurnKind.JOURNAL -> perceptionLines ?: WorldRules.perceptionAndBodyLines(state, map)
-            perceptionLines != null && perceptionLines.isNotEmpty() -> perceptionLines
-            else -> emptyList()
-        }
-        val perceptionText = if (perceived.isEmpty()) {
-            ""
-        } else {
-            mandatoryLayer(
-                PERCEPTION_HEADER,
-                perceived.flatMap { it.lines() }.filter { it.isNotBlank() },
-                limits.perceptionTokens,
-                "perception",
-                overflows,
-            )
-        }
-
-        val eventLines = eventsLines(state, history)
-        var eventsKept = fitOptionalLines(EVENTS_HEADER, eventLines, limits.eventsTokens)
-        val journalResult = selectJournal(state, ownJournal, map, limits.journalTokens, overflows)
-        val journalKept = ArrayList(journalResult.entries)
-
-        fun eventsLayer(): String =
-            if (eventsKept.isEmpty()) "" else (listOf(EVENTS_HEADER) + eventsKept).joinToString("\n")
-
-        fun journalLayer(): String = renderJournal(journalKept)
-
-        fun layers(): LinkedHashMap<String, String> {
-            val result = LinkedHashMap<String, String>()
-            result["rules"] = rulesText
-            result["moment"] = momentText
-            result["perception"] = perceptionText
-            result["events"] = eventsLayer()
-            result["journal"] = journalLayer()
-            return result
-        }
-
-        fun compose(layerMap: Map<String, String>): String = buildString {
-            for ((_, layer) in layerMap) {
-                if (layer.isBlank()) continue
-                appendLine(layer)
-                appendLine()
-            }
-            if (turnKind == TurnKind.JOURNAL) {
-                append(JOURNAL_QUESTION)
-            } else {
-                append(ACTION_QUESTION)
-            }
-            appendLine()
-            append(CALL_TOOL_LINE)
-        }
-
-        var builtLayers = layers()
-        var text = compose(builtLayers)
-        // Total budget: shed older (non-newest) journal entries first, then older event lines,
-        // then newest journal entries only as a last resort. Mandatory layers stay whole.
-        while (PromptBudget.estimate(text) > limits.totalTokens) {
-            if (journalKept.size > journalResult.alwaysCount) {
-                journalKept.removeAt(0)
-            } else if (eventsKept.isNotEmpty()) {
-                eventsKept = eventsKept.drop(1)
-            } else if (journalKept.isNotEmpty()) {
-                journalKept.removeAt(0)
-            } else {
-                overflows += "total prompt needs ${PromptBudget.estimate(text)} tokens, over its " +
-                    "${limits.totalTokens} budget; mandatory layers kept whole"
-                break
-            }
-            builtLayers = layers()
-            text = compose(builtLayers)
-        }
-
-        val layerTokens = LinkedHashMap<String, Int>()
-        for ((key, value) in builtLayers) layerTokens[key] = PromptBudget.estimate(value)
-        return PromptBuild(
+        val rules = mandatoryLayer(RULES_HEADER, ruleLines(state), PromptBudget.RULES_TOKENS, "rules", overflows)
+        val journal = selectJournalLayer(state, ownJournal, overflows)
+        val stateText = mandatoryLayer(NOW_HEADER, nowLines(state), PromptBudget.STATE_TOKENS, "state", overflows)
+        val alerts = alertsLayer(state)
+        val layers = LinkedHashMap<String, String>()
+        layers["rules"] = rules
+        layers["journal"] = journal
+        layers["state"] = stateText
+        layers["alerts"] = alerts
+        val text = compose(layers, callLine = true)
+        return ConversationFrame(
+            kind = FrameKind.SEED,
             text = text,
-            layerTokens = layerTokens,
+            layerTokens = tokenMap(layers),
             totalTokens = PromptBudget.estimate(text),
-            version = PromptBudget.VERSION,
             budgetOverflows = overflows.toList(),
         )
     }
 
-    /** Rules trimmed to what applies to this turn. Descriptive facts only, no clock numbers. */
-    private fun ruleLines(state: WorldState, turnKind: TurnKind): List<String> {
-        val toggles = state.config.body
-        val body = state.body
-        val rules = ArrayList<String>()
-        if (turnKind == TurnKind.ACTION) {
-            if (toggles.energyEnabled) {
-                rules += "Energy drains slowly while awake and faster with effort. At zero energy, walking, taking, and eating fail."
-                rules += "Rest restores little. A nap restores a little. A long sleep restores more when warm, dry, and sheltered."
-            } else {
-                rules += "Energy does not change here."
-            }
-            if (toggles.hungerEnabled) {
-                rules += "Hunger grows while you are awake. Eating berries eases it."
-            } else {
-                rules += "Hunger stays fixed here."
-            }
-            rules += "Rain makes walking and taking harder. Cold and wet make sleep less restful. Home is a dry shelter. Exposed cold or wet sleep can hurt your health, never below ${body.healthFloor}."
-            rules += "You may look around, check your body, or check your pack once before you act. These take no time."
-            rules += "Calling the same verb again continues an activity. Any other action ends it."
+    /** Environment update: only the result of the last reply and new threshold alerts. */
+    fun buildEnvironmentUpdate(state: WorldState): EnvironmentUpdate {
+        val result = state.resident.pendingResult.trim()
+        val alerts = state.resident.pendingAlerts.map { it.trim() }.filter { it.isNotEmpty() }
+        val layers = LinkedHashMap<String, String>()
+        layers["result"] = if (result.isEmpty()) "$RESULT_HEADER\n(none)" else "$RESULT_HEADER\n$result"
+        layers["alerts"] = if (alerts.isEmpty()) "" else (listOf(ALERTS_HEADER) + alerts.map { "- $it" }).joinToString("\n")
+        val text = layers.values.filter { it.isNotBlank() }.joinToString("\n\n")
+        return EnvironmentUpdate(
+            result = result,
+            alerts = alerts,
+            text = text,
+            layerTokens = tokenMap(layers),
+            totalTokens = PromptBudget.estimate(text),
+        )
+    }
+
+    /** Compression frame: fresh system frame with detail since last compression and exact question. */
+    fun buildCompressionFrame(
+        state: WorldState,
+        ownJournal: List<JournalEntry>,
+        history: List<PromptHistoryEntry> = emptyList(),
+    ): ConversationFrame {
+        val overflows = ArrayList<String>()
+        val rules = mandatoryLayer(RULES_HEADER, ruleLines(state), PromptBudget.RULES_TOKENS, "rules", overflows)
+        val journal = selectJournalLayer(state, ownJournal, overflows)
+        val eventLines = eventsLines(state, history)
+        val keptEvents = fitOptionalLines(EVENTS_HEADER, eventLines, PromptBudget.EVENTS_TOKENS)
+        val events = if (keptEvents.isEmpty()) "" else (listOf(EVENTS_HEADER) + keptEvents).joinToString("\n")
+        val stateText = mandatoryLayer(NOW_HEADER, nowLines(state), PromptBudget.STATE_TOKENS, "state", overflows)
+        val alerts = alertsLayer(state)
+        val layers = LinkedHashMap<String, String>()
+        layers["rules"] = rules
+        layers["journal"] = journal
+        layers["events"] = events
+        layers["state"] = stateText
+        layers["alerts"] = alerts
+        val text = buildString {
+            appendLine(compose(layers, callLine = false))
+            appendLine()
+            appendLine(JOURNAL_QUESTION)
+            append(CALL_TOOL_LINE)
         }
-        rules += "Other residents cannot read your journal. You can read only your own journal."
+        return ConversationFrame(
+            kind = FrameKind.COMPRESSION,
+            text = text,
+            layerTokens = tokenMap(layers),
+            totalTokens = PromptBudget.estimate(text),
+            budgetOverflows = overflows.toList(),
+        )
+    }
+
+    private fun compose(layers: Map<String, String>, callLine: Boolean): String = buildString {
+        for ((_, layer) in layers) {
+            if (layer.isBlank()) continue
+            appendLine(layer)
+            appendLine()
+        }
+        if (callLine) append(CALL_TOOL_LINE)
+    }.trimEnd()
+
+    private fun tokenMap(layers: Map<String, String>): Map<String, Int> {
+        val out = LinkedHashMap<String, Int>()
+        for ((key, value) in layers) out[key] = PromptBudget.estimate(value)
+        return out
+    }
+
+    /** Rules: descriptive facts only, no clock numbers, no numeric body floors, no goals/advice. */
+    private fun ruleLines(state: WorldState): List<String> {
+        val toggles = state.config.body
+        val rules = ArrayList<String>()
+        rules += "Time passes because you act. Each action takes a while."
+        rules += "Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back."
+        if (toggles.energyEnabled) {
+            rules += "Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail."
+            rules += "Rest restores a little and then no more until you sleep. Sleeping restores strength, more when warm, dry, and sheltered. Cold, wet, exposure, and hunger make sleep less restful. Exposed cold or wet sleep can hurt your health."
+        } else {
+            rules += "Strength does not change here."
+        }
+        if (toggles.hungerEnabled) {
+            rules += "Hunger grows while you are awake. Eating food eases it."
+        } else {
+            rules += "Hunger stays fixed here."
+        }
+        rules += "Rain makes walking and taking harder. The shelter is dry."
+        rules += "Calling the same verb again continues an activity. Any other action ends it."
+        rules += "Other residents cannot read your journal. Someone outside this place can."
         return rules
     }
 
-    /** NOW: alerts, current activity, and last action result. No ambient perception. */
-    private fun momentLines(state: WorldState, history: List<PromptHistoryEntry>): List<String> {
-        val lines = ArrayList<String>()
-        for (alert in state.resident.pendingAlerts) {
-            if (alert.isNotBlank()) lines += "- $alert"
-        }
+    /** Current activity and active threshold alerts for a seed/compression frame. */
+    private fun nowLines(state: WorldState): List<String> {
         val activity = WorldRules.activityLine(state) ?: "You are not in the middle of anything."
-        lines += "- $activity"
-        val last = history
-            .filter { it.kind == TurnKind.ACTION && it.slot <= state.slot && it.result.isNotBlank() }
-            .sortedWith(compareBy({ it.slot }, { it.day }, { it.hour }))
-            .lastOrNull()
-        val lastText = if (last == null) "(none)" else cleanLine(last.result, 180)
-        lines += "- Last result: $lastText"
-        return lines
+        return listOf("- $activity")
+    }
+
+    private fun alertsLayer(state: WorldState): String {
+        val alerts = state.resident.pendingAlerts.map { it.trim() }.filter { it.isNotEmpty() }
+        if (alerts.isEmpty()) return ""
+        return (listOf(ALERTS_HEADER) + alerts.map { "- $it" }).joinToString("\n")
     }
 
     /**
-     * Events since the last compression: actions and results, weather changes, body changes,
-     * and collapse/wake facts. No timestamps or day numbers. At most [eventMaxTurns] action turns.
+     * Events since the last compression: actions and results, weather changes, threshold body
+     * changes, and collapse/wake facts. No timestamps or day numbers. Detail fades after the
+     * journal entry because the next seed frame does not contain this layer.
      */
     private fun eventsLines(state: WorldState, history: List<PromptHistoryEntry>): List<String> {
         val lastCompression = state.resident.lastCompressionSlot
@@ -265,13 +219,12 @@ object ResidentPrompts {
             .filter { it.kind == TurnKind.ACTION && it.slot > lastCompression && it.slot <= state.slot }
             .sortedWith(compareBy({ it.slot }, { it.day }, { it.hour }))
             .takeLast(maxTurns)
-        val events = ArrayList<Triple<Long, String, Int>>() // slot, text, priority
+        val events = ArrayList<Triple<Long, String, Int>>()
         for (entry in actions) {
             val text = cleanLine(entry.result.ifBlank { entry.action }, 180)
             if (text.isNotBlank()) events += Triple(entry.slot, text, 0)
         }
 
-        // Seeded weather changes since the last compression (no clock labels).
         val startSlot = max(lastCompression + 1, 0)
         val rangeStart = if (state.slot - startSlot > WorldClock.TURNS_PER_DAY * 2) {
             state.slot - WorldClock.TURNS_PER_DAY * 2 + 1
@@ -289,9 +242,7 @@ object ResidentPrompts {
             s += 1L
         }
 
-        // Body sensation changes from snapshots in that window.
         val snapshots = ArrayList<Pair<Long, Triple<Int, Int, Int>>>()
-        val firstIncludedSlot = actions.firstOrNull()?.slot ?: state.slot
         for (entry in actions) {
             if (entry.energy in 0..100 && entry.hunger in 0..100 && entry.health in 0..100) {
                 snapshots += entry.slot to Triple(entry.energy, entry.hunger, entry.health)
@@ -304,14 +255,13 @@ object ResidentPrompts {
             if (previousBody != null) {
                 for ((index, line) in currentBody.withIndex()) {
                     if (previousBody.getOrNull(index) != line) {
-                        events += Triple(max(slot, firstIncludedSlot), line, 2)
+                        events += Triple(slot, line, 2)
                     }
                 }
             }
             previousBody = currentBody
         }
 
-        // Collapse and collapse-wake facts from public events, transformed to resident words.
         for (event in state.events) {
             if (event.slot <= lastCompression || event.slot > state.slot) continue
             val generated = when {
@@ -329,13 +279,12 @@ object ResidentPrompts {
     private fun bodyOnlyLines(energy: Int, hunger: Int, health: Int, state: WorldState): List<String> {
         val body: BodyRuleConfig = state.body
         val lines = ArrayList<String>()
-        if (state.config.body.energyEnabled) lines += BodySensations.energyLine(energy, body, true).orEmpty()
-        if (state.config.body.hungerEnabled) lines += BodySensations.hungerLine(hunger, body, true).orEmpty()
-        lines += BodySensations.healthLine(health, body)
+        if (state.config.body.energyEnabled) BodySensations.energyLine(energy, body, true)?.let { lines += it }
+        if (state.config.body.hungerEnabled) BodySensations.hungerLine(hunger, body, true)?.let { lines += it }
+        BodySensations.healthLine(health, body)?.let { lines += it }
         return lines
     }
 
-    /** Own journal entries in chronological order, oldest first. Other residents never enter. */
     private fun chronologicalOwnJournal(state: WorldState, ownJournal: List<JournalEntry>): List<JournalEntry> =
         ownJournal
             .filter { it.worldId == state.worldId && it.residentId == state.resident.id }
@@ -345,9 +294,7 @@ object ResidentPrompts {
 
     /**
      * Mechanical journal retrieval: newest [BodyRuleConfig.journalAlwaysEntries] entries are
-     * always kept; older entries enter by place relevance (same place or within sight) then
-     * recency, while whole entries fit the journal budget. Output stays chronological.
-     * No engine summary, importance ranking, or goal extraction.
+     * always kept; older entries enter by place relevance then recency, whole entries only.
      */
     private fun selectJournal(
         state: WorldState,
@@ -369,9 +316,7 @@ object ResidentPrompts {
         if (baseTokens > budgetTokens) {
             overflows += "journal layer needs $baseTokens tokens for the newest entries, over its $budgetTokens budget; kept whole"
         }
-        if (alwaysCount == entries.size) {
-            return JournalSelection(recent, alwaysCount)
-        }
+        if (alwaysCount == entries.size) return JournalSelection(recent, alwaysCount)
         val currentPlace = PlaceText.placeForJournal(state, map)
         val radius = state.body.sightRadius
         fun placeRelevant(entry: JournalEntry): Boolean {
@@ -391,17 +336,21 @@ object ResidentPrompts {
         )
         for (candidate in candidates) {
             val trial = (kept + candidate).sortedWith(compareBy({ it.slot }, { it.day }, { it.id }))
-            if (withinBudget(trial)) {
-                kept += candidate
-            }
+            if (withinBudget(trial)) kept += candidate
         }
-        return JournalSelection(
-            kept.sortedWith(compareBy({ it.slot }, { it.day }, { it.id })),
-            alwaysCount,
-        )
+        return JournalSelection(kept.sortedWith(compareBy({ it.slot }, { it.day }, { it.id })), alwaysCount)
     }
 
-    /** Journal layer: header plus whole entries oldest to newest, or "(none)". No day numbers. */
+    private fun selectJournalLayer(
+        state: WorldState,
+        ownJournal: List<JournalEntry>,
+        overflows: MutableList<String>,
+    ): String {
+        val map = WorldRules.mapOf(state)
+        val selection = selectJournal(state, ownJournal, map, PromptBudget.JOURNAL_TOKENS, overflows)
+        return renderJournal(selection.entries)
+    }
+
     private fun renderJournal(entries: List<JournalEntry>): String {
         val builder = StringBuilder(JOURNAL_HEADER)
         if (entries.isEmpty()) {
@@ -415,10 +364,6 @@ object ResidentPrompts {
         return builder.toString()
     }
 
-    /**
-     * Mandatory layer: kept whole, never truncated. An over-budget mandatory layer is reported
-     * in [overflows] so tests and the run log surface the bug instead of dropping content.
-     */
     private fun mandatoryLayer(
         header: String?,
         lines: List<String>,
@@ -436,10 +381,6 @@ object ResidentPrompts {
         return text
     }
 
-    /**
-     * Optional line layer: keep whole lines from newest to oldest until the token budget is full.
-     * Older lines are shed first and no line is ever cut. An empty result omits the layer.
-     */
     private fun fitOptionalLines(header: String, lines: List<String>, budgetTokens: Int): List<String> {
         val cleaned = lines.map { it.trimEnd() }.filter { it.isNotEmpty() }
         if (cleaned.isEmpty()) return emptyList()
@@ -455,7 +396,6 @@ object ResidentPrompts {
         return kept.toList()
     }
 
-    /** Whole-sentence line shortening for history lines, with no mid-sentence cut. */
     private fun cleanLine(text: String, maxChars: Int): String {
         val one = text.replace('\n', ' ').replace('\r', ' ').trim()
         if (one.length <= maxChars) return one
@@ -504,10 +444,7 @@ object ResidentPrompts {
             "Place: $where | Visible: $things"
     }
 
-    /**
-     * System line for the text fallback format. Native tool calls use the plain prompt.
-     * Names only the verbs offered this turn; nothing here enters the resident's world text.
-     */
+    /** System line for the text fallback format. Native tool calls use the plain frame. */
     fun textFormatSystemInstruction(verbs: List<String>): String = buildString {
         appendLine("Reply with exactly one line in this form:")
         appendLine("verb key=value key2=value2")
@@ -515,7 +452,7 @@ object ResidentPrompts {
         appendLine("- Use one verb from Available verbs.")
         appendLine("- Keys and values follow the verb, separated by single spaces.")
         appendLine("- Put a text value with spaces in double quotes.")
-        appendLine("- Do not add an explanation, a list, or a second line.")
+        appendLine("- Do not add commentary, a list, or a second line.")
         appendLine("- If no verb fits, reply with one short sentence and do not write an action line.")
     }.trim()
 }

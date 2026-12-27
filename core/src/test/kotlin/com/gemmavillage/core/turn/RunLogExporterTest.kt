@@ -48,24 +48,31 @@ class RunLogExporterTest {
         status = "DONE",
         endReason = TurnPolicy.END_ACTION_APPLIED,
         bodyStats = "Energy 100/100 | Hunger 30/100 | Health 90/100",
-        perceptionSummary = "Time: Day 1, 06:00 (morning) | Weather: clear sky | Place: You are at home.",
+        perceptionSummary = "Time: Day 1, 06:00 (morning) | Weather: clear sky | Place: You are in a dry shelter.",
         thought = "I look first and then choose.",
         modelText = "I will take two berries.",
         calls = listOf(
-            RunLogCall("look_around", "{}", true, "You are at home."),
+            RunLogCall("look_around", "{}", true, "You are in a dry shelter."),
             RunLogCall("take", "{\"target\":\"berry_bush_1\",\"count\":2}", true, "You took 2 berries."),
         ),
         noActionReason = null,
         warnings = listOf("possible loop: take called 3 turns in a row"),
         journalEntries = emptyList(),
         durationMs = 2500L,
-        promptLayerTokens = mapOf("rules" to 120, "moment" to 80, "perception" to 90, "events" to 0, "journal" to 0),
-        promptTotalTokens = 290,
+        promptLayerTokens = mapOf("rules" to 120, "journal" to 80, "state" to 30, "alerts" to 0),
+        promptTotalTokens = 230,
         attempts = listOf("attempt 1: thinking budget 512, output budget 1024, end info_call"),
         rawOutput = "line one\nline two · with dot",
         finishReason = "STOP",
         thinkingTokens = 140,
         outputTokens = 22,
+        conversationMode = "seed",
+        contextSeedTokens = 230,
+        contextUpdateTokens = 0,
+        contextReplyTokens = 162,
+        contextTotalTokens = 392,
+        windowReplies = 1,
+        timeAdvancedMinutes = 15,
     )
 
     private fun noActionRound() = RunLogRound(
@@ -80,7 +87,7 @@ class RunLogExporterTest {
         status = "FAILED",
         endReason = TurnPolicy.END_NO_TOOL_CALL,
         bodyStats = "Energy 100/100 | Hunger 30/100 | Health 90/100",
-        perceptionSummary = "Time: Day 1, 06:15 (morning) | Weather: clear sky | Place: You are at home.",
+        perceptionSummary = "Time: Day 1, 06:15 (morning) | Weather: clear sky | Place: You are in a dry shelter.",
         thought = null,
         modelText = "",
         calls = emptyList(),
@@ -88,13 +95,20 @@ class RunLogExporterTest {
         warnings = listOf("attempt 1 failed (no_tool_call); retrying with thinking budget 256"),
         journalEntries = emptyList(),
         durationMs = 1000L,
-        promptLayerTokens = mapOf("rules" to 120, "moment" to 80, "perception" to 0, "events" to 140, "journal" to 0),
-        promptTotalTokens = 340,
+        promptLayerTokens = mapOf("result" to 48, "alerts" to 12),
+        promptTotalTokens = 60,
         attempts = listOf("attempt 1: finish LENGTH, end no_tool_call"),
         rawOutput = "Still thinking...",
         finishReason = "LENGTH",
         thinkingTokens = 256,
         outputTokens = 5,
+        conversationMode = "update",
+        contextSeedTokens = 230,
+        contextUpdateTokens = 60,
+        contextReplyTokens = 423,
+        contextTotalTokens = 713,
+        windowReplies = 2,
+        timeAdvancedMinutes = 15,
     )
 
     @Test
@@ -114,11 +128,12 @@ class RunLogExporterTest {
         assertTrue(text.contains("Prompt version: phase4-15min-test"))
         assertTrue(text.contains("Thinking: enabled | budget 512 tokens per round"))
         assertTrue(text.contains("Context: 8192 tokens"))
-        assertTrue(text.contains("Turns: 96 per in-world day | 4 per hour | 15 minutes per turn"))
+        assertTrue(text.contains("Flat time: 15 in-world minutes per action reply"))
+        assertTrue(text.contains("Conversation: one persistent conversation per resident"))
         assertTrue(text.contains("Clock config: 480 real minutes per in-world day | 96 turns per day | 300 s per turn | configurable"))
         assertTrue(text.contains("Body config: thresholds: hunger >=75 aching; pressures: ..."))
         assertTrue(text.contains("Weather config: model seeded-weather-v1 | version 1 | 4-hour blocks"))
-        assertTrue(text.contains("Clock: NORMAL | 300 s per turn | tick 1000 ms (1 Hz) | missed turn starts are not replayed and are logged"))
+        assertTrue(text.contains("Clock: NORMAL | 300 s per reply | observer poll 1000 ms (1 Hz) | missed turn starts are not replayed and are logged"))
         assertTrue(text.contains("(no rounds)"))
     }
 
@@ -128,7 +143,7 @@ class RunLogExporterTest {
         val text = RunLogExporter.build(fast, emptyList(), emptyList(), emptyList())
         assertTrue(
             text.contains(
-                "Clock: FAST | 5 s per turn | tick 1000 ms (1 Hz) | next turn starts after the previous round ends (+1000 ms); no turn is skipped",
+                "Clock: FAST | 5 s per reply | observer poll 1000 ms (1 Hz) | next reply starts after the previous reply ends; no reply is skipped",
             ),
         )
     }
@@ -139,7 +154,9 @@ class RunLogExporterTest {
         val r1 = text.substringAfter("==== ROUND 1 ====").substringBefore("==== ROUND 2 ====")
         assertTrue(r1.contains("Clock: Day 1, 06:00 (slot 0) | action | DONE | action_applied"))
         assertTrue(r1.contains("Looked around: yes"))
-        assertTrue(r1.contains("Prompt tokens: rules 120 | moment 80 | perception 90 | events 0 | journal 0 | total 290"))
+        assertTrue(r1.contains("Conversation: seed | context seed 230 | updates 0 | replies 162 | context total 392 | window replies 1"))
+        assertTrue(r1.contains("Time advanced: 15 in-world minutes"))
+        assertTrue(r1.contains("Message tokens: rules 120 | journal 80 | state 30 | alerts 0 | total 230"))
         assertTrue(r1.contains("Action taken: look_around"))
         assertTrue(r1.contains("Action taken: take target=berry_bush_1 count=2"))
         assertTrue(r1.contains("World result: You took 2 berries."))
@@ -149,7 +166,8 @@ class RunLogExporterTest {
         val r2 = text.substringAfter("==== ROUND 2 ====").substringBefore("==== JOURNALS")
         assertTrue(r2.contains("Clock: Day 1, 06:15 (slot 1) | action | FAILED | no_tool_call"))
         assertTrue(r2.contains("Looked around: no"))
-        assertTrue(r2.contains("Prompt tokens: rules 120 | moment 80 | perception 0 | events 140 | journal 0 | total 340"))
+        assertTrue(r2.contains("Conversation: update | context seed 230 | updates 60 | replies 423 | context total 713 | window replies 2"))
+        assertTrue(r2.contains("Message tokens: result 48 | alerts 12 | total 60"))
         assertTrue(r2.contains("No action: model replied without a tool call"))
         assertTrue(r2.contains("Chain of thought: (none recorded)"))
     }
@@ -162,11 +180,34 @@ class RunLogExporterTest {
             listOf(RunLogJournal("resident_1", 1, 16L, "Today I ate berries.\nIt rained · then turned cold.")),
             listOf(RunLogIntervention(7000L, "TURN_FAILED", 2L, "no valid tool call after 3 attempts")),
         )
-        assertTrue(text.contains("==== JOURNALS (observer only; private from other residents) ===="))
+        assertTrue(text.contains("==== JOURNALS (observer only; written when prompted; private from other residents) ===="))
         assertTrue(text.contains("[Day 1 | slot 16] resident_1: Today I ate berries. It rained | then turned cold."))
         assertTrue(text.contains("==== INTERVENTIONS ===="))
         assertTrue(text.contains(" | TURN_FAILED | slot 2 | no valid tool call after 3 attempts"))
         assertFalse(text.contains("·"))
+    }
+
+    @Test
+    fun journalTextAppearsOnlyInJournalSectionsAndNeverInPublicEventLines() {
+        val secret = "SECRET_JOURNAL_LINE_ONLY_OBSERVER"
+        val rounds = listOf(
+            appliedRound().copy(journalEntries = listOf(secret)),
+            noActionRound().copy(journalEntries = emptyList()),
+        )
+        val text = RunLogExporter.build(
+            meta,
+            rounds,
+            listOf(RunLogJournal("resident_1", 1, 16L, secret)),
+            emptyList(),
+        )
+        val journalsAt = text.indexOf("==== JOURNALS")
+        assertTrue(journalsAt > 0)
+        val beforeJournals = text.substring(0, journalsAt)
+        val journalRound = beforeJournals.substringAfter("==== ROUND 1 ====").substringBefore("==== ROUND 2 ====")
+        assertTrue("Journal round can show its own prompted entry", journalRound.contains(secret))
+        val nonJournalRound = beforeJournals.substringAfter("==== ROUND 2 ====")
+        assertFalse("Journal text never leaks into another round/public log line", nonJournalRound.contains(secret))
+        assertFalse("Journal text is not in world result lines", journalRound.contains("World result: $secret"))
     }
 
     @Test

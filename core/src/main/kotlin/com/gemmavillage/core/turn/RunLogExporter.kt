@@ -2,7 +2,6 @@ package com.gemmavillage.core.turn
 
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldSpeed
-import com.gemmavillage.core.world.WorldTickScheduler
 import java.time.Instant
 import java.util.Locale
 
@@ -70,6 +69,14 @@ data class RunLogRound(
     val finishReason: String? = null,
     val thinkingTokens: Int = 0,
     val outputTokens: Int = 0,
+    val conversationMode: String = "",
+    val contextSeedTokens: Int = 0,
+    val contextUpdateTokens: Int = 0,
+    val contextReplyTokens: Int = 0,
+    val contextTotalTokens: Int = 0,
+    val windowReplies: Int = 0,
+    val timeAdvancedMinutes: Int = 0,
+    val wakeReason: String? = null,
 )
 
 data class RunLogJournal(
@@ -118,8 +125,12 @@ object RunLogExporter {
         )
         appendLine("Context: ${meta.contextTokens} tokens")
         appendLine(
-            "Turns: ${WorldClock.TURNS_PER_DAY} per in-world day | ${WorldClock.TURNS_PER_HOUR} per hour | " +
-                "${WorldClock.MINUTES_PER_TURN} minutes per turn",
+            "Flat time: 15 in-world minutes per action reply | information-only reply +0 | " +
+                "second consecutive information-only reply +15 | sleep resolves to wake in one reply",
+        )
+        appendLine(
+            "Conversation: one persistent conversation per resident | seed/system frame once per window | " +
+                "later replies add only result + new threshold alerts | compression resets the window",
         )
         if (meta.clockConfig.isNotBlank()) appendLine("Clock config: ${meta.clockConfig}")
         if (meta.bodyConfig.isNotBlank()) appendLine("Body config: ${meta.bodyConfig}")
@@ -128,12 +139,12 @@ object RunLogExporter {
         val policy = if (meta.nextSlotRule.isNotBlank()) {
             meta.nextSlotRule
         } else if (speed == WorldSpeed.FAST) {
-            "next turn starts after the previous round ends (+${WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS} ms); no turn is skipped"
+            "next reply starts after the previous reply ends; no reply is skipped"
         } else {
-            "missed turn starts are not replayed"
+            "next reply follows the configured live pacing"
         }
         appendLine(
-            "Clock: ${meta.clockSpeed} | ${meta.slotDurationMs / 1000L} s per turn | tick ${meta.tickMs} ms " +
+            "Clock: ${meta.clockSpeed} | ${meta.slotDurationMs / 1000L} s per reply | observer poll ${meta.tickMs} ms " +
                 "(${meta.tickMs / 1000L} Hz) | $policy",
         )
         appendLine("World created: ${time(meta.worldCreatedAtMs)}")
@@ -158,11 +169,18 @@ object RunLogExporter {
                 appendLine("Duration: ${round.durationMs} ms")
                 appendLine("Body: ${round.bodyStats.ifBlank { "(none)" }}")
                 appendLine("Perception: ${round.perceptionSummary.ifBlank { "(none)" }}")
+                appendLine(
+                    "Conversation: ${round.conversationMode.ifBlank { "(unknown)" }} | context seed ${round.contextSeedTokens} | " +
+                        "updates ${round.contextUpdateTokens} | replies ${round.contextReplyTokens} | " +
+                        "context total ${round.contextTotalTokens} | window replies ${round.windowReplies}",
+                )
+                appendLine("Time advanced: ${round.timeAdvancedMinutes} in-world minutes" + (round.wakeReason?.let { " | wake reason: $it" } ?: ""))
                 if (round.promptLayerTokens.isNotEmpty() || round.promptTotalTokens > 0) {
-                    val keys = listOf("rules", "moment", "perception", "events", "journal") +
-                        round.promptLayerTokens.keys.filter { it !in setOf("rules", "moment", "perception", "events", "journal") }
+                    val known = listOf("rules", "journal", "events", "state", "result", "alerts")
+                    val keys = known.filter { it in round.promptLayerTokens } +
+                        round.promptLayerTokens.keys.filter { it !in known }
                     val layerText = keys.joinToString(" | ") { key -> "$key ${round.promptLayerTokens[key] ?: 0}" }
-                    appendLine("Prompt tokens: $layerText | total ${round.promptTotalTokens}")
+                    appendLine("Message tokens: $layerText | total ${round.promptTotalTokens}")
                 }
                 appendLine("Finish reason: ${round.finishReason ?: "(none)"}")
                 appendLine("Tokens: thinking ${round.thinkingTokens} | output ${round.outputTokens}")
@@ -198,7 +216,7 @@ object RunLogExporter {
             }
         }
 
-        appendLine("==== JOURNALS (observer only; private from other residents) ====")
+        appendLine("==== JOURNALS (observer only; written when prompted; private from other residents) ====")
         if (journals.isEmpty()) {
             appendLine("(none)")
         } else {

@@ -51,24 +51,24 @@ object V1Tools {
         V1Tool(
             "look_around",
             ToolPhase.PHASE_1,
-            "Report the place, nearby things, light, and weather on your skin. Describes only. Free once before acting; takes no time.",
+            "Report the place, nearby things, light, and weather on your skin. Describes only. Free unless repeated back-to-back.",
         ),
         V1Tool(
             "check_body",
             ToolPhase.PHASE_1,
-            "Report own energy, hunger, health, and body sensations. Describes only. Free once before acting; takes no time.",
+            "Report what your body feels like. Describes only. Free unless repeated back-to-back.",
         ),
         V1Tool(
             "check_pack",
             ToolPhase.PHASE_1,
-            "List carried items and their properties. Describes only. Free once before acting; takes no time.",
+            "List carried items and their properties. Describes only. Free unless repeated back-to-back.",
         ),
         V1Tool(
             "walk_to",
             ToolPhase.PHASE_1,
-            "Walk toward a known place by name. Moves a short way each call and costs energy. Call walk_to again to keep walking.",
+            "Walk toward a known place by name. Moves a short way each call and costs effort. Call walk_to again to keep walking.",
             listOf(
-                ToolParam("target", "string", "Place name: home, or a thing name you saw such as berry_bush_1."),
+                ToolParam("target", "string", "Place name: the shelter, or a thing name you saw such as berry_bush_1."),
             ),
         ),
         V1Tool(
@@ -77,7 +77,7 @@ object V1Tools {
             "Take from a thing you saw within reach. The thing decides what comes free.",
             listOf(
                 ToolParam("target", "string", "Name of a thing within reach, such as berry_bush_1."),
-                ToolParam("count", "integer", "How many to take. Default 1.", required = false),
+                ToolParam("count", "integer", "How many to take. Default one.", required = false),
             ),
         ),
         V1Tool(
@@ -89,22 +89,27 @@ object V1Tools {
         V1Tool(
             "rest",
             ToolPhase.PHASE_1,
-            "Sit and rest a while. Restores little energy. Call rest again to keep resting.",
+            "Sit and rest a while. Restores a little strength. Call rest again to keep resting.",
         ),
         V1Tool(
             "nap",
             ToolPhase.PHASE_1,
-            "Take a short nap. Restores a little energy. At most two naps between long rests.",
+            "Take a short nap. Restores a little strength. At most two naps between long rests.",
         ),
         V1Tool(
             "sleep",
             ToolPhase.PHASE_1,
-            "Take a long rest: sleep until you wake. Restores energy, more when warm, dry, and sheltered.",
+            "Sleep until you wake. How you feel after depends on warmth, dryness, shelter, and hunger.",
+        ),
+        V1Tool(
+            "do_nothing",
+            ToolPhase.PHASE_1,
+            "Stay still and let a while pass. Nothing happens.",
         ),
         V1Tool(
             "write_journal",
             ToolPhase.PHASE_1,
-            "Write one journal entry when asked what happened and what you want to remember. Other residents cannot read your journal.",
+            "Write one journal entry when asked what happened and what you want to remember. Other residents cannot read your journal. Someone outside this place can.",
             listOf(ToolParam("entry", "string", "The journal text.")),
         ),
         // Phase 4
@@ -256,34 +261,46 @@ object V1Tools {
     val NAMES: Set<String> = ALL.map { it.name }.toSet()
     val BY_NAME: Map<String, V1Tool> = ALL.associateBy { it.name }
 
-    /** Free information verbs: once each per action turn, before the action, no time taken. */
+    /** Information verbs: free unless repeated back-to-back. */
     val INFO_VERBS: Set<String> = setOf("look_around", "check_body", "check_pack")
 
-    /** Verbs that act during a normal awake turn in the Phase 1 slice. */
-    val PHASE_1_ACTION_VERBS: Set<String> = setOf(
-        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "nap", "sleep",
+    /**
+     * Stable action-turn verb set for the current phase. The offered list never depends on
+     * situation: take/eat/walk_to are always present and refuse with physics when impossible.
+     */
+    val PHASE_5_ACTION_VERBS: Set<String> = setOf(
+        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep",
+        "do_nothing",
     )
 
+    /** Journal/compression turns offer write_journal only. */
+    val JOURNAL_VERBS: Set<String> = setOf("write_journal")
+
+    /** Stable verb set for the current phase, including the journal verb. */
+    val PHASE_5_STABLE_VERBS: Set<String> = PHASE_5_ACTION_VERBS + JOURNAL_VERBS
+
+    /** Legacy action verbs from round 4 kept for body-rule internals; not offered to the model. */
+    val LEGACY_INTERNAL_VERBS: Set<String> = setOf("nap")
+
+    /** Verbs that act during a normal awake turn in the Phase 1 slice. */
+    val PHASE_1_ACTION_VERBS: Set<String> = PHASE_5_ACTION_VERBS
+
     /** All Phase 1 verbs, including write_journal. */
-    val PHASE_1_LIVE_VERBS: Set<String> = PHASE_1_ACTION_VERBS + "write_journal"
+    val PHASE_1_LIVE_VERBS: Set<String> = PHASE_5_STABLE_VERBS
 
     /** Free information verbs and body actions always offered in an action turn. */
     val PHASE_1_ALWAYS_OFFERED_ACTION_VERBS: Set<String> =
-        setOf("look_around", "check_body", "check_pack", "rest", "nap", "sleep")
+        setOf("look_around", "check_body", "check_pack", "rest", "sleep", "do_nothing")
 
-    /**
-     * Every verb that can be offered in a Phase 1 action turn. take and walk_to follow the
-     * resident's perceived knowledge (last look, known home). eat follows what she carries.
-     */
-    val PHASE_1_OFFERED_ACTION_VERBS: Set<String> =
-        setOf("look_around", "check_body", "check_pack", "rest", "nap", "sleep", "walk_to", "take", "eat")
+    /** Every verb offered in a Phase 1 action turn (stable, situation-free). */
+    val PHASE_1_OFFERED_ACTION_VERBS: Set<String> = PHASE_5_ACTION_VERBS
 
     /** Verbs that fail at zero energy: the body will not do the work. */
     val EFFORT_VERBS: Set<String> = setOf("take", "combine", "place", "put_in_ground", "walk_to", "eat")
 
     /** Verbs that always work, even at zero energy. */
     val ALWAYS_WORK_VERBS: Set<String> = setOf(
-        "rest", "nap", "sleep", "talk_to", "write_journal", "look_around", "check_body", "check_pack",
+        "rest", "nap", "sleep", "do_nothing", "talk_to", "write_journal", "look_around", "check_body", "check_pack",
     )
 
     /** Verbs excluded from v1. Adding any of them back needs a new ruling. */
@@ -294,7 +311,7 @@ object V1Tools {
     )
 
     fun activeIn(turnKind: TurnKind): Set<String> =
-        if (turnKind == TurnKind.JOURNAL) setOf("write_journal") else PHASE_1_ACTION_VERBS
+        if (turnKind == TurnKind.JOURNAL) JOURNAL_VERBS else PHASE_5_ACTION_VERBS
 
     /** True when the last look saw a grabbable thing within take reach. Never reads live nodes. */
     fun hasGrabbableInReach(state: WorldState): Boolean {
@@ -318,18 +335,11 @@ object V1Tools {
     }
 
     /**
-     * Verbs offered to the model in this turn, from perceived knowledge and what she carries.
-     * Tool availability is physics, not steering, and never acts as a proximity sensor.
+     * Verbs offered to the model. The current phase has a stable list: the same tools every
+     * action turn, regardless of situation. Availability is physics, not steering.
      */
-    fun offeredIn(state: WorldState, turnKind: TurnKind): Set<String> {
-        if (turnKind == TurnKind.JOURNAL) return setOf("write_journal")
-        val offered = LinkedHashSet<String>()
-        offered += PHASE_1_ALWAYS_OFFERED_ACTION_VERBS
-        if (hasWalkDestination(state)) offered += "walk_to"
-        if (hasGrabbableInReach(state)) offered += "take"
-        if (hasEdibleCarried(state)) offered += "eat"
-        return offered
-    }
+    fun offeredIn(state: WorldState, turnKind: TurnKind): Set<String> =
+        if (turnKind == TurnKind.JOURNAL) JOURNAL_VERBS else PHASE_5_ACTION_VERBS
 
     /** Tools offered for this turn, in v1 catalog order. */
     fun offeredTools(state: WorldState, turnKind: TurnKind): List<V1Tool> {

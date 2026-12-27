@@ -67,25 +67,26 @@ class WorldConfigTest {
     }
 
     @Test
-    fun bodyTogglesRemoveTheMatchingLinesFromPrompts() {
+    fun bodyTogglesRemoveTheMatchingLinesFromPromptsAndHideNumbers() {
         val base = PromptComposer.morning(WorldConfig.DEFAULT, sections())
-        assertTrue(base.contains("Energy: 40/100"))
-        assertTrue(base.contains("Hunger: 70/100"))
-        assertTrue(base.contains("Health: 80/100"))
+        assertTrue(base.contains("Your limbs feel heavy. Your thoughts slow."))
+        assertTrue(base.contains("Your stomach feels empty."))
+        assertTrue(base.contains("You are a little sore."))
+        assertFalse("No numeric body stats in a resident template", base.contains("/100"))
 
         val noEnergy = PromptComposer.morning(WorldConfig.DEFAULT.withBodyRules(BodyRuleToggles(energyEnabled = false, hungerEnabled = true)), sections())
-        assertFalse(noEnergy.contains("Energy: 40/100"))
-        assertTrue(noEnergy.contains("Hunger: 70/100"))
-        assertTrue(noEnergy.contains("Health: 80/100"))
+        assertFalse(noEnergy.contains("Your limbs feel heavy"))
+        assertTrue(noEnergy.contains("Your stomach feels empty."))
+        assertTrue(noEnergy.contains("You are a little sore."))
 
         val noHunger = PromptComposer.morning(WorldConfig.DEFAULT.withBodyRules(BodyRuleToggles(energyEnabled = true, hungerEnabled = false)), sections())
-        assertTrue(noHunger.contains("Energy: 40/100"))
-        assertFalse(noHunger.contains("Hunger: 70/100"))
+        assertTrue(noHunger.contains("Your limbs feel heavy"))
+        assertFalse(noHunger.contains("Your stomach feels empty."))
 
         val none = PromptComposer.morning(WorldConfig.DEFAULT.withBodyRules(BodyRuleToggles(energyEnabled = false, hungerEnabled = false)), sections())
-        assertFalse(none.contains("Energy:"))
-        assertFalse(none.contains("Hunger:"))
-        assertTrue("Health always stays visible", none.contains("Health: 80/100"))
+        assertFalse(none.contains("Your limbs feel heavy"))
+        assertFalse(none.contains("Your stomach"))
+        assertTrue("Health always stays visible", none.contains("You are a little sore."))
     }
 
     @Test

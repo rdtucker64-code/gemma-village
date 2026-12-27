@@ -39,6 +39,14 @@ data class TurnRecord(
     val rawOutput: String = "",
     val thinkingTokens: Int = 0,
     val outputTokens: Int = 0,
+    val conversationMode: String = "",
+    val contextSeedTokens: Int = 0,
+    val contextUpdateTokens: Int = 0,
+    val contextReplyTokens: Int = 0,
+    val contextTotalTokens: Int = 0,
+    val windowReplies: Int = 0,
+    val timeAdvancedMinutes: Int = 0,
+    val wakeReason: String? = null,
 )
 
 /** What the foreground service shows. Only the world clock; never journal, thought, or reasons. */
@@ -241,10 +249,36 @@ class WorldDb(context: Context, name: String) : SQLiteOpenHelper(context.applica
                     output_tokens INTEGER NOT NULL DEFAULT 0,
                     energy INTEGER NOT NULL DEFAULT -1,
                     hunger INTEGER NOT NULL DEFAULT -1,
-                    health INTEGER NOT NULL DEFAULT -1
+                    health INTEGER NOT NULL DEFAULT -1,
+                    conversation_mode TEXT NOT NULL DEFAULT '',
+                    context_seed INTEGER NOT NULL DEFAULT 0,
+                    context_update INTEGER NOT NULL DEFAULT 0,
+                    context_reply INTEGER NOT NULL DEFAULT 0,
+                    context_total INTEGER NOT NULL DEFAULT 0,
+                    window_replies INTEGER NOT NULL DEFAULT 0,
+                    time_advanced INTEGER NOT NULL DEFAULT 0,
+                    wake_reason TEXT
                 )
                 """.trimIndent(),
             )
+            val existing = HashSet<String>()
+            db.rawQuery("PRAGMA table_info(round_logs)", null).use { c ->
+                while (c.moveToNext()) existing += c.getString(1)
+            }
+            val additions = listOf(
+                "conversation_mode TEXT NOT NULL DEFAULT ''",
+                "context_seed INTEGER NOT NULL DEFAULT 0",
+                "context_update INTEGER NOT NULL DEFAULT 0",
+                "context_reply INTEGER NOT NULL DEFAULT 0",
+                "context_total INTEGER NOT NULL DEFAULT 0",
+                "window_replies INTEGER NOT NULL DEFAULT 0",
+                "time_advanced INTEGER NOT NULL DEFAULT 0",
+                "wake_reason TEXT",
+            )
+            for (definition in additions) {
+                val name = definition.substringBefore(' ')
+                if (name !in existing) db.execSQL("ALTER TABLE round_logs ADD COLUMN $definition")
+            }
         }
 
         /** Lazily created place record per journal entry, for mechanical place relevance. */

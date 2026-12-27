@@ -59,6 +59,10 @@ data class BodyRuleConfig(
     val rainEffortExtra: Int = 1,
     /** Energy cost of trying to eat a non-food item. The item stays. */
     val nonFoodEatEnergy: Int = 2,
+    /** Effort energy cost of do_nothing. Time still drains the small baseline while awake. */
+    val doNothingEnergyCost: Int = 0,
+    /** Free information replies allowed in a row before the next information-only reply costs time. */
+    val maxConsecutiveFreeInfoReplies: Int = 1,
     val berryHungerDelta: Int = 12,
     val berryHealthDelta: Int = 1,
     /** Energy restored on one turn of plain rest, before the per-awake-period cap below. */
@@ -121,6 +125,8 @@ data class BodyRuleConfig(
         require(combineDurationTurns > 0 && placeDurationTurns > 0) { "Later durations must be positive." }
         require(napTurns > 0 && longRestTurns > 0) { "Sleep durations must be positive." }
         require(maxNapsBetweenLongRests >= 0) { "Nap cap must not be negative." }
+        require(doNothingEnergyCost >= 0) { "do_nothing cost must not be negative." }
+        require(maxConsecutiveFreeInfoReplies >= 1) { "At least one free information reply must be allowed." }
         require(collapseWakeEnergy in 1..100) { "Collapse wake energy must be 1..100." }
         require(compressionIntervalTurns > 0) { "Compression interval must be positive." }
         require(compressionBeforeSleepTurns in 0..compressionIntervalTurns) {

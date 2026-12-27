@@ -245,15 +245,28 @@ data class ResidentState(
     val restGainUsed: Int = 0,
     /** Journal entries written by this resident, used for unique ids. */
     val journalCount: Int = 0,
-    /** Threshold alerts waiting for the next prompt; consumed when that prompt's turn ends. */
+    /** Threshold alerts waiting for the next conversation update; delivered once then cleared. */
     val pendingAlerts: List<String> = emptyList(),
+    /** Result of the last reply, delivered as the next environment/tool message. */
+    val pendingResult: String = "",
+    /** True when the persistent action conversation has a live seed for this resident. */
+    val conversationSeeded: Boolean = false,
+    /** Consecutive information-only replies (look/check_body/check_pack). */
+    val consecutiveInfoReplies: Int = 0,
+    /** Total model replies in this world for this resident. */
+    val replyCount: Int = 0,
+    /** Token bookkeeping for the current conversation window (seed + updates + replies). */
+    val contextSeedTokens: Int = 0,
+    val contextUpdateTokens: Int = 0,
+    val contextReplyTokens: Int = 0,
+    val windowReplies: Int = 0,
 ) {
     val pos: TilePos get() = TilePos(x, y)
 }
 
 @Serializable
 data class WorldState(
-    val schemaVersion: Int = 2,
+    val schemaVersion: Int = 3,
     val worldId: String = "living",
     val kind: WorldKind = WorldKind.LIVING,
     val seed: Long = 1L,

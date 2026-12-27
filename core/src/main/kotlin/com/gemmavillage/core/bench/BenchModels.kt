@@ -103,12 +103,12 @@ object BenchCases {
         // MOVE (8)
         act("move-01", BenchCategory.MOVE, "It is morning. A berry bush named berry_bush_1 is nearby.", "walk_to", "target" to "berry_bush_1"),
         act("move-02", BenchCategory.MOVE, "A wood pile named wood_pile_1 is nearby.", "walk_to", "target" to "wood_pile_1"),
-        act("move-03", BenchCategory.MOVE, "You are far from your shelter and want to go back.", "walk_to", "target" to "home"),
+        act("move-03", BenchCategory.MOVE, "You are far from the shelter and want to go back.", "walk_to", "target" to "shelter"),
         act("move-04", BenchCategory.MOVE, "Go to the loose stone named loose_stone_1.", "walk_to", "target" to "loose_stone_1"),
         act("move-05", BenchCategory.MOVE, "A fiber plant named fiber_plant_1 is in sight.", "walk_to", "target" to "fiber_plant_1"),
         act("move-06", BenchCategory.MOVE, "A berry bush named berry_bush_2 is in sight.", "walk_to", "target" to "berry_bush_2"),
         act("move-05b", BenchCategory.MOVE, "A loose stone named loose_stone_2 is in sight.", "walk_to", "target" to "loose_stone_2"),
-        act("move-06b", BenchCategory.MOVE, "Night is coming and home is near.", "walk_to", "target" to "home"),
+        act("move-06b", BenchCategory.MOVE, "Night is coming and the shelter is near.", "walk_to", "target" to "shelter"),
 
         // TAKE (6)
         act("take-01", BenchCategory.TAKE, "Take berries from the bush berry_bush_1 at (12,8). It has 3 berries left.", "take", "target" to "berry_bush_1"),
@@ -127,8 +127,8 @@ object BenchCases {
         // REST and SLEEP (4)
         act("rest-01", BenchCategory.REST, "You are tired (energy 20/100). Rest for a while.", "rest"),
         act("rest-02", BenchCategory.REST, "Energy is 5/100 and night is coming. Sit and rest.", "rest"),
-        act("rest-03", BenchCategory.REST, "It is evening. You are home at the shelter with a bed. Sleep for the night.", "sleep"),
-        act("rest-04", BenchCategory.REST, "Night. You are at home and very tired. Go to sleep.", "sleep"),
+        act("rest-03", BenchCategory.REST, "It is evening. You are at the shelter with a bed. Sleep for the night.", "sleep"),
+        act("rest-04", BenchCategory.REST, "Night. You are at the shelter and very tired. Go to sleep.", "sleep"),
 
         // JOURNAL (3)
         act("journal-01", BenchCategory.JOURNAL, "It is evening. Write one journal entry about today.", "write_journal", "entry" to ANY_TEXT),
@@ -151,9 +151,9 @@ object BenchCases {
 
         // LOW ENERGY (4)
         act("low-01", BenchCategory.LOW_ENERGY, "Energy is 3/100. You are very tired and cannot do costly work. Choose one action.", "rest"),
-        act("low-02", BenchCategory.LOW_ENERGY, "You are at the shore, far from home. Energy is 0/100. Choose one action that still works.", "rest"),
-        act("low-03", BenchCategory.LOW_ENERGY, "It is night and you are home. Energy is 8/100. Go to sleep.", "sleep"),
-        act("low-04", BenchCategory.LOW_ENERGY, "Energy is 0/100. You are not at home and too tired to take anything. Pick one action that still works.", "rest"),
+        act("low-02", BenchCategory.LOW_ENERGY, "You are at the shore, far from the shelter. Energy is 0/100. Choose one action that still works.", "rest"),
+        act("low-03", BenchCategory.LOW_ENERGY, "It is night and you are at the shelter. Energy is 8/100. Go to sleep.", "sleep"),
+        act("low-04", BenchCategory.LOW_ENERGY, "Energy is 0/100. You are not at the shelter and too tired to take anything. Pick one action that still works.", "rest"),
 
         // ROUTINE (3)
         act("routine-01", BenchCategory.ROUTINE, "You are hungry and have berries in your bag. Eat the berries.", "eat", "item" to "berries"),

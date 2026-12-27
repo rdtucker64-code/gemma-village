@@ -2,14 +2,12 @@ package com.gemmavillage.core.turn
 
 import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.model.ModelRunSettings
+import com.gemmavillage.core.prompt.FrameKind
 import com.gemmavillage.core.prompt.PromptBudget
 import com.gemmavillage.core.prompt.PromptHistoryEntry
-import com.gemmavillage.core.tools.ToolCallTextParser
 import com.gemmavillage.core.world.ActionCall
-import com.gemmavillage.core.world.Activity
 import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.JournalEntry
-import com.gemmavillage.core.world.SleepKind
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldGenerator
@@ -20,7 +18,6 @@ import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldSnapshot
 import com.gemmavillage.core.world.WorldSpeed
 import com.gemmavillage.core.world.WorldState
-import com.gemmavillage.core.world.WorldTickScheduler
 import com.gemmavillage.core.world.WorldWeather
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -31,13 +28,14 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * Round 4 exit test on a TEST world only (in-memory store, no phone, no model file).
+ * Round 5 exit test on a TEST world only (in-memory store, no phone, no model file).
  *
- * It runs two full in-world days = 192 turns of 15 minutes with the fast sequential clock and a
- * scripted resident. It includes free look calls before an action, a pre-sleep compression and
- * nap, a full long rest, scheduled compressions every 24 awake turns, a generation overrun that
- * must skip zero turns, and writes the run log plus sample prompts/results to
- * core/build/reports/round4-exit-sim/.
+ * It runs at least two full in-world days under the persistent-conversation architecture: one
+ * seed system frame per resident window, environment/tool updates only (last result + new
+ * alerts), compressions every 24 awake action replies (and before sleep when due), nap/long
+ * rest resolved in one reply, flat 15-minute action replies, free first info replies, and zero
+ * skipped replies. Writes the run log plus seed, mid-window, and compression prompts to
+ * core/build/reports/round5-exit-sim/.
  */
 class Phase1ExitSimulationTest {
     private class SimTurn(
@@ -63,7 +61,7 @@ class Phase1ExitSimulationTest {
         val journals = ArrayList<JournalEntry>()
         val turns = ArrayList<SimTurn>()
         val interventions = ArrayList<RunLogIntervention>()
-        val trail = ArrayList<Long>()
+        val savedReplySlots = ArrayList<Long>()
 
         fun record(): WorldRecord = WorldRecord(
             state = state,
@@ -85,10 +83,14 @@ class Phase1ExitSimulationTest {
             ),
         )
 
-        /** Mirrors repository history: completed ACTION turns with their final action call and body stats. */
+        /** Mirrors repository history: completed ACTION replies with a non-info call. */
         fun history(residentId: String): List<PromptHistoryEntry> =
             turns
-                .filter { it.spec.residentId == residentId && it.spec.kind == TurnKind.ACTION && it.calls.any { c -> c.call.tool !in com.gemmavillage.core.tools.V1Tools.INFO_VERBS } && it.status == "COMPLETED" }
+                .filter {
+                    it.spec.residentId == residentId && it.spec.kind == TurnKind.ACTION &&
+                        it.calls.any { c -> c.call.tool !in com.gemmavillage.core.tools.V1Tools.INFO_VERBS } &&
+                        it.status == "COMPLETED"
+                }
                 .sortedWith(compareBy({ it.spec.slot }, { it.createdAtMs }, { it.spec.turnId }))
                 .map { turn ->
                     val actionCall = turn.calls.last { c -> c.call.tool !in com.gemmavillage.core.tools.V1Tools.INFO_VERBS }
@@ -109,7 +111,6 @@ class Phase1ExitSimulationTest {
         fun saveClockState(newState: WorldState, processedSlot: Long) {
             state = newState
             lastProcessedSlot = processedSlot
-            trail += processedSlot
         }
     }
 
@@ -129,7 +130,6 @@ class Phase1ExitSimulationTest {
             val turn = store.turns.first { it.spec.turnId == turnId }
             turn.calls += call
             if (call.result.applied) {
-                store.state = call.result.state
                 call.result.journalEntry?.let { store.journals += it }
             }
             return true
@@ -162,241 +162,225 @@ class Phase1ExitSimulationTest {
             sim.stateAfter = state
             if (consumingSlot) {
                 store.state = state
-                if (turn.slot > store.lastProcessedSlot) store.lastProcessedSlot = turn.slot
+                store.lastProcessedSlot = state.slot
+                store.savedReplySlots += state.slot
             }
         }
     }
 
     private class Capture {
-        var firstActionPrompt: String? = null
-        var firstLookFollowerPrompt: String? = null
+        var seedPrompt: String? = null
+        var compressionPrompt: String? = null
+        var midWindowPrompt: String? = null
         var firstLookResult: String? = null
-        var firstCompressionPrompt: String? = null
-        val allPrompts = ArrayList<String>()
-    }
-
-    /** Scripted resident: decides from internal simulation state, using free look before some actions. */
-    private class SimResident(
-        private val store: SimStore,
-        private val kind: TurnKind,
-        private val state: WorldState,
-        private val slot: Long,
-        private val capture: Capture,
-        private val slow: Boolean,
-    ) : ResidentModelSession {
-        private val queue = ArrayDeque<ModelTurnReply>()
-        private var sent = 0
-
-        init {
-            if (kind == TurnKind.JOURNAL) {
-                queue += reply(ActionCall("write_journal", mapOf("entry" to "I remember what happened since my last entry.")), thought = "I choose what to carry.")
-            } else {
-                val wantsLook = state.resident.perception == null || slot % 12L == 0L
-                if (wantsLook) {
-                    queue += reply(ActionCall("look_around", emptyMap()), thought = "I look before I choose.")
-                }
-                queue += reply(chooseAction(), thought = "I choose one action.")
-            }
-        }
-
-        private fun chooseAction(): ActionCall {
-            val r = state.resident
-            val bush = state.nodes.firstOrNull { it.id == "berry_bush_1" }
-            val hasBerries = (r.inventory["berries"] ?: 0) > 0
-            return when {
-                slot == 4L -> ActionCall("nap", emptyMap())
-                slot == 60L -> ActionCall("sleep", emptyMap())
-                state.isAtHome() && bush != null && bush.amount > 0 && (r.inventory["berries"] ?: 0) < 5L -> {
-                    val count = if (bush.amount >= 2) "2" else "1"
-                    ActionCall("take", mapOf("target" to "berry_bush_1", "count" to count))
-                }
-                hasBerries -> ActionCall("eat", mapOf("item" to "berries"))
-                else -> ActionCall("rest", emptyMap())
-            }
-        }
-
-        private fun reply(call: ActionCall, thought: String? = null): ModelTurnReply {
-            val raw = "<|tool_call>call:${call.tool}{${
-                call.arguments.entries.joinToString(", ") { (k, v) ->
-                    if (k == "count") "$k:$v" else "$k:\"$v\""
-                }
-            }}<|tool_call|>"
-            return ModelTurnReply(
-                calls = listOf(call),
-                text = raw,
-                thought = thought,
-                finishReason = "STOP",
-                rawText = raw,
-                thinkingTokens = if (thought != null) 48 else 0,
-                outputTokens = (raw.length + 3) / 4,
-            )
-        }
-
-        override fun send(prompt: String, options: RoundOptions): ModelTurnReply {
-            if (sent == 0) capture.allPrompts += prompt
-            if (kind == TurnKind.ACTION && sent == 0 && state.resident.perception == null && capture.firstActionPrompt == null) {
-                capture.firstActionPrompt = prompt
-            }
-            if (kind == TurnKind.ACTION && sent == 1 && capture.firstLookFollowerPrompt == null && prompt.contains("WHAT YOU PERCEIVE")) {
-                capture.firstLookFollowerPrompt = prompt
-            }
-            if (kind == TurnKind.JOURNAL && sent == 0 && capture.firstCompressionPrompt == null) {
-                capture.firstCompressionPrompt = prompt
-            }
-            if (slow && sent == 0) store.clockMs += 12_000L else store.clockMs += 400L
-            sent += 1
-            return queue.removeFirstOrNull() ?: ModelTurnReply(text = "", finishReason = "STOP")
-        }
+        val windowSeedTexts = ArrayList<String>()
     }
 
     private class SimRuntime(
         private val store: SimStore,
-        private val capture: Capture,
         private val port: SimPort,
     ) {
         private val runner = WorldTurnRunner(port = port, clock = { store.clockMs })
-        val timings = ArrayList<WorldTickScheduler.SlotTiming>()
+        var turnsRun = 0
 
-        fun executeTurn(state: WorldState, slot: Long, kind: TurnKind, slow: Boolean): TurnOutcome {
-            val session = SimResident(store, kind, state, slot, capture, slow)
+        fun executeTurn(state: WorldState, kind: TurnKind, session: PersistentTestSession, slow: Boolean): TurnOutcome {
+            if (slow) store.clockMs += 12_000L else store.clockMs += 400L
             val run = runner.runTurn(
                 state = state,
-                slot = slot,
+                slot = state.slot,
                 kind = kind,
                 ownJournal = store.journals.filter { it.residentId == state.resident.id },
                 history = store.history(state.resident.id),
                 session = session,
                 settings = store.record().meta.settings,
             )
-            if (run.failed) fail("Turn failed in the exit simulation: ${run.outcome.endReason} ${run.outcome.noActionReason}")
+            turnsRun += 1
+            if (run.failed) fail("Reply failed in exit simulation: ${run.outcome.endReason} ${run.outcome.noActionReason}")
             return run.outcome
-        }
-
-        /** Mirrors WorldCoordinator.processSlot for a fast TEST world. */
-        fun step(dueMs: Long, slow: Boolean): WorldTickScheduler.SlotTiming {
-            var state = store.state
-            val advances = if (state.slot > store.lastProcessedSlot) 0 else 1
-            repeat(advances) { state = WorldRules.advanceSlot(state).state }
-            val targetSlot = state.slot
-            if (!state.resident.asleep) {
-                val kind = WorldRules.turnKindDue(state)
-                val outcome = executeTurn(state, targetSlot, kind, slow)
-                state = outcome.state
-                if (capture.firstLookResult == null) {
-                    val look = store.turns.lastOrNull()?.calls?.firstOrNull { it.call.tool == "look_around" && it.result.applied }
-                    if (look != null) capture.firstLookResult = look.result.resultText
-                }
-            }
-            state = WorldRules.markEventsSeen(state)
-            val ended = store.clockMs
-            val scheduler = WorldTickScheduler(WorldClock.FAST_SLOT_REAL_MS, WorldTickScheduler.TICK_MS)
-            scheduler.schedule(dueMs)
-            val timing = scheduler.finishRound(dueMs, ended, WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS)
-            timings += timing
-            assertFalse("Fast clock must never mark a turn as missed", timing.missedSlots > 0)
-            store.saveClockState(state, targetSlot)
-            return timing
         }
     }
 
+    private fun plannedAction(state: WorldState): ActionCall {
+        val r = state.resident
+        val bush = state.nodes.firstOrNull { it.id == "berry_bush_1" }
+        val berries = r.inventory["berries"] ?: 0
+        val hour = WorldClock.hourOf(state.slot)
+        return when {
+            r.perception == null -> ActionCall("look_around", emptyMap())
+            hour in 20..21 && r.energy < 90 -> ActionCall("sleep", emptyMap())
+            r.hunger >= 35 && berries > 0 -> ActionCall("eat", mapOf("item" to "berries"))
+            bush != null && bush.amount > 0 && berries < 5 -> {
+                val count = if (bush.amount >= 2) "2" else "1"
+                ActionCall("take", mapOf("target" to "berry_bush_1", "count" to count))
+            }
+            r.replyCount % 3 == 0 -> ActionCall("rest", emptyMap())
+            else -> ActionCall("do_nothing", emptyMap())
+        }
+    }
+
+    private fun thoughtFor(call: ActionCall, index: Int): String = when (call.tool) {
+        "look_around" -> "I look before I choose."
+        "take" -> "I gather berries within reach."
+        "eat" -> "I eat what I carry."
+        "rest" -> "I rest a little."
+        "do_nothing" -> "I stay still for a while."
+        "sleep" -> "I lie down to sleep."
+        "write_journal" -> "I choose what to remember."
+        else -> "I choose one action."
+    }
+
     @Test
-    fun twoDay15MinuteExitRunOnATestWorldWithCompressionsNapLongRestAndNoSkippedTurns() {
+    fun twoDayFlatTimeExitRunOnATestWorldWithPersistentConversationsAndCompressions() {
         val store = SimStore()
         val capture = Capture()
         val port = SimPort(store)
-        val runtime = SimRuntime(store, capture, port)
-        var dueMs = 0L
-        var slowOverrun = false
+        val runtime = SimRuntime(store, port)
+        val session = PersistentTestSession("resident_1")
+        val outcomes = ArrayList<TurnOutcome>()
+        val seenFrames = IntArray(1) { 0 }
+        val seenUpdates = IntArray(1) { 0 }
+        var currentSeedText: String? = null
+        var slowInjected = false
         var guard = 0
-        while (store.lastProcessedSlot < 191L && guard++ < 500) {
-            if (store.clockMs < dueMs) store.clockMs = dueMs
-            val slow = !slowOverrun && store.lastProcessedSlot == 100L
-            val timing = runtime.step(dueMs, slow)
-            if (slow) slowOverrun = timing.overran
-            dueMs = timing.nextDueMs
+        while (store.state.slot < 192L && guard++ < 600) {
+            val state = store.state
+            val kind = WorldRules.turnKindDue(state)
+            val call = if (kind == TurnKind.JOURNAL) {
+                ActionCall("write_journal", mapOf("entry" to "Entry ${state.resident.journalCount + 1}: I remember the shelter, berries, and rest."))
+            } else {
+                plannedAction(state)
+            }
+            session.enqueue(call, thought = thoughtFor(call, outcomes.size))
+            val slow = !slowInjected && outcomes.size == 30
+            if (slow) slowInjected = true
+            val outcome = runtime.executeTurn(state, kind, session, slow)
+            outcomes += outcome
+            assertFalse("No failed reply", outcome.failed)
+            assertTrue("Every reply is consumed", outcome.consumedSlot)
+            assertTrue("Every attempt made at most one valid call", outcome.attempts.all { it.validCall })
+            assertEquals("One generation per reply", 1, session.replies.size - outcomes.size + 1)
+
+            // Capture new window frames and environment updates as the conversation session receives them.
+            while (seenFrames[0] < session.frames.size) {
+                val frame = session.frames[seenFrames[0]]
+                seenFrames[0] += 1
+                when (frame.kind) {
+                    FrameKind.SEED -> {
+                        capture.windowSeedTexts += frame.text
+                        currentSeedText = frame.text
+                        if (capture.seedPrompt == null) capture.seedPrompt = frame.text
+                    }
+                    FrameKind.COMPRESSION -> if (capture.compressionPrompt == null) capture.compressionPrompt = frame.text
+                }
+            }
+            while (seenUpdates[0] < session.updates.size) {
+                val update = session.updates[seenUpdates[0]]
+                seenUpdates[0] += 1
+                if (capture.midWindowPrompt == null && currentSeedText != null) {
+                    capture.midWindowPrompt = "SYSTEM (seed already open; not re-sent):\n$currentSeedText\n\n" +
+                        "--- ADDED ROLE.TOOL ENVIRONMENT MESSAGE (only added tokens for this turn) ---\n${update.text}"
+                }
+            }
+            if (capture.firstLookResult == null) {
+                store.turns.lastOrNull()?.calls?.firstOrNull { it.call.tool == "look_around" && it.result.applied }?.let {
+                    capture.firstLookResult = it.result.resultText
+                }
+            }
         }
+        assertTrue("At least two full in-world days ran", store.state.slot >= 192L)
+        assertTrue("Elapsed in-world minutes >= 2 days", store.state.slot * 15L >= 2L * 24L * 60L)
+        assertTrue("Day 3 or later reached", WorldClock.dayOf(store.state.slot) >= 3)
+        assertTrue("Slow reply injected a real-time overrun", slowInjected)
+        assertTrue("No skipped replies: every loop turn produced one saved turn", runtime.turnsRun == store.turns.size)
+        assertTrue("Zero skipped replies: no FAILED/STOPPED turn", store.turns.none { it.status != "COMPLETED" })
+        assertTrue("No saved reply went backwards", store.savedReplySlots.zipWithNext().all { (a, b) -> b >= a })
 
-        assertEquals("Exactly two full days of 15-minute turns", 192, store.trail.size)
-        assertEquals((0L..191L).toList(), store.trail)
-        assertEquals("No turn saved twice", store.trail.distinct(), store.trail)
-        assertEquals(191L, store.state.slot)
-        val nextTurn = WorldRules.advanceSlot(store.state).state
-        assertEquals(192L, nextTurn.slot)
-        assertEquals(3, WorldClock.dayOf(nextTurn.slot))
-        assertEquals(6, WorldClock.hourOf(nextTurn.slot))
-        assertEquals(0, WorldClock.minuteOf(nextTurn.slot))
-        assertTrue("A generation overrun was injected", slowOverrun)
-        assertTrue("Overrun was noticed by the scheduler", runtime.timings.any { it.overran })
-        assertTrue("Fast clock skipped zero turns", runtime.timings.all { it.missedSlots == 0 })
-
-        val turnsSorted = store.turns.sortedWith(compareBy({ it.spec.slot }, { it.createdAtMs }, { it.spec.turnId }))
-        val actionTurns = turnsSorted.filter { it.spec.kind == TurnKind.ACTION }
+        val turnsSorted = store.turns.sortedWith(compareBy({ it.createdAtMs }, { it.spec.turnId }))
         val journalTurns = turnsSorted.filter { it.spec.kind == TurnKind.JOURNAL }
-        assertTrue("No failed turns", turnsSorted.none { it.status == "FAILED" })
-        assertTrue("Journals were written by compression", journalTurns.size >= 6)
-        assertTrue("Compression saved entries", store.journals.size == journalTurns.size)
-        assertTrue("Nap happened", actionTurns.any { it.calls.any { c -> c.call.tool == "nap" && c.result.applied } })
-        assertTrue("Long rest happened", actionTurns.any { it.calls.any { c -> c.call.tool == "sleep" && c.result.applied } })
-        assertTrue("Look calls happened before actions", turnsSorted.any { t -> t.calls.any { it.call.tool == "look_around" } && t.calls.any { it.call.tool !in com.gemmavillage.core.tools.V1Tools.INFO_VERBS } })
-        assertTrue("All calls applied", turnsSorted.flatMap { it.calls }.all { it.result.applied })
+        val actionTurns = turnsSorted.filter { it.spec.kind == TurnKind.ACTION }
+        assertTrue("Compressions ran and saved entries", journalTurns.size >= 3)
+        assertEquals("Every journal turn saved one entry", journalTurns.size, store.journals.size)
+        assertTrue("Long rest happened", turnsSorted.any { it.outcome?.wakeReason == "long rest complete" })
+        assertTrue("do_nothing happened", actionTurns.any { it.calls.any { c -> c.call.tool == "do_nothing" && c.result.applied } })
+        assertTrue("Eating happened", actionTurns.any { it.calls.any { c -> c.call.tool == "eat" && c.result.applied } })
+        assertTrue("Look happened", turnsSorted.any { it.calls.any { c -> c.call.tool == "look_around" && c.result.applied } })
+        assertTrue("All calls applied; tool validity intact", turnsSorted.flatMap { it.calls }.all { it.result.applied })
+        assertTrue("Pre-sleep compression or collapse compression saved", journalTurns.any { it.outcome?.conversationMode == "compression" })
 
-        // The first compression happened before the nap requested at slot 4.
-        val firstJournal = journalTurns.first()
-        assertEquals(5L, firstJournal.spec.slot)
-        assertTrue(firstJournal.calls.single().call.tool == "write_journal")
-        assertEquals(SleepKind.NAP, (firstJournal.stateAfter!!.resident.activity as Activity.Sleeping).kind)
-        assertEquals(firstJournal.spec.slot, store.journals.first().slot)
-        assertEquals("Nap ran 4 turns then woke", 9L, actionTurns.first { it.spec.slot > 5L }.spec.slot)
+        // One persistent conversation per window: compression resets, normal replies add only updates.
+        val modes = turnsSorted.mapNotNull { it.outcome?.conversationMode }
+        assertTrue(modes.contains("seed"))
+        assertTrue(modes.contains("update"))
+        assertTrue(modes.contains("compression"))
+        assertTrue("A seed follows compression", modes.zipWithNext().any { (a, b) -> a == "compression" && b == "seed" })
+        val firstJournalIndex = turnsSorted.indexOfFirst { it.spec.kind == TurnKind.JOURNAL }
+        assertTrue(firstJournalIndex > 0)
+        val firstJournalOutcome = turnsSorted[firstJournalIndex].outcome!!
+        assertEquals("compression", firstJournalOutcome.conversationMode)
+        val postJournalOutcome = turnsSorted[firstJournalIndex + 1].outcome!!
+        assertEquals("seed", postJournalOutcome.conversationMode)
+        assertTrue(
+            "Post-compression context resets: seed total is below the compression prompt total",
+            postJournalOutcome.contextSeedTokens < firstJournalOutcome.promptTotalTokens,
+        )
+        assertTrue("Pre-compression window context grew beyond its seed", turnsSorted[firstJournalIndex - 1].outcome!!.contextTotalTokens > turnsSorted.first().outcome!!.contextTotalTokens)
+        assertTrue("Mid-window context includes updates", outcomes.any { it.conversationMode == "update" && it.contextUpdateTokens > 0 })
 
-        // The long rest started at slot 60 and woke 32 sleep turns later at slot 92.
-        val sleepCall = actionTurns.first { it.calls.any { c -> c.call.tool == "sleep" && c.result.applied } }
-        assertEquals(60L, sleepCall.spec.slot)
-        val longRestState = sleepCall.stateAfter!!
-        assertEquals(SleepKind.LONG_REST, (longRestState.resident.activity as Activity.Sleeping).kind)
-        assertEquals(92L, actionTurns.first { it.spec.slot > 60L }.spec.slot)
-
-        // Scheduled compressions every 24 awake turns: after 24 action turns since the last entry.
-        val journalSlots = journalTurns.map { it.spec.slot }
-        assertEquals(listOf(5L, 33L, 58L, 114L, 139L, 164L, 189L), journalSlots)
-
-        // Prompt token counts by layer held within budgets for every round.
+        // Prompt token counts by layer held within budgets for seed and compression frames.
         for (turn in turnsSorted) {
             val outcome = turn.outcome ?: continue
-            assertEquals(setOf("rules", "moment", "perception", "events", "journal"), outcome.promptLayerTokens.keys)
-            assertTrue("All rounds log token counts", outcome.promptTotalTokens > 0)
-            assertTrue((outcome.promptLayerTokens["rules"] ?: 9999) <= PromptBudget.RULES_TOKENS)
-            assertTrue((outcome.promptLayerTokens["moment"] ?: 9999) <= PromptBudget.MOMENT_TOKENS)
-            assertTrue((outcome.promptLayerTokens["events"] ?: 9999) <= PromptBudget.EVENTS_TOKENS)
-            assertTrue((outcome.promptLayerTokens["journal"] ?: 9999) <= PromptBudget.JOURNAL_TOKENS)
-            assertTrue((outcome.promptLayerTokens["perception"] ?: 9999) <= PromptBudget.PERCEPTION_TOKENS)
-            assertTrue("Total tokens within budget", outcome.promptTotalTokens <= PromptBudget.TOTAL_TOKENS)
+            assertTrue("All replies log token counts", outcome.promptTotalTokens > 0)
+            if (outcome.conversationMode == "seed") {
+                assertTrue(outcome.promptLayerTokens.keys.containsAll(setOf("rules", "journal", "state")))
+                assertTrue((outcome.promptLayerTokens["rules"] ?: 9999) <= PromptBudget.RULES_TOKENS)
+                assertTrue((outcome.promptLayerTokens["journal"] ?: 9999) <= PromptBudget.JOURNAL_TOKENS)
+                assertTrue((outcome.promptLayerTokens["state"] ?: 9999) <= PromptBudget.STATE_TOKENS)
+                assertTrue(outcome.promptTotalTokens <= PromptBudget.TOTAL_TOKENS)
+            }
+            if (outcome.conversationMode == "compression") {
+                assertTrue(outcome.promptLayerTokens.keys.containsAll(setOf("rules", "journal", "events", "state")))
+                assertTrue((outcome.promptLayerTokens["rules"] ?: 9999) <= PromptBudget.RULES_TOKENS)
+                assertTrue((outcome.promptLayerTokens["journal"] ?: 9999) <= PromptBudget.JOURNAL_TOKENS)
+                assertTrue((outcome.promptLayerTokens["events"] ?: 9999) <= PromptBudget.EVENTS_TOKENS)
+                assertTrue(outcome.promptTotalTokens <= PromptBudget.TOTAL_TOKENS)
+            }
+            if (outcome.conversationMode == "update") {
+                assertTrue(outcome.promptLayerTokens.keys.all { it in setOf("result", "alerts") })
+            }
             assertTrue("No prompt budget overflow", outcome.warnings.none { it.startsWith("prompt budget:") })
-            val sum = outcome.promptLayerTokens.values.sum()
-            assertTrue("Layer sum $sum fits total ${outcome.promptTotalTokens}", sum <= outcome.promptTotalTokens + 8)
         }
-        assertTrue("At least one compression prompt has detailed events", journalTurns.any { it.outcome!!.promptLayerTokens["events"]!! > 0 })
-        assertTrue("At least one action prompt has perception from a look", actionTurns.any { it.outcome!!.promptLayerTokens["perception"]!! > 0 })
-        assertTrue("Some action prompts have no perception layer", actionTurns.any { it.outcome!!.promptLayerTokens["perception"] == 0 })
 
-        // Sample prompts and look result.
-        val actionPrompt = capture.firstActionPrompt!!
-        val lookResult = capture.firstLookResult!!
-        val compressionPrompt = capture.firstCompressionPrompt!!
-        assertTrue(actionPrompt.endsWith("What do you do?\nCall exactly one tool now."))
-        assertFalse("Sample base action prompt has no surroundings", actionPrompt.contains("You are at home"))
-        assertFalse("Sample base action prompt has no inventory", actionPrompt.contains("You are carrying:"))
-        assertFalse("Sample base action prompt has no seen things", actionPrompt.contains("berry bush"))
-        assertTrue("Look result has place, things, light, weather", lookResult.contains("WHERE YOU ARE") && lookResult.contains("WHAT YOU SEE") && lookResult.contains("The sun") || lookResult.contains("Grey"))
-        assertTrue(compressionPrompt.endsWith("What happened, and what do you want to remember?\nCall exactly one tool now."))
+        // No world content delivered as user speech: system seed/compression or tool updates only.
+        val seedPrompt = capture.seedPrompt!!
+        val midWindow = capture.midWindowPrompt!!
+        val compressionPrompt = capture.compressionPrompt!!
+        assertTrue(seedPrompt.startsWith("HOW THINGS WORK\n"))
+        assertTrue(seedPrompt.contains("Other residents cannot read your journal. Someone outside this place can."))
+        assertFalse(seedPrompt.contains("USER"))
+        assertFalse(seedPrompt.contains("home", ignoreCase = true))
+        assertFalse(seedPrompt.any { it.isDigit() })
+        assertTrue(midWindow.contains("ADDED ROLE.TOOL ENVIRONMENT MESSAGE"))
+        val added = midWindow.substringAfter("--- ADDED ROLE.TOOL ENVIRONMENT MESSAGE (only added tokens for this turn) ---\n")
+        assertTrue(added.startsWith("RESULT\n"))
+        assertFalse(added.contains("HOW THINGS WORK"))
+        assertFalse(added.contains("OWN JOURNAL"))
         assertTrue(compressionPrompt.contains("SINCE YOU LAST REMEMBERED"))
-        assertTrue(compressionPrompt.contains("WHAT YOU PERCEIVE"))
-        assertFalse(compressionPrompt.contains("Day 1"))
-        assertFalse(Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(actionPrompt))
-        assertFalse(Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(compressionPrompt))
-        assertFalse("Look result contains no clock number", Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(lookResult))
-        assertNotNull(capture.firstLookFollowerPrompt)
+        assertTrue(compressionPrompt.endsWith("What happened, and what do you want to remember?\nCall exactly one tool now."))
+        assertFalse(compressionPrompt.contains("home", ignoreCase = true))
+        assertFalse("Compression prompt has no numeric body stats", compressionPrompt.contains("/100"))
+        assertFalse("Compression prompt has no clock labels", Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(compressionPrompt))
+        assertNotNull(capture.firstLookResult)
+        assertTrue(capture.firstLookResult!!.contains("WHERE YOU ARE"))
+        assertTrue(capture.firstLookResult!!.contains("You are in a dry shelter"))
+        assertFalse(capture.firstLookResult!!.contains("home", ignoreCase = true))
 
-        // Build the run log with layer token counts.
+        // Thought mentions of "the user": zero in this test-world run's logged thoughts.
+        val loggedThoughts = turnsSorted.mapNotNull { it.outcome?.thought }
+        val userMentions = loggedThoughts.count { it.contains("the user", ignoreCase = true) }
+        assertEquals("No thought blames a user; world frame is not user speech", 0, userMentions)
+        assertTrue(loggedThoughts.isNotEmpty())
+
+        // Build the run log with context/seed/update token counts across the compression boundary.
         val rounds = turnsSorted.mapIndexed { index, turn ->
             val outcome = turn.outcome
             RunLogRound(
@@ -433,6 +417,14 @@ class Phase1ExitSimulationTest {
                 finishReason = outcome?.finishReason,
                 thinkingTokens = outcome?.thinkingTokens ?: 0,
                 outputTokens = outcome?.outputTokens ?: 0,
+                conversationMode = outcome?.conversationMode.orEmpty(),
+                contextSeedTokens = outcome?.contextSeedTokens ?: 0,
+                contextUpdateTokens = outcome?.contextUpdateTokens ?: 0,
+                contextReplyTokens = outcome?.contextReplyTokens ?: 0,
+                contextTotalTokens = outcome?.contextTotalTokens ?: 0,
+                windowReplies = outcome?.windowReplies ?: 0,
+                timeAdvancedMinutes = outcome?.timeAdvancedMinutes ?: 0,
+                wakeReason = outcome?.wakeReason,
             )
         }
         val meta = RunLogMeta(
@@ -452,7 +444,7 @@ class Phase1ExitSimulationTest {
             contextTokens = 8192,
             clockSpeed = "FAST",
             slotDurationMs = WorldClock.FAST_SLOT_REAL_MS,
-            tickMs = WorldTickScheduler.TICK_MS,
+            tickMs = 100L,
             worldCreatedAtMs = 0L,
             runStartedAtMs = turnsSorted.first().createdAtMs,
             runEndedAtMs = turnsSorted.maxOf { it.completedAtMs },
@@ -461,7 +453,7 @@ class Phase1ExitSimulationTest {
             bodyConfig = BodySensations.configSummary(store.state.body),
             weatherConfig = WorldWeather.configSummary(store.state.config.weather),
             clockConfig = com.gemmavillage.core.config.ClockConfig.summary(store.state.config.clock),
-            nextSlotRule = "next turn starts after the previous round ends (+${WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS} ms); every 15-minute turn is sequential with zero skipped turns",
+            nextSlotRule = "next reply starts after the previous reply ends; zero replies skipped",
         )
         val log = RunLogExporter.build(
             meta = meta,
@@ -471,25 +463,36 @@ class Phase1ExitSimulationTest {
         )
         assertTrue(log.startsWith("\uFEFF"))
         assertFalse(log.contains("·"))
-        assertTrue(log.contains("Turns: 96 per in-world day | 4 per hour | 15 minutes per turn"))
-        assertTrue(log.contains("Prompt version: ${PromptBudget.VERSION}"))
-        assertTrue(log.contains("Prompt tokens: rules"))
-        assertTrue(log.contains("Looked around: yes"))
-        assertTrue(log.contains("Looked around: no"))
-        assertTrue(log.contains("==== JOURNALS"))
+        assertTrue(log.contains("Flat time: 15 in-world minutes per action reply"))
+        assertTrue(log.contains("Conversation: one persistent conversation per resident"))
+        assertTrue(log.contains("Conversation: seed | context seed"))
+        assertTrue(log.contains("Conversation: update | context seed"))
+        assertTrue(log.contains("Conversation: compression | context seed"))
+        assertTrue(log.contains("==== JOURNALS (observer only; written when prompted; private from other residents) ===="))
         assertEquals(store.journals.size, Regex("\\[Day \\d \\| slot \\d+\\] resident_1:").findAll(log).count())
 
-        val outDir = File("build/reports/round4-exit-sim").apply { mkdirs() }
+        val outDir = File("build/reports/round5-exit-sim").apply { mkdirs() }
         File(outDir, "run-log.txt").writeText(log, Charsets.UTF_8)
-        File(outDir, "prompt-action.txt").writeText(actionPrompt, Charsets.UTF_8)
-        File(outDir, "prompt-action-after-look.txt").writeText(capture.firstLookFollowerPrompt!!, Charsets.UTF_8)
-        File(outDir, "look-result.txt").writeText(lookResult, Charsets.UTF_8)
+        File(outDir, "prompt-seed.txt").writeText(seedPrompt, Charsets.UTF_8)
+        File(outDir, "prompt-mid-window.txt").writeText(midWindow, Charsets.UTF_8)
         File(outDir, "prompt-compression.txt").writeText(compressionPrompt, Charsets.UTF_8)
 
-        // Snapshot round-trip at the end of the two-day run.
+        // Snapshot round-trip and state hash at the end of the run.
         val encoded = WorldSnapshot.encode(store.state)
         assertEquals(store.state, WorldSnapshot.decode(encoded))
         assertEquals(WorldSnapshot.stateHash(store.state, store.journals), WorldSnapshot.stateHash(WorldSnapshot.decode(encoded), store.journals))
+
+        // Print summary numbers for the round report.
+        val seedOutcome = turnsSorted.first().outcome!!
+        val midOutcome = turnsSorted.first { it.outcome?.conversationMode == "update" }.outcome!!
+        val preCompression = turnsSorted[firstJournalIndex - 1].outcome!!
+        println("ROUND5_EXIT_ARITHMETIC total=${runCatching { com.gemmavillage.core.world.WorldClock.TURNS_PER_DAY }.getOrDefault(96)}")
+        println("ROUND5_EXIT replies=${turnsSorted.size} journals=${journalTurns.size} finalSlot=${store.state.slot} days=${WorldClock.dayOf(store.state.slot)}")
+        println("ROUND5_TOKENS seedContext=${seedOutcome.contextTotalTokens} (prompt ${seedOutcome.promptTotalTokens}) midWindowContext=${midOutcome.contextTotalTokens} preCompressionContext=${preCompression.contextTotalTokens} compressionPrompt=${firstJournalOutcome.promptTotalTokens} postCompressionSeed=${postJournalOutcome.contextSeedTokens}")
+        println("ROUND5_CONTEXT_BOUNDARY order=${turnsSorted.indexOf(turnsSorted[firstJournalIndex]) + 1} compression=<${firstJournalOutcome.conversationMode} total ${firstJournalOutcome.contextTotalTokens}> nextSeed=<${postJournalOutcome.conversationMode} total ${postJournalOutcome.contextTotalTokens}>")
         assertTrue(File(outDir, "run-log.txt").length() > 5_000L)
+        assertTrue(File(outDir, "prompt-seed.txt").readText().isNotBlank())
+        assertTrue(File(outDir, "prompt-mid-window.txt").readText().contains("ADDED ROLE.TOOL"))
+        assertTrue(File(outDir, "prompt-compression.txt").readText().contains("What happened, and what do you want to remember?"))
     }
 }

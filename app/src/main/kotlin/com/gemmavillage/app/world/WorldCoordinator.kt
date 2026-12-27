@@ -30,7 +30,6 @@ import com.gemmavillage.core.world.WorldRecord
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldSpeed
 import com.gemmavillage.core.world.WorldState
-import com.gemmavillage.core.world.WorldTickScheduler
 import com.gemmavillage.core.world.WorldWeather
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -231,9 +230,9 @@ class WorldCoordinator(
                 pendingSkippedSlots = 0
                 setNotice(
                     if (repo.kind == WorldKind.TEST) {
-                        "Test world created with ${entry.displayName} in its own database. 15-minute turns, 96 turns per day. Fast clock: next turn starts right after the previous round ends, so no turn is skipped."
+                        "Test world created with ${entry.displayName} in its own database. Flat time: each action reply advances 15 in-world minutes; information-only replies are free once in a row; sleep resolves to wake in one reply. Fast test runs the next reply right after the previous reply ends."
                     } else {
-                        "Living world created with ${entry.displayName}. Press Start simulation to begin. 15-minute turns, 96 turns per day; default 5 real minutes per turn (8 real hours per day), configurable."
+                        "Living world created with ${entry.displayName}. Press Start simulation to begin. Flat time: each action reply advances 15 in-world minutes; default live pacing is 5 real minutes per reply (8 real hours per day), configurable."
                     },
                 )
                 refresh()
@@ -255,7 +254,7 @@ class WorldCoordinator(
                 stopTurnFlag = false
                 pendingSkippedSlots = 0
                 repo.setControl(paused = false, stopped = false, nextSlotDueMs = System.currentTimeMillis())
-                setNotice("Simulation started. The first round runs now; then one turn every 15 in-world minutes while awake.")
+                setNotice("Simulation started. The first reply runs now; each action reply advances 15 in-world minutes and sleep resolves to wake in one reply.")
                 refresh()
                 ensureLoop()
             }.onFailure { setError("Could not start: ${it.message ?: it.javaClass.simpleName}") }
@@ -370,8 +369,8 @@ class WorldCoordinator(
                 stopSimFlag = false
                 stopTurnFlag = false
                 pendingSkippedSlots = 0
-                repo.setControl(paused = false, stopped = false, nextSlotDueMs = now + duration)
-                setNotice("Resumed. The next slot is ${durationText(duration)} away. Missed slots are not replayed.")
+                repo.setControl(paused = false, stopped = false, nextSlotDueMs = now)
+                setNotice("Resumed. The next reply starts now. Missed wall-clock time is not replayed.")
                 refresh()
                 ensureLoop()
             }.onFailure { setError("Resume failed: ${it.message ?: it.javaClass.simpleName}") }
@@ -417,6 +416,14 @@ class WorldCoordinator(
                 finishReason = turn.finishReason,
                 thinkingTokens = turn.thinkingTokens,
                 outputTokens = turn.outputTokens,
+                conversationMode = turn.conversationMode,
+                contextSeedTokens = turn.contextSeedTokens,
+                contextUpdateTokens = turn.contextUpdateTokens,
+                contextReplyTokens = turn.contextReplyTokens,
+                contextTotalTokens = turn.contextTotalTokens,
+                windowReplies = turn.windowReplies,
+                timeAdvancedMinutes = turn.timeAdvancedMinutes,
+                wakeReason = turn.wakeReason,
             )
         }
         val effective = if (entry != null) meta.settings.effective(entry) else meta.settings
@@ -439,7 +446,7 @@ class WorldCoordinator(
             contextTokens = effective.contextTokens,
             clockSpeed = meta.speed.name,
             slotDurationMs = WorldClock.slotDurationRealMs(meta.kind, isFast, state.config.clock),
-            tickMs = WorldTickScheduler.TICK_MS,
+            tickMs = POLL_MS,
             worldCreatedAtMs = meta.createdAtMs,
             runStartedAtMs = turns.firstOrNull()?.createdAtMs,
             runEndedAtMs = turns.lastOrNull()?.completedAtMs?.takeIf { it > 0L },
@@ -449,9 +456,9 @@ class WorldCoordinator(
             weatherConfig = WorldWeather.configSummary(state.config.weather),
             clockConfig = com.gemmavillage.core.config.ClockConfig.summary(state.config.clock),
             nextSlotRule = if (isFast) {
-                "next turn starts after the previous round ends (+${WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS} ms); every in-world turn is kept sequential with zero skipped turns"
+                "next reply starts after the previous reply ends; zero replies skipped"
             } else {
-                "missed turn starts are skipped, logged, and not replayed"
+                "live pacing follows the configured real time per reply; missed wall-clock starts are logged and not replayed"
             },
         )
         return RunLogExporter.build(
@@ -475,7 +482,7 @@ class WorldCoordinator(
                     val meta = rec.meta
                     if (meta.stopped) break
                     if (meta.paused) {
-                        delay(WorldTickScheduler.TICK_MS)
+                        delay(POLL_MS)
                         continue
                     }
                     val now = System.currentTimeMillis()
@@ -486,10 +493,7 @@ class WorldCoordinator(
                         rec.state.config.clock,
                     )
                     var due = meta.nextSlotDueMs
-                    if (now - due > duration) {
-                        // No catch-up for missed wall-clock time after an app gap. The next logical
-                        // hour is the next slot after the last processed one: no replay, no skip.
-                        pendingSkippedSlots = 0
+                    if (!isFastTest && now - due > duration) {
                         val slot = rec.state.slot
                         repo.addIntervention(
                             InterventionKind.CLOCK_RESUMED_AFTER_GAP,
@@ -500,36 +504,28 @@ class WorldCoordinator(
                         due = now
                         refresh()
                     }
-                    val scheduler = WorldTickScheduler(duration, WorldTickScheduler.TICK_MS)
-                    scheduler.schedule(due)
-                    if (!scheduler.isDue(now)) {
-                        delay(scheduler.msUntilDue(now).coerceIn(1L, WorldTickScheduler.TICK_MS))
+                    if (now < due) {
+                        delay((due - now).coerceIn(1L, POLL_MS))
                         continue
                     }
-                    val skipped = if (isFastTest) 0 else pendingSkippedSlots
-                    pendingSkippedSlots = 0
-                    val processed = processSlot(rec, due, duration, skipped)
+                    val processed = processReply(rec)
                     if (processed.blocked) {
-                        // A failed turn paused the world at this slot. Do not advance the clock.
                         refresh()
                         break
                     }
                     val ended = System.currentTimeMillis()
-                    val timing = if (isFastTest) {
-                        scheduler.finishRound(due, ended, WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS)
-                    } else {
-                        scheduler.finishRound(due, ended)
-                    }
-                    if (!isFastTest) pendingSkippedSlots = timing.missedSlots
-                    repo.saveClockState(processed.state, processed.targetSlot, timing.nextDueMs, ended)
-                    if (!isFastTest && timing.missedSlots > 0) {
-                        val slot = processed.targetSlot
+                    var nextDue = if (isFastTest) ended else due + duration
+                    if (!isFastTest && nextDue <= ended) {
+                        val missed = ((ended - nextDue) / duration) + 1
+                        nextDue += missed * duration
+                        val slot = processed.state.slot
                         repo.addIntervention(
                             InterventionKind.SLOT_OVERRUN,
-                            "Slot overrun: generation took ${timing.tookMs / 1000L}s; ${timing.missedSlots} slot start(s) skipped and not replayed.",
+                            "Live overrun: generation took ${(ended - now) / 1000L}s; $missed reply start(s) skipped and not replayed.",
                             processed.lastTurnId, slot, WorldClock.dayOf(slot), WorldClock.hourOf(slot), ended,
                         )
                     }
+                    repo.saveClockState(processed.state, processed.state.slot, nextDue, ended)
                     if (stopSimFlag) {
                         stopSimFlag = false
                         stopTurnFlag = false
@@ -547,31 +543,28 @@ class WorldCoordinator(
         }
     }
 
-    private data class SlotFinished(
+    private data class ReplyFinished(
         val state: WorldState,
-        val targetSlot: Long,
         val lastTurnId: String?,
         val blocked: Boolean,
     )
 
-    private suspend fun processSlot(rec: WorldRecord, dueMs: Long, durationMs: Long, skippedSlots: Int): SlotFinished {
+    private suspend fun processReply(rec: WorldRecord): ReplyFinished {
         var state = rec.state
-        val meta = rec.meta
-        var lastTurnId: String? = null
         val startedMs = System.currentTimeMillis()
-
-        val advances = if (state.slot > meta.lastProcessedSlot) 0 else 1 + skippedSlots
-        repeat(advances) { state = WorldRules.advanceSlot(state).state }
-        val targetSlot = state.slot
-        if (!state.resident.asleep && !stopSimFlag && !stopTurnFlag) {
-            val kind = WorldRules.turnKindDue(state)
-            val turn = executeTurn(state, targetSlot, kind, startedMs, dueMs, durationMs)
-            state = turn.state
-            lastTurnId = turn.turnId
-            if (turn.blocked) return SlotFinished(state, targetSlot, lastTurnId, blocked = true)
+        // Sleep is resolved inside its own reply; this recovers only a legacy snapshot that was
+        // saved asleep mid-collapse.
+        if (state.resident.asleep) {
+            state = WorldRules.completeSleep(state).state
         }
-        val seen = WorldRules.markEventsSeen(state)
-        return SlotFinished(seen, targetSlot, lastTurnId, blocked = false)
+        if (stopSimFlag || stopTurnFlag) {
+            return ReplyFinished(WorldRules.markEventsSeen(state), null, blocked = false)
+        }
+        val kind = WorldRules.turnKindDue(state)
+        val turn = executeTurn(state, state.slot, kind, startedMs)
+        if (turn.blocked) return ReplyFinished(turn.state, turn.turnId, blocked = true)
+        val seen = WorldRules.markEventsSeen(turn.state)
+        return ReplyFinished(seen, turn.turnId, blocked = false)
     }
 
     private data class Executed(
@@ -587,8 +580,6 @@ class WorldCoordinator(
         slot: Long,
         kind: CoreTurnKind,
         startedMs: Long,
-        slotStartMs: Long,
-        slotDurationMs: Long,
     ): Executed {
         val current = runCatching { repo.record() }.getOrNull()
         if (current == null || current.meta.stopped || current.meta.paused) {
@@ -613,7 +604,7 @@ class WorldCoordinator(
         activeTurnId = "t_${repo.worldId}_s${slot}_${kind.name.lowercase(Locale.US)}"
         refresh()
         val session = try {
-            activeModel.sessionFor(kind == CoreTurnKind.JOURNAL)
+            activeModel.sessionFor(stateIn.resident.id)
         } catch (t: Throwable) {
             activeTurnId = null
             setError("Could not open the model conversation: ${t.message ?: t.javaClass.simpleName}")
@@ -726,4 +717,8 @@ class WorldCoordinator(
 
     private fun durationText(ms: Long): String =
         if (ms >= 60_000L) "${ms / 60_000L} real minutes" else "${ms / 1000L} seconds"
+
+    companion object {
+        private const val POLL_MS = 100L
+    }
 }

@@ -349,6 +349,14 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                     put("energy", stateWithEventsSeen.resident.energy)
                     put("hunger", stateWithEventsSeen.resident.hunger)
                     put("health", stateWithEventsSeen.resident.health)
+                    put("conversation_mode", outcome.conversationMode)
+                    put("context_seed", outcome.contextSeedTokens)
+                    put("context_update", outcome.contextUpdateTokens)
+                    put("context_reply", outcome.contextReplyTokens)
+                    put("context_total", outcome.contextTotalTokens)
+                    put("window_replies", outcome.windowReplies)
+                    put("time_advanced", outcome.timeAdvancedMinutes)
+                    put("wake_reason", outcome.wakeReason)
                 },
                 SQLiteDatabase.CONFLICT_REPLACE,
             )
@@ -576,9 +584,11 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                 "r.body_stats, r.perception_summary, r.finish_reason, r.no_action_reason, r.warnings, r.duration_ms",
         )
         if (hasLogs) {
-            sql.append(", l.prompt_layers, l.prompt_total, l.attempts, l.raw_output, l.thinking_tokens, l.output_tokens")
+            sql.append(", l.prompt_layers, l.prompt_total, l.attempts, l.raw_output, l.thinking_tokens, l.output_tokens, " +
+                "l.conversation_mode, l.context_seed, l.context_update, l.context_reply, l.context_total, " +
+                "l.window_replies, l.time_advanced, l.wake_reason")
         } else {
-            sql.append(", '', 0, '', '', 0, 0")
+            sql.append(", '', 0, '', '', 0, 0, '', 0, 0, 0, 0, 0, 0, NULL")
         }
         sql.append(
             " FROM turns t LEFT JOIN chain_of_thought c ON c.turn_id = t.turn_id" +
@@ -616,6 +626,14 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                     rawOutput = if (c.isNull(21)) "" else c.getString(21),
                     thinkingTokens = if (c.isNull(22)) 0 else c.getInt(22),
                     outputTokens = if (c.isNull(23)) 0 else c.getInt(23),
+                    conversationMode = if (c.isNull(24)) "" else c.getString(24),
+                    contextSeedTokens = if (c.isNull(25)) 0 else c.getInt(25),
+                    contextUpdateTokens = if (c.isNull(26)) 0 else c.getInt(26),
+                    contextReplyTokens = if (c.isNull(27)) 0 else c.getInt(27),
+                    contextTotalTokens = if (c.isNull(28)) 0 else c.getInt(28),
+                    windowReplies = if (c.isNull(29)) 0 else c.getInt(29),
+                    timeAdvancedMinutes = if (c.isNull(30)) 0 else c.getInt(30),
+                    wakeReason = if (c.isNull(31)) null else c.getString(31),
                 )
             }
         }

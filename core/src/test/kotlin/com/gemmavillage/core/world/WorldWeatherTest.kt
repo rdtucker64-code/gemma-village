@@ -23,6 +23,9 @@ class WorldWeatherTest {
     private fun firstRainSlot(seed: Long): Long =
         (0L until WorldClock.TURNS_PER_DAY * 120L).first { WorldWeather.weatherFor(seed, it) == Phenomenon.RAIN }
 
+    private fun step(state: WorldState): WorldState =
+        WorldRules.advanceActionTime(state.copy(resident = state.resident.copy(energy = 1000))).state
+
     @Test
     fun sameSeedDayAndHourGiveSameWeatherAndDifferentSeedsDiverge() {
         for (slot in listOf(0L, 7L, 73L, 155L, 480L, 9600L)) {
@@ -149,18 +152,18 @@ class WorldWeatherTest {
         assertTrue(renamedSummary.contains("Weather: falling water"))
         val plainBefore = stateAt(WorldConfig.DEFAULT, transition - 1)
         val renamedBefore = stateAt(renamedConfig, transition - 1)
-        assertTrue(WorldRules.advanceSlot(plainBefore).state.events.any { it.slot == transition && it.text == "The weather changes to rain." })
-        assertTrue(WorldRules.advanceSlot(renamedBefore).state.events.any { it.slot == transition && it.text == "The weather changes to falling water." })
+        assertTrue(step(plainBefore).events.any { it.slot == transition && it.text == "The weather changes to rain." })
+        assertTrue(step(renamedBefore).events.any { it.slot == transition && it.text == "The weather changes to falling water." })
     }
 
     @Test
     fun weatherChangeEventsFireExactlyWhenSeededWeatherChanges() {
-        var state = world()
+        var state = world().copy(resident = world().resident.copy(energy = 1000))
         val actual = ArrayList<Pair<Long, String>>()
         val expected = ArrayList<Pair<Long, String>>()
-        for (step in 1..WorldClock.TURNS_PER_DAY * 3) {
+        for (reply in 1..WorldClock.TURNS_PER_DAY * 3) {
             val previousSlot = state.slot
-            state = WorldRules.advanceSlot(state).state
+            state = WorldRules.advanceActionTime(state).state
             val slotEvents = state.events
                 .filter { it.slot == state.slot && it.text.startsWith("The weather changes to ") }
             val before = WorldWeather.weatherFor(7L, previousSlot)
@@ -178,8 +181,8 @@ class WorldWeatherTest {
     }
 
     private fun stateAt(config: WorldConfig, slot: Long): WorldState {
-        var state = world(config)
-        while (state.slot < slot) state = WorldRules.advanceSlot(state).state
+        var state = world(config).copy(resident = world(config).resident.copy(energy = 1000))
+        while (state.slot < slot) state = WorldRules.advanceActionTime(state).state
         return state
     }
 }

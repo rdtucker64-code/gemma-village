@@ -46,7 +46,7 @@ object AlertRules {
             BodySensations.hungerLine(after.hunger, body, true)?.let { alerts += it }
         }
         if (healthBand(after.health, body) > healthBand(before.health, body)) {
-            alerts += BodySensations.healthLine(after.health, body)
+            BodySensations.healthLine(after.health, body)?.let { alerts += it }
         }
         return alerts
     }
