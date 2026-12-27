@@ -2,6 +2,9 @@ package com.gemmavillage.app.world
 
 import android.content.Context
 import com.gemmavillage.app.shelf.ShelfRepository
+import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.Phenomenon
+import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelCatalog
 import com.gemmavillage.core.model.ModelRunSettings
@@ -209,6 +212,9 @@ class WorldCoordinator(
         replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
         actionFormat: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
         updateVoice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
+        worldConfig: WorldConfig = WorldConfig.DEFAULT,
+        bodyConfig: BodyRuleConfig = BodyRuleConfig(),
+        residentName: String? = null,
     ) {
         scope.launch {
             runCatching {
@@ -240,8 +246,9 @@ class WorldCoordinator(
                 val speed = if (repo.kind == WorldKind.TEST) WorldSpeed.FAST else WorldSpeed.NORMAL
                 repo.createWorld(
                     seed, entry, chosenBackend, actionFormat, speed, System.currentTimeMillis(), effective, replyDelayMs,
-                    updateVoice,
+                    updateVoice, worldConfig, bodyConfig, residentName,
                 )
+                val actionMinutes = worldConfig.generation.minutesPerActionReply
                 closeModel()
                 stopSimFlag = false
                 stopTurnFlag = false
@@ -250,9 +257,9 @@ class WorldCoordinator(
                 val delayText = WorldClock.replyDelayLabel(replyDelayMs)
                 setNotice(
                     if (repo.kind == WorldKind.TEST) {
-                        "Test world created with ${entry.displayName} · action format ${actionFormat.label} (locked) · update voice ${updateVoice.label} (locked). Flat time: each action reply advances 15 in-world minutes; information-only replies are free once in a row; the first physics refusal is free and the second in a row advances 15 minutes with no effort energy cost; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
+                        "Test world created with ${entry.displayName} · action format ${actionFormat.label} (locked) · update voice ${updateVoice.label} (locked). Flat time: each action reply advances $actionMinutes in-world minutes; information-only replies are free once in a row; the first physics refusal is free and the second in a row advances $actionMinutes minutes with no effort energy cost; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
                     } else {
-                        "Living world created with ${entry.displayName} · action format ${actionFormat.label} (locked) · update voice ${updateVoice.label} (locked). Press Start simulation to begin. Flat time: each action reply advances 15 in-world minutes. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
+                        "Living world created with ${entry.displayName} · action format ${actionFormat.label} (locked) · update voice ${updateVoice.label} (locked). Press Start simulation to begin. Flat time: each action reply advances $actionMinutes in-world minutes. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
                     },
                 )
                 refresh()
@@ -471,9 +478,14 @@ class WorldCoordinator(
             runEndedAtMs = turns.lastOrNull()?.completedAtMs?.takeIf { it > 0L },
             modelSha256 = meta.modelSha256,
             promptVersion = PromptBudget.VERSION,
-            bodyConfig = BodySensations.configSummary(state.body),
-            weatherConfig = WorldWeather.configSummary(state.config.weather),
-            clockConfig = "in-world clock: 96 turns per day at 15 in-world minutes each; real-world prompt pacing is the locked reply delay",
+            bodyConfig = BodySensations.configSummary(state.body, state.config.body),
+            weatherConfig = WorldWeather.configSummary(state.config.weather, state.config.generation.weatherFrequencies),
+            phenomenaConfig = Phenomenon.entries.joinToString(" | ") { "${it.key}=${state.config.phenomena.labelFor(it)}" },
+            generationConfig = state.config.generation.summary(state.body),
+            promptConfig = state.config.prompts.summary(),
+            minutesPerActionReply = state.config.generation.minutesPerActionReply,
+            clockConfig = "in-world clock: 96 slots per day at 15-minute slots; each action reply advances " +
+                "${state.config.generation.minutesPerActionReply} in-world minutes; real-world prompt pacing is the locked reply delay",
             nextSlotRule = "next prompt starts ${WorldClock.replyDelayLabel(meta.replyDelayMs)} after the previous reply ends; " +
                 "real time only; zero replies skipped; a failed round retries after the same reply delay up to ${failureTracker.cap} consecutive failures",
             residentName = state.resident.name,

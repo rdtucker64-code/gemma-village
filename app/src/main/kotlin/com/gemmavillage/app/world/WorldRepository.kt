@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelEntry
 import com.gemmavillage.core.model.ModelRunSettings
@@ -62,6 +64,9 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         settings: ModelRunSettings = ModelRunSettings(),
         replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
         updateVoice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
+        worldConfig: WorldConfig = WorldConfig.DEFAULT,
+        bodyConfig: BodyRuleConfig = BodyRuleConfig(),
+        residentName: String? = null,
     ): WorldRecord {
         if (kind == WorldKind.LIVING) {
             require(speed == WorldSpeed.NORMAL) { "Living worlds use the normal 15-minute turn clock." }
@@ -71,7 +76,7 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
             "Reply delay must be ${WorldClock.MIN_REPLY_DELAY_MS}-${WorldClock.MAX_REPLY_DELAY_MS} ms in ${WorldClock.REPLY_DELAY_STEP_MS} ms steps."
         }
         val effective = settings.effective(model)
-        val state = WorldGenerator.create(worldId, kind, seed)
+        val state = WorldGenerator.create(worldId, kind, seed, worldConfig, bodyConfig, residentName)
         val db = helper.writableDatabase
         // Only the disposable test database is altered here. An existing living-world database
         // is never migrated on open; it reads the default pacing without a schema change.

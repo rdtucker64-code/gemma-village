@@ -85,11 +85,15 @@ object ResidentVoice {
         if (voice == ResidentUpdateVoice.FIRST_PERSON) toFirstPerson(text) else text
 
     /** Rules layer: first person transforms every rule line except the exact journal honesty line. */
-    fun frameRules(lines: List<String>, voice: ResidentUpdateVoice): List<String> =
+    fun frameRules(
+        lines: List<String>,
+        voice: ResidentUpdateVoice,
+        protectedLines: Set<String> = setOf(JOURNAL_HONESTY_LINE),
+    ): List<String> =
         if (voice != ResidentUpdateVoice.FIRST_PERSON) {
             lines
         } else {
-            lines.map { if (it == JOURNAL_HONESTY_LINE) it else toFirstPerson(it) }
+            lines.map { if (it in protectedLines) it else toFirstPerson(it) }
         }
 
     /** "Name — " prefix for a name-addressed resident-facing block. */

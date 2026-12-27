@@ -31,31 +31,70 @@ object BodySensations {
         else -> 0
     }
 
-    fun energyLine(energy: Int, body: BodyRuleConfig, enabled: Boolean): String? {
+    const val KEY_ENERGY_SPENT = "energy.spent"
+    const val KEY_ENERGY_VERY_HEAVY = "energy.veryHeavy"
+    const val KEY_ENERGY_HEAVY = "energy.heavy"
+    const val KEY_ENERGY_TIRED = "energy.tired"
+    const val KEY_HUNGER_ACHING = "hunger.aching"
+    const val KEY_HUNGER_EMPTY = "hunger.empty"
+    const val KEY_HUNGER_HOLLOW = "hunger.hollow"
+    const val KEY_HEALTH_SORE = "health.sore"
+    const val KEY_HEALTH_WORN = "health.worn"
+    const val KEY_HEALTH_ACHING = "health.aching"
+
+    val EDITABLE_TEXTS: List<Pair<String, String>> = listOf(
+        KEY_ENERGY_SPENT to "Your body has no strength left. Your eyes keep closing.",
+        KEY_ENERGY_VERY_HEAVY to "Your limbs feel very heavy. Your eyes keep closing.",
+        KEY_ENERGY_HEAVY to "Your limbs feel heavy. Your thoughts slow.",
+        KEY_ENERGY_TIRED to "You feel a little tired.",
+        KEY_HUNGER_ACHING to "Your stomach aches with hunger.",
+        KEY_HUNGER_EMPTY to "Your stomach feels empty.",
+        KEY_HUNGER_HOLLOW to "Your stomach feels hollow.",
+        KEY_HEALTH_SORE to "You are sore and hurt.",
+        KEY_HEALTH_WORN to "You ache and feel worn.",
+        KEY_HEALTH_ACHING to "You are a little sore.",
+    )
+
+    private fun text(texts: Map<String, String>, key: String, default: String): String =
+        texts[key]?.trim()?.takeIf { it.isNotEmpty() } ?: default
+
+    fun energyLine(
+        energy: Int,
+        body: BodyRuleConfig,
+        enabled: Boolean,
+        texts: Map<String, String> = body.sensationTexts,
+    ): String? {
         if (!enabled) return null
         return when {
-            energy <= 0 -> "Your body has no strength left. Your eyes keep closing."
-            energy <= body.energyVeryHeavyThreshold -> "Your limbs feel very heavy. Your eyes keep closing."
-            energy <= body.energyHeavyThreshold -> "Your limbs feel heavy. Your thoughts slow."
-            energy <= body.energyTiredThreshold -> "You feel a little tired."
+            energy <= 0 -> text(texts, KEY_ENERGY_SPENT, "Your body has no strength left. Your eyes keep closing.")
+            energy <= body.energyVeryHeavyThreshold ->
+                text(texts, KEY_ENERGY_VERY_HEAVY, "Your limbs feel very heavy. Your eyes keep closing.")
+            energy <= body.energyHeavyThreshold ->
+                text(texts, KEY_ENERGY_HEAVY, "Your limbs feel heavy. Your thoughts slow.")
+            energy <= body.energyTiredThreshold -> text(texts, KEY_ENERGY_TIRED, "You feel a little tired.")
             else -> null
         }
     }
 
-    fun hungerLine(hunger: Int, body: BodyRuleConfig, enabled: Boolean): String? {
+    fun hungerLine(
+        hunger: Int,
+        body: BodyRuleConfig,
+        enabled: Boolean,
+        texts: Map<String, String> = body.sensationTexts,
+    ): String? {
         if (!enabled) return null
         return when {
-            hunger >= body.hungerAchingThreshold -> "Your stomach aches with hunger."
-            hunger >= body.hungerEmptyThreshold -> "Your stomach feels empty."
-            hunger >= body.hungerHollowThreshold -> "Your stomach feels hollow."
+            hunger >= body.hungerAchingThreshold -> text(texts, KEY_HUNGER_ACHING, "Your stomach aches with hunger.")
+            hunger >= body.hungerEmptyThreshold -> text(texts, KEY_HUNGER_EMPTY, "Your stomach feels empty.")
+            hunger >= body.hungerHollowThreshold -> text(texts, KEY_HUNGER_HOLLOW, "Your stomach feels hollow.")
             else -> null
         }
     }
 
-    fun healthLine(health: Int, body: BodyRuleConfig): String? = when {
-        health <= body.healthSoreThreshold -> "You are sore and hurt."
-        health <= body.healthWornThreshold -> "You ache and feel worn."
-        health <= body.healthAchingThreshold -> "You are a little sore."
+    fun healthLine(health: Int, body: BodyRuleConfig, texts: Map<String, String> = body.sensationTexts): String? = when {
+        health <= body.healthSoreThreshold -> text(texts, KEY_HEALTH_SORE, "You are sore and hurt.")
+        health <= body.healthWornThreshold -> text(texts, KEY_HEALTH_WORN, "You ache and feel worn.")
+        health <= body.healthAchingThreshold -> text(texts, KEY_HEALTH_ACHING, "You are a little sore.")
         else -> null
     }
 
@@ -127,7 +166,7 @@ object BodySensations {
     fun short(state: WorldState): String = lines(state).joinToString(" ")
 
     /** Stored thresholds and pressures for the run log header. */
-    fun configSummary(body: BodyRuleConfig): String {
+    fun configSummary(body: BodyRuleConfig, toggles: com.gemmavillage.core.config.BodyRuleToggles = com.gemmavillage.core.config.BodyRuleToggles()): String {
         val thresholds =
             "hunger >=${body.hungerAchingThreshold} aching, >=${body.hungerEmptyThreshold} empty, " +
                 ">=${body.hungerHollowThreshold} hollow, else settled (no line) | " +
@@ -150,6 +189,17 @@ object BodySensations {
                 "collapse wake at energy ${body.collapseWakeEnergy} | " +
                 "spent nap/rest (energy <${body.spentEnergyThreshold}) becomes long rest | " +
                 "compression every ${body.compressionIntervalTurns} awake action replies, before sleep after ${body.compressionBeforeSleepTurns} replies"
-        return "thresholds: $thresholds || pressures: $pressures"
+        val extended =
+            "start hunger ${body.startHunger}, start health ${body.startHealth} | " +
+                "berry health +${body.berryHealthDelta} | walk minimum ${body.walkMinEnergy}, rain extra ${body.rainEffortExtra}, " +
+                "non-food eat ${body.nonFoodEatEnergy} | sight radius ${body.sightRadius}, take reach ${body.takeReachTiles} | " +
+                "journal max chars ${body.journalMaxChars}, always entries ${body.journalAlwaysEntries}, event max turns ${body.eventMaxTurns} | " +
+                "stat names energy=${body.statName("energy", "Energy")}, hunger=${body.statName("hunger", "Hunger")}, " +
+                "health=${body.statName("health", "Health")} | " +
+                "toggles energy=${toggles.energyEnabled}, hunger=${toggles.hungerEnabled} | " +
+                "sensation texts: " + EDITABLE_TEXTS.joinToString(" ; ") { (key, default) ->
+                    "$key=${body.sensationTexts[key]?.trim()?.takeIf { it.isNotEmpty() } ?: default}"
+                }
+        return "thresholds: $thresholds || pressures: $pressures || extended: $extended"
     }
 }

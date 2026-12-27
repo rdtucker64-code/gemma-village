@@ -191,8 +191,8 @@ class RunLogExporterTest {
         )
         assertTrue(text.contains("==== JOURNALS (observer only; written when prompted; private from other residents) ===="))
         assertTrue(text.contains("[Day 1 | slot 16] resident_1: Today I ate berries. It rained | then turned cold."))
-        assertTrue(text.contains("==== INTERVENTIONS ===="))
-        assertTrue(text.contains(" | TURN_FAILED | slot 2 | no valid tool call after 3 attempts"))
+        assertTrue(text.contains("==== 2. ALL INTERRUPTIONS AND THEIR REASONS ===="))
+        assertTrue(text.contains(" | TURN_FAILED | slot 2 | reason: no valid tool call after 3 attempts"))
         assertFalse(text.contains("·"))
     }
 

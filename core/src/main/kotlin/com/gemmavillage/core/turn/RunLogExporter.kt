@@ -37,6 +37,10 @@ data class RunLogMeta(
     val clockConfig: String = "",
     val residentName: String = "",
     val updateVoice: String = ResidentUpdateVoice.SECOND_PERSON.name,
+    val generationConfig: String = "",
+    val promptConfig: String = "",
+    val phenomenaConfig: String = "",
+    val minutesPerActionReply: Int = WorldClock.MINUTES_PER_TURN,
 )
 
 data class RunLogCall(
@@ -119,6 +123,7 @@ object RunLogExporter {
     ): String = buildString {
         append(BOM)
         appendLine("GEMMA VILLAGE RUN LOG")
+        appendLine("==== 1. WORLD PARAMETERS (LOCKED AT WORLD CREATION) ====")
         appendLine("World: ${meta.worldId} (${meta.worldKind})")
         if (meta.residentName.isNotBlank()) appendLine("Resident: ${meta.residentName}")
         appendLine("Seed: ${meta.seed}")
@@ -142,10 +147,11 @@ object RunLogExporter {
             "Sampling: temperature ${twoDecimals(meta.temperature)} | top_p ${twoDecimals(meta.topP)} | top_k ${meta.topK}",
         )
         appendLine("Context: ${meta.contextTokens} tokens")
+        val actionMinutes = meta.minutesPerActionReply
         appendLine(
-            "Flat time: 15 in-world minutes per action reply | information-only reply +0 | " +
-                "second consecutive information-only reply +15 | physics refusal +0 first, +15 second in a row, no effort energy cost | " +
-                "sleep resolves to wake in one reply",
+            "Flat time: $actionMinutes in-world minutes per action reply | information-only reply +0 | " +
+                "second consecutive information-only reply +$actionMinutes | physics refusal +0 first, +$actionMinutes second in a row, " +
+                "no effort energy cost | sleep resolves to wake in one reply",
         )
         appendLine(
             "Conversation: one persistent conversation per resident | seed/system frame once per window | " +
@@ -162,6 +168,9 @@ object RunLogExporter {
                 "step ${WorldClock.REPLY_DELAY_STEP_MS / 1000L} s | real time only; advances no in-world time",
         )
         if (meta.clockConfig.isNotBlank()) appendLine("Clock config: ${meta.clockConfig}")
+        if (meta.phenomenaConfig.isNotBlank()) appendLine("Phenomenon names: ${meta.phenomenaConfig}")
+        if (meta.generationConfig.isNotBlank()) appendLine("World generation params: ${meta.generationConfig}")
+        if (meta.promptConfig.isNotBlank()) appendLine("Prompt params: ${meta.promptConfig}")
         if (meta.bodyConfig.isNotBlank()) appendLine("Body config: ${meta.bodyConfig}")
         if (meta.weatherConfig.isNotBlank()) appendLine("Weather config: ${meta.weatherConfig}")
         val speed = runCatching { WorldSpeed.valueOf(meta.clockSpeed) }.getOrNull()
@@ -182,6 +191,38 @@ object RunLogExporter {
         appendLine("Rounds: ${rounds.size}")
         appendLine()
 
+        appendLine("==== 2. ALL INTERRUPTIONS AND THEIR REASONS ====")
+        val interruptionLines = ArrayList<String>()
+        for (item in interventions.sortedBy { it.atMs }) {
+            interruptionLines += "${time(item.atMs)} | ${item.kind} | slot ${item.slot} | reason: ${oneLine(item.text)}"
+        }
+        for (round in rounds.sortedBy { it.order }) {
+            val wake = round.wakeReason?.takeIf { it.isNotBlank() }
+            if (wake != null) {
+                interruptionLines += "${time(round.completedAtMs ?: round.createdAtMs)} | WAKE | slot ${round.slot} | round ${round.order} | " +
+                    "reason: ${oneLine(wake)}"
+            }
+            if (!round.endReason.isNullOrBlank()) {
+                interruptionLines += "${time(round.completedAtMs ?: round.createdAtMs)} | TURN END | slot ${round.slot} | round ${round.order} | " +
+                    "status ${round.status} | reason: ${oneLine(round.endReason)}"
+            }
+        }
+        if (interruptionLines.isEmpty()) {
+            appendLine("(none)")
+        } else {
+            for (line in interruptionLines) appendLine(line)
+        }
+        appendLine()
+
+        appendLine("==== 3. TURN-BY-TURN WORLD LOG ====")
+        if (rounds.isEmpty()) {
+            appendLine("(no rounds)")
+        } else {
+            for (round in rounds.sortedBy { it.order }) appendLine(turnByTurnLine(round))
+        }
+        appendLine()
+
+        appendLine("==== 4. VERBOSE TURN LOG (EXACT PROMPT, CHAIN OF THOUGHT, OUTPUT, WORLD CHANGE, DURATION) ====")
         if (rounds.isEmpty()) {
             appendLine("(no rounds)")
         } else {
@@ -238,6 +279,8 @@ object RunLogExporter {
                     else -> "(no model reply generated)"
                 }
                 appendLine("Raw model output: $rawLine")
+                val actual = round.modelText.takeIf { it.isNotBlank() } ?: round.rawOutput.ifBlank { "(none)" }
+                appendLine("Actual output: ${verbatim(actual)}")
                 if (round.attempts.isNotEmpty()) {
                     appendLine("Attempts:")
                     for (attempt in round.attempts) {
@@ -246,6 +289,7 @@ object RunLogExporter {
                 }
                 appendLine("Chain of thought: ${round.thought?.takeIf { it.isNotBlank() }?.let { verbatim(it) } ?: "(none recorded)"}")
                 if (round.modelText.isNotBlank()) appendLine("Model text: ${verbatim(round.modelText)}")
+                appendLine("World-state change / action taken:")
                 if (round.calls.isEmpty()) {
                     appendLine(RoundCardText.noActionLine(round.endReason, round.noActionReason))
                 } else {
@@ -281,15 +325,6 @@ object RunLogExporter {
         }
         appendLine()
 
-        appendLine("==== INTERVENTIONS ====")
-        if (interventions.isEmpty()) {
-            appendLine("(none)")
-        } else {
-            for (item in interventions.sortedBy { it.atMs }) {
-                appendLine("${time(item.atMs)} | ${item.kind} | slot ${item.slot} | ${oneLine(item.text)}")
-            }
-        }
-        appendLine()
         appendLine("==== SUMMARY ====")
         val thoughts = rounds.mapNotNull { it.thought?.takeIf { text -> text.isNotBlank() } }
         val userMentions = thoughts.sumOf { Regex("(?i)the user").findAll(it).count() }
@@ -309,6 +344,24 @@ object RunLogExporter {
             "Wake reasons: " + if (wakeCounts.isEmpty()) "(none)" else wakeCounts.entries.joinToString(" | ") { "${it.key} x${it.value}" },
         )
         appendLine("Compression entries: $compressionEntries written (listed in JOURNALS)")
+    }
+
+    /** One compact line per turn: what Gemma actually did and what changed in the world. */
+    private fun turnByTurnLine(round: RunLogRound): String {
+        val action = if (round.calls.isEmpty()) {
+            val line = RoundCardText.noActionLine(round.endReason, round.noActionReason)
+            "no action | ${oneLine(line)}"
+        } else {
+            round.calls.joinToString("; ") { call ->
+                val outcome = if (call.applied) "applied" else "refused/not applied"
+                val result = oneLine(call.resultText).take(240)
+                "${call.tool} ${oneLine(call.argsJson)} -> $outcome: $result"
+            }
+        }
+        return "ROUND ${round.order} | ${round.turnId} | ${time(round.createdAtMs)} | ${WorldClock.clockLabel(round.slot)} (slot ${round.slot}) | " +
+            "${round.kind.lowercase()} | ${round.status}" +
+            (round.endReason?.let { " ($it)" } ?: "") +
+            " | ${round.durationMs} ms | time advanced ${round.timeAdvancedMinutes} min | action: $action"
     }
 
     @Suppress("unused")

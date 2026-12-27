@@ -319,10 +319,10 @@ object V1Tools {
         return perception.nodes.any { it.amount > 0 && it.inReach }
     }
 
-    /** True when the pack holds at least one edible item. */
+    /** True when the pack holds at least one edible item (configured food rules). */
     fun hasEdibleCarried(state: WorldState): Boolean =
         state.resident.inventory.any { (key, count) ->
-            count > 0 && ItemKind.byName(key)?.edible == true
+            count > 0 && state.config.generation.food.isEdible(key)
         }
 
     /**
@@ -338,8 +338,14 @@ object V1Tools {
      * Verbs offered to the model. The current phase has a stable list: the same tools every
      * action turn, regardless of situation. Availability is physics, not steering.
      */
-    fun offeredIn(state: WorldState, turnKind: TurnKind): Set<String> =
-        if (turnKind == TurnKind.JOURNAL) JOURNAL_VERBS else PHASE_5_ACTION_VERBS
+    fun offeredIn(state: WorldState, turnKind: TurnKind): Set<String> {
+        val prompts = state.config.prompts.normalized()
+        return if (turnKind == TurnKind.JOURNAL) {
+            prompts.effectiveJournalVerbs().toSet()
+        } else {
+            prompts.effectiveActionVerbs().toSet()
+        }
+    }
 
     /** Tools offered for this turn, in v1 catalog order. */
     fun offeredTools(state: WorldState, turnKind: TurnKind): List<V1Tool> {

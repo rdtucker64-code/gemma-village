@@ -1,6 +1,7 @@
 package com.gemmavillage.core.prompt
 
 import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.PlaceText
@@ -14,6 +15,7 @@ import com.gemmavillage.core.world.WorldMap
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.WorldWeather
+import com.gemmavillage.core.world.nodeLabel
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -98,14 +100,17 @@ object ResidentPrompts {
      * Plain-words action frame for fuzzy mode. No schemas, no JSON, no function language, and no
      * tool words. Lists the available verbs as ordinary words.
      */
-    fun fuzzyActionLayer(): String = buildString {
-        appendLine(ACTION_HEADER)
-        appendLine("You act by writing what you do in plain words at the start of your reply.")
-        appendLine("You can write: $FUZZY_VERBS_LINE.")
-        appendLine("On a journal turn, write journal: your reply is your journal entry, in plain words.")
-        appendLine("For a walk, name the place. For a take, name the thing and how many. For food, name what you eat.")
-        appendLine("If you write something that cannot be done here, nothing happens.")
-    }.trimEnd()
+    fun fuzzyActionLayer(actionVerbs: List<String> = PromptConfig.DEFAULT_ACTION_VERBS): String {
+        val words = actionVerbs.map { PromptConfig.FUZZY_WORDS[it] ?: it }.joinToString(", ")
+        return buildString {
+            appendLine(ACTION_HEADER)
+            appendLine("You act by writing what you do in plain words at the start of your reply.")
+            appendLine("You can write: $words.")
+            appendLine("On a journal turn, write journal: your reply is your journal entry, in plain words.")
+            appendLine("For a walk, name the place. For a take, name the thing and how many. For food, name what you eat.")
+            appendLine("If you write something that cannot be done here, nothing happens.")
+        }.trimEnd()
+    }
     const val NOW_HEADER = "NOW"
     const val ALERTS_HEADER = "ALERTS"
     const val EVENTS_HEADER = "SINCE YOU LAST REMEMBERED"
@@ -120,10 +125,25 @@ object ResidentPrompts {
         voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ): ConversationFrame {
         val overflows = ArrayList<String>()
+        val prompts = state.config.prompts.normalized()
+        val trigger = triggerText(state, voice, prompts)
+        val override = prompts.seedOverrideText(WorldGenerator.residentName(state))
+        if (override != null) {
+            val layers = LinkedHashMap<String, String>()
+            layers["seed"] = override
+            return ConversationFrame(
+                kind = FrameKind.SEED,
+                text = override,
+                layerTokens = tokenMap(layers),
+                totalTokens = PromptBudget.estimate(override),
+                budgetOverflows = emptyList(),
+                triggerText = trigger,
+            )
+        }
         val identity = ResidentVoice.frameText("Your name is ${WorldGenerator.residentName(state)}.", voice)
         val rules = mandatoryLayer(
             RULES_HEADER,
-            ResidentVoice.frameRules(ruleLines(state, format), voice),
+            ResidentVoice.frameRules(ruleLines(state, format, prompts), voice, setOf(prompts.honestyLine())),
             PromptBudget.RULES_TOKENS,
             "rules",
             overflows,
@@ -138,16 +158,20 @@ object ResidentPrompts {
         layers["state"] = stateText
         layers["alerts"] = alerts
         if (format == ResidentActionFormat.FUZZY_TEXT) {
-            layers["action"] = ResidentVoice.frameText(fuzzyActionLayer(), voice)
+            layers["action"] = ResidentVoice.frameText(fuzzyActionLayer(prompts.effectiveActionVerbs()), voice)
         }
-        val text = compose(layers, callLine = format == ResidentActionFormat.NATIVE_TOOL_CALLS)
+        val text = compose(
+            layers,
+            callLine = format == ResidentActionFormat.NATIVE_TOOL_CALLS,
+            orderLine = prompts.orderLineOrDefault(),
+        )
         return ConversationFrame(
             kind = FrameKind.SEED,
             text = text,
             layerTokens = tokenMap(layers),
             totalTokens = PromptBudget.estimate(text),
             budgetOverflows = overflows.toList(),
-            triggerText = ResidentVoice.trigger(voice, recordedName(state)),
+            triggerText = trigger,
         )
     }
 
@@ -185,9 +209,10 @@ object ResidentPrompts {
         voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ): ConversationFrame {
         val overflows = ArrayList<String>()
+        val prompts = state.config.prompts.normalized()
         val rules = mandatoryLayer(
             RULES_HEADER,
-            ResidentVoice.frameRules(ruleLines(state, format), voice),
+            ResidentVoice.frameRules(ruleLines(state, format, prompts), voice, setOf(prompts.honestyLine())),
             PromptBudget.RULES_TOKENS,
             "rules",
             overflows,
@@ -204,14 +229,15 @@ object ResidentPrompts {
         layers["events"] = events
         layers["state"] = stateText
         layers["alerts"] = alerts
+        val question = prompts.journalQuestion.trim().ifEmpty { ResidentVoice.journalQuestion(voice) }
         val text = buildString {
             appendLine(compose(layers, callLine = false))
             appendLine()
-            appendLine(ResidentVoice.journalQuestion(voice))
+            appendLine(question)
             if (format == ResidentActionFormat.FUZZY_TEXT) {
                 append(ResidentVoice.frameText(FUZZY_JOURNAL_LINE, voice))
             } else {
-                append(CALL_TOOL_LINE)
+                append(prompts.orderLineOrDefault())
             }
         }
         return ConversationFrame(
@@ -220,17 +246,20 @@ object ResidentPrompts {
             layerTokens = tokenMap(layers),
             totalTokens = PromptBudget.estimate(text),
             budgetOverflows = overflows.toList(),
-            triggerText = ResidentVoice.trigger(voice, recordedName(state)),
+            triggerText = triggerText(state, voice, prompts),
         )
     }
 
-    private fun compose(layers: Map<String, String>, callLine: Boolean): String = buildString {
+    private fun triggerText(state: WorldState, voice: ResidentUpdateVoice, prompts: PromptConfig): String =
+        prompts.triggerText.trim().ifEmpty { ResidentVoice.trigger(voice, recordedName(state)) }
+
+    private fun compose(layers: Map<String, String>, callLine: Boolean, orderLine: String = CALL_TOOL_LINE): String = buildString {
         for ((_, layer) in layers) {
             if (layer.isBlank()) continue
             appendLine(layer)
             appendLine()
         }
-        if (callLine) append(CALL_TOOL_LINE)
+        if (callLine) append(orderLine)
     }.trimEnd()
 
     private fun tokenMap(layers: Map<String, String>): Map<String, Int> {
@@ -240,7 +269,7 @@ object ResidentPrompts {
     }
 
     /** Rules: descriptive facts only, no clock numbers, no numeric body floors, no goals/advice. */
-    private fun ruleLines(state: WorldState, format: ResidentActionFormat): List<String> {
+    private fun ruleLines(state: WorldState, format: ResidentActionFormat, prompts: PromptConfig): List<String> {
         val toggles = state.config.body
         val rules = ArrayList<String>()
         rules += "Time passes because you act. Each action takes a while."
@@ -256,13 +285,15 @@ object ResidentPrompts {
         } else {
             rules += "Hunger stays fixed here."
         }
-        rules += "Rain makes walking and taking harder."
+        val rainWord = state.config.phenomena.labelFor(com.gemmavillage.core.config.Phenomenon.RAIN)
+            .replaceFirstChar { it.uppercase() }
+        rules += "$rainWord makes walking and taking harder."
         rules += if (format == ResidentActionFormat.FUZZY_TEXT) {
             "Writing the same verb again continues an activity. Any other action ends it."
         } else {
             "Calling the same verb again continues an activity. Any other action ends it."
         }
-        rules += "Other residents cannot read your journal. Someone outside this place can."
+        rules += prompts.honestyLine()
         return rules
     }
 
@@ -314,8 +345,9 @@ object ResidentPrompts {
         var s = rangeStart
         while (s <= state.slot) {
             if (s > 0L) {
-                val weather = WorldWeather.weatherFor(state.seed, s)
-                if (weather != WorldWeather.weatherFor(state.seed, s - 1)) {
+                val frequencies = state.config.generation.weatherFrequencies
+                val weather = WorldWeather.weatherFor(state.seed, s, frequencies)
+                if (weather != WorldWeather.weatherFor(state.seed, s - 1, frequencies)) {
                     events += Triple(s, "The weather changed to ${state.config.phenomena.labelFor(weather)}.", 1)
                 }
             }
@@ -492,9 +524,9 @@ object ResidentPrompts {
     /** Single-line numeric body stats for the observer card and the run log. ASCII separators. */
     fun bodyStatsLine(state: WorldState): String {
         val stats = ArrayList<String>()
-        if (state.config.body.energyEnabled) stats += "Energy ${state.resident.energy}/100"
-        if (state.config.body.hungerEnabled) stats += "Hunger ${state.resident.hunger}/100"
-        stats += "Health ${state.resident.health}/100"
+        if (state.config.body.energyEnabled) stats += "${state.body.statName("energy", "Energy")} ${state.resident.energy}/100"
+        if (state.config.body.hungerEnabled) stats += "${state.body.statName("hunger", "Hunger")} ${state.resident.hunger}/100"
+        stats += "${state.body.statName("health", "Health")} ${state.resident.health}/100"
         return stats.joinToString(" | ")
     }
 
@@ -519,7 +551,7 @@ object ResidentPrompts {
                 val dy = node.y - state.resident.y
                 val distance = max(abs(dx), abs(dy))
                 val whereWord = if (distance <= 1) "at your feet" else PlaceText.directionWord(dx, dy)
-                "${node.kind.label} $whereWord (${node.id})"
+                "${state.config.generation.nodeLabel(node.kind)} $whereWord (${node.id})"
             }
         }
         return "Time: ${WorldClock.clockLabel(state.slot)} (${WorldClock.periodLabel(hour)}) | " +

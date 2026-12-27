@@ -121,7 +121,29 @@ data class BodyRuleConfig(
     val healthSoreThreshold: Int = 30,
     val healthWornThreshold: Int = 55,
     val healthAchingThreshold: Int = 80,
+    /** Renameable body stat labels. Keys: energy, hunger, health; missing = default label. */
+    val statNames: Map<String, String> = emptyMap(),
+    /**
+     * Exact sensation text per threshold band. Keys: energy.spent, energy.veryHeavy, energy.heavy,
+     * energy.tired, hunger.aching, hunger.empty, hunger.hollow, health.sore, health.worn,
+     * health.aching. Missing or blank = built-in text.
+     */
+    val sensationTexts: Map<String, String> = emptyMap(),
 ) {
+    fun statName(key: String, default: String): String =
+        statNames[key]?.trim()?.takeIf { it.isNotEmpty() } ?: default
+
+    fun withStatName(key: String, label: String): BodyRuleConfig {
+        val clean = label.trim()
+        require(clean.isNotEmpty()) { "A body stat name must not be blank." }
+        return copy(statNames = statNames + (key to clean))
+    }
+
+    fun withSensationText(key: String, text: String): BodyRuleConfig {
+        val clean = text.trim()
+        require(clean.isNotEmpty()) { "A sensation text must not be blank." }
+        return copy(sensationTexts = sensationTexts + (key to clean))
+    }
     init {
         require(healthFloor in 0..99) { "Health floor must be below 100." }
         require(startEnergy in 0..100) { "Start energy must be 0..100." }

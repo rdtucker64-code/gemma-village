@@ -78,6 +78,9 @@ object PlaceText {
         Terrain.BROKEN_BRIDGE -> "on the broken bridge"
     }
 
+    fun terrainPhrase(state: WorldState, terrain: Terrain): String =
+        state.config.generation.terrainPhrase(terrain)
+
     /** Relation to a tile in plain words, such as "a short walk east". */
     fun relativeTo(from: TilePos, to: TilePos): String {
         val dx = to.x - from.x
@@ -108,11 +111,12 @@ object PlaceText {
     fun whereYouAre(state: WorldState, map: WorldMap): List<String> {
         val resident = state.resident
         val terrain = map.terrainAt(resident.x, resident.y)
+        val gen = state.config.generation
         val lines = ArrayList<String>()
         if (state.isAtHome()) {
-            lines += "You are in a dry shelter ${terrainPhrase(terrain)}."
+            lines += "You are in a dry shelter ${gen.terrainPhrase(terrain)}."
         } else {
-            lines += "You are ${terrainPhrase(terrain)}, ${shelterRelation(state)}."
+            lines += "You are ${gen.terrainPhrase(terrain)}, ${shelterRelation(state)}."
         }
         // Nearby terrain landmarks within sight.
         val radius = state.body.sightRadius
@@ -130,21 +134,25 @@ object PlaceText {
                 if (previous == null || dist < previous.first) nearest[t] = dist to TilePos(nx, ny)
             }
         }
+        val woodsLabel = gen.terrainLabel(Terrain.WOODS)
+        val shoreLabel = gen.terrainLabel(Terrain.SHORE)
+        val waterLabel = gen.terrainLabel(Terrain.WATER)
+        val bridgeLabel = gen.terrainLabel(Terrain.BROKEN_BRIDGE)
         nearest[Terrain.WOODS]?.let { (_, pos) ->
             val dir = direction(pos.x - resident.x, pos.y - resident.y)
-            if (terrain == Terrain.WOODS) lines += "The woods open out to the $dir."
-            else lines += "Woods begin to the $dir."
+            if (terrain == Terrain.WOODS) lines += "The $woodsLabel open out to the $dir."
+            else lines += "${woodsLabel.replaceFirstChar { it.uppercase() }} begin to the $dir."
         }
         nearest[Terrain.SHORE]?.let { (_, pos) ->
-            if (terrain != Terrain.SHORE) lines += "The shore lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
+            if (terrain != Terrain.SHORE) lines += "The $shoreLabel lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
         }
         nearest[Terrain.WATER]?.let { (_, pos) ->
             if (terrain != Terrain.SHORE && terrain != Terrain.WATER) {
-                lines += "Water lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
+                lines += "${waterLabel.replaceFirstChar { it.uppercase() }} lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
             }
         }
         nearest[Terrain.BROKEN_BRIDGE]?.let { (_, pos) ->
-            lines += "The broken bridge lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
+            lines += "The $bridgeLabel lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
         }
         return lines
     }
@@ -158,13 +166,15 @@ object PlaceText {
             distance <= 1 -> "at your feet"
             else -> "${band(distance)} to the ${directionWord(dx, dy)}"
         }
-        val article = if (node.kind.label.firstOrNull()?.lowercaseChar() in setOf('a', 'e', 'i', 'o', 'u')) "An" else "A"
-        return "$article ${node.kind.label} is $where, ${node.kind.amountWords(node.amount)}. Its name is ${node.id}."
+        val gen = state.config.generation
+        val nodeLabel = gen.nodeLabel(node.kind)
+        val article = if (nodeLabel.firstOrNull()?.lowercaseChar() in setOf('a', 'e', 'i', 'o', 'u')) "An" else "A"
+        return "$article $nodeLabel is $where, ${gen.nodeAmountWords(node.kind, node.amount)}. Its name is ${node.id}."
     }
 
     fun weatherLabel(state: WorldState): String =
         state.config.phenomena.labelFor(WorldWeather.weatherAt(state))
 
     fun placeForJournal(state: WorldState, map: WorldMap): String =
-        terrainPhrase(map.terrainAt(state.resident.x, state.resident.y))
+        state.config.generation.terrainPhrase(map.terrainAt(state.resident.x, state.resident.y))
 }

@@ -31,17 +31,17 @@ object SkyText {
             Phenomenon.CLEAR -> listOf("The air feels mild on your skin.")
             Phenomenon.WARM_DAY -> listOf("Warm air touches your skin.")
             Phenomenon.RAIN -> if (atHome) {
-                listOf("Rain falls outside the dry shelter.")
+                listOf("${label.replaceFirstChar { it.uppercase() }} falls outside the dry shelter.")
             } else {
                 listOf("You feel $label on your skin.")
             }
             Phenomenon.STORM -> if (atHome) {
-                listOf("Thunder rolls nearby and rain falls outside the dry shelter.")
+                listOf("Thunder rolls nearby and $label falls outside the dry shelter.")
             } else {
                 listOf("Wind and $label beat on your skin.")
             }
             Phenomenon.SNOW -> if (atHome) {
-                listOf("Snow falls outside the dry shelter.")
+                listOf("${label.replaceFirstChar { it.uppercase() }} falls outside the dry shelter.")
             } else {
                 listOf("You feel $label on your skin.")
             }

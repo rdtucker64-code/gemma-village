@@ -48,10 +48,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gemmavillage.app.AppContainer
 import com.gemmavillage.app.shelf.EntryStatus
+import com.gemmavillage.app.world.PromptDefaultsStore
 import com.gemmavillage.app.world.RunLogShare
 import com.gemmavillage.app.world.TurnRecord
 import com.gemmavillage.app.world.WorldCoordinator
 import com.gemmavillage.app.world.WorldUiState
+import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.PhenomenonNames
+import com.gemmavillage.core.config.PromptConfig
+import com.gemmavillage.core.config.WorldConfig
+import com.gemmavillage.core.config.WorldGenConfig
 import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelCatalog
 import com.gemmavillage.core.model.ModelEntry
@@ -70,6 +76,7 @@ import com.gemmavillage.core.world.WorldRecord
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldWeather
 import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.terrainLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -185,6 +192,22 @@ private fun WorldSetupCard(
     val updateVoice = ResidentUpdateVoice.entries.firstOrNull { it.name == updateVoiceName }
         ?: ResidentUpdateVoice.SECOND_PERSON
     var showModelPicker by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current
+    var worldConfig by remember { mutableStateOf(WorldConfig.DEFAULT) }
+    var bodyConfig by remember { mutableStateOf(BodyRuleConfig()) }
+    var promptConfig by remember { mutableStateOf(PromptDefaultsStore.load(appContext)) }
+    var promptStatus by remember { mutableStateOf<String?>(null) }
+    var nameMode by rememberSaveable { mutableStateOf("RANDOM") }
+    var customName by rememberSaveable { mutableStateOf("") }
+    var modelExpanded by rememberSaveable { mutableStateOf(true) }
+    var promptExpanded by rememberSaveable { mutableStateOf(false) }
+    var worldExpanded by rememberSaveable { mutableStateOf(false) }
+    var bodyExpanded by rememberSaveable { mutableStateOf(false) }
+    val resolvedResidentName: String? = when (nameMode) {
+        "BLANK" -> ""
+        "CUSTOM" -> customName.trim()
+        else -> null
+    }
 
     val modelContext = selected?.contextTokens ?: ModelRunSettings.DEFAULT_CONTEXT_TOKENS
     val minContext = ModelRunSettings.MIN_CONTEXT_TOKENS
@@ -289,6 +312,14 @@ private fun WorldSetupCard(
                     }
                 }
             }
+            CreationSection(
+                title = "Model parameters",
+                subtitle = "Sampler, context, thinking budget, output budgets, reply pacing, seed, resident name",
+                expanded = modelExpanded,
+                enabled = canCreate,
+                onToggle = { modelExpanded = !modelExpanded },
+            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Generation settings (saved with this world)", style = MaterialTheme.typography.labelLarge)
             SettingSlider(
                 label = "Temperature",
@@ -401,18 +432,126 @@ private fun WorldSetupCard(
                 enabled = canCreate,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Text("Resident name (locked at world creation)", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((mode, label) in listOf("RANDOM" to "Random", "CUSTOM" to "User-filled", "BLANK" to "Blank")) {
+                    if (nameMode == mode) {
+                        Button(onClick = { nameMode = mode }, enabled = canCreate) { Text(label) }
+                    } else {
+                        OutlinedButton(onClick = { nameMode = mode }, enabled = canCreate) { Text(label) }
+                    }
+                }
+            }
+            if (nameMode == "CUSTOM") {
+                OutlinedTextField(
+                    value = customName,
+                    onValueChange = { customName = it.take(40) },
+                    label = { Text("Resident name") },
+                    singleLine = true,
+                    enabled = canCreate,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Text(
+                "Random uses the seed name. Blank stores no recorded name; the Name-addressed voice then falls back to second person.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(
+                onClick = {
+                    temperature = ModelRunSettings.DEFAULT_TEMPERATURE.toFloat()
+                    topP = ModelRunSettings.DEFAULT_TOP_P.toFloat()
+                    topK = ModelRunSettings.DEFAULT_TOP_K
+                    contextTokens = ModelRunSettings.DEFAULT_CONTEXT_TOKENS
+                    thinkingBudget = TurnPolicy.LIVE_THINKING_BUDGET_TOKENS
+                    actionOutput = TurnPolicy.MAX_OUTPUT_TOKENS
+                    journalOutput = TurnPolicy.MAX_OUTPUT_TOKENS_JOURNAL
+                    replyDelaySeconds = (WorldClock.DEFAULT_REPLY_DELAY_MS / WorldClock.REPLY_DELAY_STEP_MS).toInt()
+                    seedText = "1"
+                    nameMode = "RANDOM"
+                    customName = ""
+                },
+                enabled = true,
+            ) { Text("Reset model parameters to defaults") }
+            }
+            }
+            CreationSection(
+                title = "Advanced model",
+                subtitle = "Editable prompt text, tools visible/hidden, offered verbs, save as new default",
+                expanded = promptExpanded,
+                onToggle = { promptExpanded = !promptExpanded },
+            ) {
+                AdvancedPromptPanel(
+                    prompts = promptConfig,
+                    enabled = canCreate,
+                    status = promptStatus,
+                    onChange = { promptConfig = it.normalized(); promptStatus = null },
+                    onSaveDefault = {
+                        PromptDefaultsStore.save(appContext, promptConfig)
+                        promptStatus = "Saved this prompt set as the new creation default. It applies to new worlds only."
+                    },
+                    onResetFactory = {
+                        promptConfig = PromptConfig()
+                        PromptDefaultsStore.clear(appContext)
+                        promptStatus = "Prompt fields reset to factory defaults. The saved creation default is cleared."
+                    },
+                )
+            }
+            CreationSection(
+                title = "World parameters",
+                subtitle = "Thing names, food, weather, multipliers, pacing, sizes and 2B-stored fields",
+                expanded = worldExpanded,
+                onToggle = { worldExpanded = !worldExpanded },
+            ) {
+                WorldGenerationPanel(
+                    worldConfig = worldConfig,
+                    bodyConfig = bodyConfig,
+                    enabled = canCreate,
+                    onWorldChange = { worldConfig = it },
+                    onBodyChange = { bodyConfig = it },
+                    onReset = {
+                        val defaults = BodyRuleConfig()
+                        worldConfig = worldConfig.copy(generation = WorldGenConfig(), phenomena = PhenomenonNames())
+                        bodyConfig = bodyConfig.copy(
+                            sightRadius = defaults.sightRadius,
+                            takeReachTiles = defaults.takeReachTiles,
+                        )
+                    },
+                )
+            }
+            CreationSection(
+                title = "Body parameters",
+                subtitle = "Stat names, starting values, rates, costs, thresholds, sensation text, recovery",
+                expanded = bodyExpanded,
+                onToggle = { bodyExpanded = !bodyExpanded },
+            ) {
+                BodyParametersPanel(
+                    body = bodyConfig,
+                    energyEnabled = worldConfig.body.energyEnabled,
+                    hungerEnabled = worldConfig.body.hungerEnabled,
+                    enabled = canCreate,
+                    onBodyChange = { bodyConfig = it },
+                    onTogglesChange = { worldConfig = worldConfig.withBodyRules(it) },
+                    onReset = { bodyConfig = BodyRuleConfig() },
+                )
+            }
             Button(
                 onClick = {
                     val model = selected
                     val chosen = backend
                     if (model != null && chosen != null) {
                         seedText.toLongOrNull()?.let {
-                            coordinator.createWorld(
-                                it, model.id, chosen, settings,
-                                replyDelayNow.toLong() * WorldClock.REPLY_DELAY_STEP_MS,
-                                actionFormat,
-                                updateVoice,
-                            )
+                            runCatching {
+                                coordinator.createWorld(
+                                    it, model.id, chosen, settings,
+                                    replyDelayNow.toLong() * WorldClock.REPLY_DELAY_STEP_MS,
+                                    actionFormat,
+                                    updateVoice,
+                                    worldConfig.withPrompts(promptConfig),
+                                    bodyConfig,
+                                    resolvedResidentName,
+                                )
+                            }.onFailure { error -> promptStatus = "Could not create world: ${error.message ?: error.javaClass.simpleName}" }
                         }
                     }
                 },
@@ -466,6 +605,16 @@ private fun WorldSetupCard(
                         "top_p ${String.format(Locale.US, "%.2f", worldSettings.topP)} · top_k ${worldSettings.topK} · " +
                         "context ${worldSettings.contextTokens} · thinking ${worldSettings.thinkingBudgetTokens} · " +
                         "output ${worldSettings.actionMaxOutputTokens}/${worldSettings.journalMaxOutputTokens}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Locked world params: ${rec.state.config.generation.summary(rec.state.body)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Locked prompt params: ${rec.state.config.prompts.summary()}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -568,19 +717,20 @@ private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
             Text(
                 "${state.resident.name} at (${state.resident.x}, ${state.resident.y})" +
                     (if (state.isAtHome()) ", at the shelter" else "") +
-                    " on ${map.terrainAt(state.resident.x, state.resident.y).label}.",
+                    " on ${state.config.generation.terrainLabel(map.terrainAt(state.resident.x, state.resident.y))}.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             val stats = ArrayList<String>()
-            if (state.config.body.energyEnabled) stats += "Energy ${state.resident.energy}/100"
-            if (state.config.body.hungerEnabled) stats += "Hunger ${state.resident.hunger}/100"
-            stats += "Health ${state.resident.health}/100"
+            if (state.config.body.energyEnabled) stats += "${state.body.statName("energy", "Energy")} ${state.resident.energy}/100"
+            if (state.config.body.hungerEnabled) stats += "${state.body.statName("hunger", "Hunger")} ${state.resident.hunger}/100"
+            stats += "${state.body.statName("health", "Health")} ${state.resident.health}/100"
             Text(stats.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
             WorldRules.activityLine(state, map)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Text("Carrying: ${WorldRules.inventorySummary(state)}", style = MaterialTheme.typography.bodySmall)
+            val actionMinutes = state.config.generation.minutesPerActionReply
             Text(
-                "Flat time: each action reply advances 15 in-world minutes · information-only reply +0 · " +
-                    "second consecutive information-only reply +15 · physics refusal +0 first, +15 second in a row, " +
+                "Flat time: each action reply advances $actionMinutes in-world minutes · information-only reply +0 · " +
+                    "second consecutive information-only reply +$actionMinutes · physics refusal +0 first, +$actionMinutes second in a row, " +
                     "no effort energy cost · sleep resolves to wake in one reply · " +
                     "${WorldClock.replyDelayLabel(record.meta.replyDelayMs)} reply delay after each reply ends (real time only)",
                 style = MaterialTheme.typography.bodySmall,

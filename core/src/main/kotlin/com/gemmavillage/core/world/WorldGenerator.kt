@@ -92,12 +92,13 @@ object WorldGenerator {
         seed: Long,
         config: WorldConfig = WorldConfig.DEFAULT,
         body: BodyRuleConfig = BodyRuleConfig(),
+        residentName: String? = null,
     ): WorldState {
         val map = map(seed)
         check(map.terrainAt(HOME_X, HOME_Y) == Terrain.MEADOW) { "Home must be on the meadow clearing." }
 
         val resident = ResidentState(
-            name = residentNameFor(seed),
+            name = residentName?.trim() ?: residentNameFor(seed),
             x = HOME_X,
             y = HOME_Y,
             energy = body.startEnergy.coerceIn(0, 100),

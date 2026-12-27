@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gemmavillage.app.AppContainer
 import com.gemmavillage.app.BuildConfig
 import com.gemmavillage.app.shelf.EntryStatus
@@ -125,10 +126,20 @@ fun GemmaVillageRoot(container: AppContainer) {
 
 @Composable
 private fun TabButton(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val padding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+    val text: @Composable () -> Unit = {
+        Text(
+            label,
+            maxLines = 1,
+            softWrap = false,
+            fontSize = 12.sp,
+            style = MaterialTheme.typography.labelMedium,
+        )
+    }
     if (selected) {
-        Button(onClick = onClick, modifier = modifier) { Text(label) }
+        Button(onClick = onClick, modifier = modifier, contentPadding = padding) { text() }
     } else {
-        OutlinedButton(onClick = onClick, modifier = modifier) { Text(label) }
+        OutlinedButton(onClick = onClick, modifier = modifier, contentPadding = padding) { text() }
     }
 }
 

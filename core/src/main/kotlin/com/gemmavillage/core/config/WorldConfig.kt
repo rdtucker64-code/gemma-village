@@ -93,12 +93,20 @@ data class WorldConfig(
     val phenomena: PhenomenonNames = PhenomenonNames(),
     val weather: WeatherConfig = WeatherConfig(),
     val clock: ClockConfig = ClockConfig(),
+    val generation: WorldGenConfig = WorldGenConfig(),
+    val prompts: PromptConfig = PromptConfig(),
 ) {
     fun withBodyRules(toggles: BodyRuleToggles): WorldConfig =
         copy(configVersion = configVersion + 1, body = toggles)
 
     fun withPhenomenonLabel(phenomenon: Phenomenon, label: String): WorldConfig =
         copy(configVersion = configVersion + 1, phenomena = phenomena.withLabel(phenomenon, label))
+
+    fun withGeneration(generation: WorldGenConfig): WorldConfig =
+        copy(configVersion = configVersion + 1, generation = generation)
+
+    fun withPrompts(prompts: PromptConfig): WorldConfig =
+        copy(configVersion = configVersion + 1, prompts = prompts.normalized())
 
     fun toJson(): String = json.encodeToString(this)
 

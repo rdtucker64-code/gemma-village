@@ -7,6 +7,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** One proposed tool call from the model. Arguments are raw strings; validation is strict. */
 data class ActionCall(val tool: String, val arguments: Map<String, String?>)
@@ -161,7 +162,8 @@ object WorldRules {
         V1Tools.BY_NAME[call.tool]
             ?: return refuse(state, "There is no action named \"${call.tool}\".", invalid = true)
         val legacyBodyVerb = turnKind == TurnKind.ACTION && call.tool in V1Tools.LEGACY_INTERNAL_VERBS
-        if (call.tool !in V1Tools.activeIn(turnKind) && !legacyBodyVerb) {
+        val offered = V1Tools.offeredIn(state, turnKind)
+        if (call.tool !in offered && !legacyBodyVerb) {
             val text = if (turnKind == TurnKind.ACTION && call.tool == "write_journal") {
                 "A journal entry is written only when asked what happened and what you want to remember."
             } else if (turnKind == TurnKind.JOURNAL) {
@@ -265,17 +267,18 @@ object WorldRules {
         if (lower in setOf("home", "shelter", "dry shelter", "home shelter", "my home")) {
             return WalkTarget(state.home, "the shelter")
         }
+        val gen = state.config.generation
         val perceived = state.resident.perception?.nodes.orEmpty()
         perceived.firstOrNull { it.id.equals(clean, ignoreCase = true) }?.let { node ->
-            return WalkTarget(TilePos(node.x, node.y), "the ${node.kind.label}")
+            return WalkTarget(TilePos(node.x, node.y), "the ${gen.nodeLabel(node.kind)}")
         }
         val labelMatches = perceived.filter {
-            it.kind.label.equals(lower, ignoreCase = true) ||
-                it.kind.label.replace(" ", "_").equals(lower.replace(" ", "_"), ignoreCase = true)
+            val label = gen.nodeLabel(it.kind).lowercase(Locale.US)
+            label == lower || label.replace(" ", "_") == lower.replace(" ", "_")
         }
         if (labelMatches.size == 1) {
             val node = labelMatches.first()
-            return WalkTarget(TilePos(node.x, node.y), "the ${node.kind.label}")
+            return WalkTarget(TilePos(node.x, node.y), "the ${gen.nodeLabel(node.kind)}")
         }
         return null
     }
@@ -283,9 +286,11 @@ object WorldRules {
     /** Plain name for a tile: the shelter, the thing there, or the terrain. */
     fun placeNameAt(state: WorldState, pos: TilePos): String {
         if (pos == state.home) return "the shelter"
-        state.nodes.firstOrNull { it.x == pos.x && it.y == pos.y }?.let { return "the ${it.kind.label}" }
+        state.nodes.firstOrNull { it.x == pos.x && it.y == pos.y }?.let {
+            return "the ${state.config.generation.nodeLabel(it.kind)}"
+        }
         val terrain = mapOf(state).terrainAt(pos.x, pos.y)
-        return PlaceText.terrainPhrase(terrain).removePrefix("in ").removePrefix("on ")
+        return PlaceText.terrainPhrase(state, terrain).removePrefix("in ").removePrefix("on ")
     }
 
     private fun handleWalkTo(state: WorldState, call: ActionCall): CallResult {
@@ -355,8 +360,10 @@ object WorldRules {
         if (remembered == null) {
             return refuse(state, "Nothing is within reach to take.")
         }
+        val gen = state.config.generation
+        val rememberedLabel = gen.nodeLabel(remembered.kind)
         if (!remembered.inReach) {
-            return refuse(state, "The ${remembered.kind.label} was not within reach when you last looked.")
+            return refuse(state, "The $rememberedLabel was not within reach when you last looked.")
         }
         val node = state.nodes.firstOrNull { it.id.equals(target, ignoreCase = true) }
             ?: return refuse(state, "Nothing is within reach to take.")
@@ -364,10 +371,10 @@ object WorldRules {
         val reach = state.body.takeReachTiles
         val distance = max(abs(node.x - resident.x), abs(node.y - resident.y))
         if (distance > reach) {
-            return refuse(state, "The ${node.kind.label} is $distance ${if (distance == 1) "step" else "steps"} away. It is out of reach.")
+            return refuse(state, "The $rememberedLabel is $distance ${if (distance == 1) "step" else "steps"} away. It is out of reach.")
         }
         if (node.amount <= 0) {
-            return refuse(state, "The ${node.kind.label} has nothing left to take.")
+            return refuse(state, "The $rememberedLabel has nothing left to take.")
         }
         val taken = min(count, node.amount)
         val left = node.amount - taken
@@ -386,32 +393,35 @@ object WorldRules {
         )
         val updatedNodes = state.nodes.map { if (it.id == node.id) it.copy(amount = left) else it }
         val updated = state.copy(resident = updatedResident, nodes = updatedNodes)
-        val leftPhrase = if (left <= 0) "None remain." else "${item.plainCount(left).replaceFirstChar { it.uppercase() }} ${if (left == 1) "remains" else "remain"}."
-        val text = "You take ${item.plainCount(taken)} from the ${node.kind.label}. $leftPhrase"
+        val nodeLabel = gen.nodeLabel(node.kind)
+        val leftPhrase = if (left <= 0) "None remain." else "${gen.itemCount(item, left).replaceFirstChar { it.uppercase() }} ${if (left == 1) "remains" else "remain"}."
+        val text = "You take ${gen.itemCount(item, taken)} from the $nodeLabel. $leftPhrase"
         return result(
             state,
             updated,
             text,
-            "${resident.name} took ${item.plainCount(taken)} from the ${node.kind.label} (${node.kind.amountWords(left)}).",
+            "${resident.name} took ${gen.itemCount(item, taken)} from the $nodeLabel (${gen.nodeAmountWords(node.kind, left)}).",
         )
     }
 
     private fun handleEat(state: WorldState, call: ActionCall): CallResult {
         val raw = call.arguments.getValue("item")!!.trim()
-        val kind = ItemKind.byName(raw) ?: return refuse(state, "You do not carry anything called \"$raw\".")
+        val gen = state.config.generation
+        val kind = gen.findItem(raw) ?: return refuse(state, "You do not carry anything called \"$raw\".")
+        val itemLabel = gen.itemLabel(kind)
         val resident = clearActivity(state.resident)
         val held = resident.inventory[kind.id] ?: 0
-        if (held <= 0) return refuse(state, "You do not carry any ${kind.label}.")
+        if (held <= 0) return refuse(state, "You do not carry any $itemLabel.")
 
-        if (kind.edible) {
+        if (gen.food.isEdible(kind.id)) {
             val inventory = resident.inventory.toMutableMap()
             if (held == 1) inventory.remove(kind.id) else inventory[kind.id] = held - 1
             val hungerBefore = resident.hunger
             var hunger = hungerBefore
             if (state.config.body.hungerEnabled) {
-                hunger = (hunger - state.body.berryHungerDelta).coerceAtLeast(0)
+                hunger = (hunger - gen.food.hungerFor(kind.id, state.body)).coerceAtLeast(0)
             }
-            val health = (resident.health + state.body.berryHealthDelta).coerceAtMost(100)
+            val health = (resident.health + gen.food.healthFor(kind.id, state.body)).coerceAtMost(100)
             var energy = resident.energy
             if (state.config.body.energyEnabled) {
                 energy = (energy - state.body.eatEnergy).coerceAtLeast(0)
@@ -429,8 +439,8 @@ object WorldRules {
                 state.body,
                 state.config.body.hungerEnabled,
             )
-            val text = if (delta != null) "You ate the ${kind.label}. $delta" else "You ate the ${kind.label}."
-            return result(state, updated, text, "${resident.name} ate ${kind.label}.")
+            val text = if (delta != null) "You ate the $itemLabel. $delta" else "You ate the $itemLabel."
+            return result(state, updated, text, "${resident.name} ate $itemLabel.")
         }
 
         // Non-food: a mild fact and a small energy cost. The item stays. No health loss.
@@ -439,8 +449,8 @@ object WorldRules {
             energy = (energy - state.body.nonFoodEatEnergy).coerceAtLeast(0)
         }
         val updated = state.copy(resident = resident.copy(energy = energy))
-        val text = "You bite the ${kind.label}. It is ${kind.property}; your teeth do not break it. It stays in your pack."
-        return result(state, updated, text, "${resident.name} tried to eat ${kind.label}.")
+        val text = "You bite the $itemLabel. It is ${kind.property}; your teeth do not break it. It stays in your pack."
+        return result(state, updated, text, "${resident.name} tried to eat $itemLabel.")
     }
 
     private fun handleRest(state: WorldState): CallResult {
@@ -614,8 +624,8 @@ object WorldRules {
         val body = s.body
         val cfg = s.config
         val newEvents = ArrayList<String>()
-        val oldWeather = WorldWeather.weatherFor(s.seed, oldSlot)
-        val newWeather = WorldWeather.weatherFor(s.seed, newSlot)
+        val oldWeather = WorldWeather.weatherFor(s.seed, oldSlot, cfg.generation.weatherFrequencies)
+        val newWeather = WorldWeather.weatherFor(s.seed, newSlot, cfg.generation.weatherFrequencies)
         val wet = newWeather == Phenomenon.RAIN || newWeather == Phenomenon.STORM || newWeather == Phenomenon.SNOW
         val cold = newWeather == Phenomenon.COLD_NIGHT
         var woke = false
@@ -662,8 +672,8 @@ object WorldRules {
                     var recovery = if (sleep.kind == SleepKind.NAP) body.napEnergyPerTurn else body.longRestEnergyPerTurn
                     if (!atHome) {
                         recovery -= body.sleepExposedPenaltyPerTurn
-                        if (cold) recovery -= body.sleepColdPenaltyPerTurn
-                        if (wet) recovery -= body.sleepWetPenaltyPerTurn
+                        if (cold) recovery -= (body.sleepColdPenaltyPerTurn * cfg.generation.coldEnergyMultiplier).roundToInt()
+                        if (wet) recovery -= (body.sleepWetPenaltyPerTurn * cfg.generation.wetEnergyMultiplier).roundToInt()
                     }
                     recovery = recovery.coerceAtLeast(0)
                     if (cfg.body.hungerEnabled && resident.hunger >= body.hungerHighThreshold && recovery > 0) {
@@ -779,16 +789,22 @@ object WorldRules {
     /** Advance one action reply by 15 minutes; if weariness causes collapse, resolve that sleep. */
     fun advanceActionTime(state: WorldState): TimeResult {
         val startSlot = state.slot
-        val step = advanceQuarter(state, sleepInterruptible = false)
-        var s = step.state
+        val steps = (state.config.generation.minutesPerActionReply / WorldClock.MINUTES_PER_TURN).coerceAtLeast(1)
+        var s = state
         var text = ""
         var reason: String? = null
-        val activity = s.resident.activity as? Activity.Sleeping
-        if (s.resident.asleep && activity?.kind == SleepKind.COLLAPSE) {
-            val resolved = completeSleep(s)
-            s = resolved.state
-            text = resolved.resultText
-            reason = resolved.wakeReason
+        var remaining = steps
+        while (remaining-- > 0) {
+            val step = advanceQuarter(s, sleepInterruptible = false)
+            s = step.state
+            val activity = s.resident.activity as? Activity.Sleeping
+            if (s.resident.asleep && activity?.kind == SleepKind.COLLAPSE) {
+                val resolved = completeSleep(s)
+                s = resolved.state
+                text = resolved.resultText
+                reason = resolved.wakeReason
+                if (!s.resident.asleep) break
+            }
         }
         return TimeResult(s, text, reason, ((s.slot - startSlot) * WorldClock.MINUTES_PER_TURN).toInt())
     }
@@ -918,7 +934,7 @@ object WorldRules {
         }
         val parts = ItemKind.entries.mapNotNull { kind ->
             val count = byId[kind.id] ?: 0
-            if (count > 0) kind.plainCount(count) else null
+            if (count > 0) state.config.generation.itemCount(kind, count) else null
         }
         if (parts.isEmpty()) return "nothing"
         return parts.joinToString(", ")

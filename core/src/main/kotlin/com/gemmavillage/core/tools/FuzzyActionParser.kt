@@ -7,6 +7,8 @@ import com.gemmavillage.core.world.PerceivedNode
 import com.gemmavillage.core.world.ResourceNode
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.itemLabel
+import com.gemmavillage.core.world.nodeLabel
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -231,7 +233,7 @@ object FuzzyActionParser {
             )
         }
         val lower = trimmed.lowercase(Locale.US)
-        val allowed = if (turnKind == TurnKind.ACTION) ACTION_VERBS else setOf("write_journal")
+        val allowed = if (turnKind == TurnKind.ACTION) V1Tools.offeredIn(state, TurnKind.ACTION) else setOf("write_journal")
         val verbMatch = firstVerb(lower, allowed)
             ?: return FuzzyParseResult(null, 0.0, "no recognized verb found", verb = null, matchedText = null)
         val verb = verbMatch.verb
@@ -286,7 +288,7 @@ object FuzzyActionParser {
             }
 
             "eat" -> {
-                val item = findItem(lower)
+                val item = findItem(lower, state)
                     ?: return FuzzyParseResult(
                         null, 0.35,
                         "verb 'eat' matched \"${verbMatch.phrase}\" but no item is named",
@@ -364,9 +366,10 @@ object FuzzyActionParser {
             if (knownIds.containsKey(raw)) return@forEach
             candidates += NodeMatch(match.range.first, raw.length, raw, raw, explicit = true)
         }
-        // Kind names, ids without an index, and common short names.
+        // Kind names, ids without an index, common short names, and any configured thing label.
         for ((kind, aliases) in NODE_ALIASES) {
-            for (alias in aliases) {
+            val configured = state.config.generation.nodeLabel(kind).lowercase(Locale.US).trim()
+            for (alias in (aliases + configured).filter { it.isNotBlank() }.distinct()) {
                 val match = wordRegex(alias).find(lower) ?: continue
                 val after = lower.substring(match.range.last + 1)
                 val indexMatch = Regex("^\\s*(?:number\\s+)?(\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\b").find(after)
@@ -394,10 +397,11 @@ object FuzzyActionParser {
 
     private data class ItemMatch(val item: String, val label: String, val start: Int)
 
-    private fun findItem(lower: String): Pair<String, String>? {
+    private fun findItem(lower: String, state: WorldState): Pair<String, String>? {
         val matches = ArrayList<ItemMatch>()
         for ((kind, aliases) in ITEM_ALIASES) {
-            for (alias in aliases) {
+            val configured = state.config.generation.itemLabel(kind).lowercase(Locale.US).trim()
+            for (alias in (aliases + configured).filter { it.isNotBlank() }.distinct()) {
                 val match = wordRegex(alias).find(lower) ?: continue
                 matches += ItemMatch(kind.id, alias, match.range.first)
             }

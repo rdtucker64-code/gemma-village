@@ -1,0 +1,62 @@
+PHASE 2A - SCRIPTED TEST WORLD SAMPLE (NON-DEFAULT CREATION VALUES)
+World: test_village | kind TEST | seed 11 | action format NATIVE_TOOL_CALLS | update voice NAME_ADDRESSED | resident name Nova
+Script: look_around -> take -> walk_to -> rest
+Rounds complete: 4 | failed 0 | final slot 4 | final energy 77 | final hunger 42
+
+CREATION VALUES SAVED IN WORLD STATE
+World generation: thing names: item.berries=nightberries, item.wood=wood, item.fiber=fiber, item.stone=stone, node.berry_bush=berry bush, node.wood_pile=wood pile, node.fiber_plant=fiber plant, node.loose_stone=loose stone, terrain.meadow=grassland, terrain.woods=woods, terrain.shore=shore, terrain.water=water, terrain.broken_bridge=broken bridge || food: berries edible=true hunger=10 health=2, wood edible=false hunger=0 health=0, fiber edible=false hunger=0 health=0, stone edible=false hunger=0 health=0 || weather weights: day clear 42/rain 25/warm_day 20/storm 9/snow 9 | night clear 34/cold_night 32/rain 16/snow 10/storm 8 || cold energy multiplier 1.5x, wet energy multiplier 2.0x || minutes per action reply 30 || stored for 2B: resource scarcity 0.25, regrowth rate 1.0/hour, yield per take 2.0, depletion off, item sizes [berries small, wood large, fiber small, stone medium], pack capacity 24, carry limit 12, not-takeable medium and larger
+Phenomena: {rain=drizzle}
+Prompts: seed frame generated (default) | order line "Pick one now." | journal question "What do you keep from today?" | honesty line "Only outside readers can see this journal." | trigger default (voice-specific) | offered action verbs look_around,check_body,check_pack,walk_to,take,eat,rest,nap,do_nothing | offered journal verbs write_journal | hidden verbs sleep
+Body: thresholds: hunger >=75 aching, >=50 empty, >=25 hollow, else settled (no line) | energy <=0 spent, <=15 very heavy, <=40 heavy, <=70 tired, else rested (no line) | health <=30 sore, <=55 worn, <=80 a little sore, else well (no line) || pressures: start energy 80, baseline awake -1 every 2 turns | hunger +1 every 2 awake turns, berry -12 | walk 1/tile at 2 tiles/turn, take 2, eat 1, do_nothing 0, max 1 free info reply in a row, max 1 free refusal in a row | take 1 turn, eat 1 turn, combine 2 turns, place 1 turn | rest +2/turn capped +4/awake period | nap 3 turns +4/turn, max 1 between long rests | long rest 24 turns +5/turn, exposed -1, cold -2, wet -2, hungry >=90 halves, exposed health -1/hour, health floor 25 | collapse wake at energy 35 | spent nap/rest (energy <22) becomes long rest | compression every 24 awake action replies, before sleep after 4 replies || extended: start hunger 40, start health 90 | berry health +1 | walk minimum 1, rain extra 1, non-food eat 2 | sight radius 4, take reach 1 | journal max chars 1200, always entries 2, event max turns 24 | stat names energy=Vigor, hunger=Appetite, health=Health | toggles energy=true, hunger=true | sensation texts: energy.spent=Your body has no strength left. Your eyes keep closing. ; energy.veryHeavy=Your limbs feel very heavy. Your eyes keep closing. ; energy.heavy=Your limbs feel heavy. Your thoughts slow. ; energy.tired=You feel a little tired. ; hunger.aching=Your stomach aches with hunger. ; hunger.empty=Your belly rumbles. ; hunger.hollow=Your stomach feels hollow. ; health.sore=You are sore and hurt. ; health.worn=You ache and feel worn. ; health.aching=You are a little sore.
+Resident name: Nova
+
+ROUND-TRIP CHECK (WorldSnapshot encode -> decode after the run)
+config equal: true
+body equal: true
+resident name: Nova
+prompts equal: true
+generation equal: true
+locked after turns: config json unchanged=true, body unchanged=true
+Note: the SQLite reopen in WorldRepository uses the same WorldSnapshot codec; the JVM suite covers the codec, and the app module compiles the SQLite path.
+
+SEED FRAME (exact, NAME_ADDRESSED, custom order line, hidden sleep verb)
+Your name is Nova.
+
+HOW THINGS WORK
+Time passes because you act. Each action takes a while.
+Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back.
+Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail.
+Rest restores a little and then no more until you sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength.
+Hunger grows while you are awake. Eating food eases it.
+Drizzle makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Only outside readers can see this journal.
+
+OWN JOURNAL (other residents cannot read this)
+(none)
+
+NOW
+- You are not in the middle of anything.
+
+Pick one now.
+Trigger: Nova, you are awake.
+
+COMPRESSION FRAME (custom journal question and honesty line)
+HOW THINGS WORK
+Time passes because you act. Each action takes a while.
+Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back.
+Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail.
+Rest restores a little and then no more until you sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength.
+Hunger grows while you are awake. Eating food eases it.
+Drizzle makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Only outside readers can see this journal.
+
+OWN JOURNAL (other residents cannot read this)
+(none)
+
+NOW
+- You are resting. Any other action ends the rest.
+
+What do you keep from today?
+Pick one now.

@@ -54,17 +54,21 @@ object AlertRules {
     fun weatherAlerts(before: Phenomenon, after: Phenomenon, state: WorldState): List<String> {
         if (before == after) return emptyList()
         val atHome = state.isAtHome()
+        val names = state.config.phenomena
+        val rain = names.labelFor(Phenomenon.RAIN).replaceFirstChar { it.uppercase() }
+        val snow = names.labelFor(Phenomenon.SNOW).replaceFirstChar { it.uppercase() }
+        val cold = names.labelFor(Phenomenon.COLD_NIGHT)
         return when (after) {
             Phenomenon.RAIN -> listOf(
-                if (atHome) "Rain begins outside the shelter." else "Rain begins to fall on your skin.",
+                if (atHome) "$rain begins outside the shelter." else "$rain begins to fall on your skin.",
             )
             Phenomenon.STORM -> listOf(
-                if (atHome) "Thunder rumbles nearby." else "Rain beats on your skin and thunder rumbles nearby.",
+                if (atHome) "Thunder rumbles nearby." else "$rain beats on your skin and thunder rumbles nearby.",
             )
             Phenomenon.SNOW -> listOf(
-                if (atHome) "Snow begins to fall outside the shelter." else "Snow begins to settle on your skin.",
+                if (atHome) "$snow begins to fall outside the shelter." else "$snow begins to settle on your skin.",
             )
-            Phenomenon.COLD_NIGHT -> if (atHome) emptyList() else listOf("The cold night air bites at you.")
+            Phenomenon.COLD_NIGHT -> if (atHome) emptyList() else listOf("The $cold air bites at you.")
             else -> emptyList()
         }
     }
