@@ -3,71 +3,103 @@ package com.gemmavillage.core.config
 import kotlinx.serialization.Serializable
 
 /**
- * Stored, versioned body numbers for the hourly clock. The rules read these values; nothing in
- * the engine hardcodes them. Energy and hunger toggles live in [BodyRuleToggles] inside
- * [WorldConfig].
+ * Stored, versioned body numbers for the 15-minute turn clock. The rules read these values;
+ * nothing in the engine hardcodes them. Energy and hunger toggles live in [BodyRuleToggles].
  *
- * Pressure defaults (recalibrated for Phase 1):
- * - hunger rises 2 per awake hour (33 in a usual 16.5-hour day); one berry lowers hunger by 12,
- *   so about 3 berries cover a day and a full 5-berry bush covers nearly two days;
- * - walking costs 1 energy per tile (8 for a full hour of walking), taking costs 2;
- * - an hour of rest restores 8, a daytime nap 15, and night sleep 8 per hour before weather
- *   (rain -2, cold -2 per hour), so a 9-hour night returns about 54 energy instead of a full refill.
+ * Energy is sized for a day:
+ * - start energy 100;
+ * - baseline awake drain 1 energy every 2 awake turns (= 2 per in-world hour, 48 per day);
+ * - effort: walk 1 energy per tile (2 tiles per turn, so 2 per walking turn), take 2, eat 1,
+ *   rain adds 1 to walking and taking;
+ * - plain rest adds at most 2 energy per awake period (1 on each of the first two rest turns,
+ *   then 0) so rest-looping cannot replace sleep;
+ * - a nap is 4 turns (1 hour) and restores at most 12 energy in good conditions;
+ * - a long rest is 32 turns (8 hours) and restores 4 per turn in good conditions (full from 0
+ *   in 25 turns), less outside, in cold or wet weather, or when very hungry;
+ * - at zero energy the body collapses into forced sleep until energy reaches the wake threshold
+ *   (30) or heat/weather/hunger slows recovery.
  *
  * The sensation thresholds map the stored numbers to descriptive words in the resident prompt.
  * They are stored here and written into every run log header.
  */
 @Serializable
 data class BodyRuleConfig(
-    val configVersion: Int = 2,
-    val startEnergy: Int = 80,
+    val configVersion: Int = 3,
+    val startEnergy: Int = 100,
     val startHunger: Int = 30,
     val startHealth: Int = 90,
     val healthFloor: Int = 25,
-    /** Hunger added at the start of each awake hour. */
-    val hungerPerHour: Int = 2,
-    /** Energy restored per hour of night sleep before weather and hunger modifiers. */
-    val nightSleepEnergyPerHour: Int = 8,
-    /** Energy lost per hour of night sleep in rain. */
-    val rainSleepEnergyPerHour: Int = 2,
-    /** Energy lost per hour of night sleep on a cold night. */
-    val coldNightSleepEnergyPerHour: Int = 2,
-    /** Health lost per cold night hour slept outside home. The health floor still applies. */
-    val coldNightOutsideHealthPerHour: Int = 1,
-    /** Energy restored by a one hour nap by day. */
-    val napEnergy: Int = 15,
-    /** Energy restored by one hour of rest. */
-    val restEnergyPerHour: Int = 8,
-    /** Tiles walked in one hour slot. */
-    val walkTilesPerHour: Int = 8,
-    /** Energy cost of walking one tile. A full walking hour costs 8 energy. */
+    /** Energy lost on a baseline-drain turn while awake. */
+    val awakeEnergyDrain: Int = 1,
+    /** One baseline drain turn every this many awake turns. 2 turns = 30 real in-world minutes. */
+    val awakeEnergyDrainEveryTurns: Int = 2,
+    /** Hunger added on a hunger-growth turn while awake. */
+    val hungerPerTurn: Int = 1,
+    /** One hunger-growth turn every this many awake turns. 2 turns = 1 hunger per 30 in-world minutes. */
+    val hungerGainEveryTurns: Int = 2,
+    /** Tiles walked in one 15-minute turn (2 tiles = 8 tiles per in-world hour). */
+    val walkTilesPerTurn: Int = 2,
+    /** Turns one take action takes (config; later multi-turn durations use the same field). */
+    val takeDurationTurns: Int = 1,
+    /** Turns one eat action takes. */
+    val eatDurationTurns: Int = 1,
+    /** Later combine duration in turns; stored now so duration is config, not code. */
+    val combineDurationTurns: Int = 2,
+    /** Later place/put_in_ground duration in turns; stored now. */
+    val placeDurationTurns: Int = 1,
+    /** Energy cost of walking one tile. */
     val walkEnergyPerTile: Int = 1,
     /** Minimum energy cost for any walk that moves at least one tile. */
     val walkMinEnergy: Int = 1,
-    /** At or above this hunger, rest, nap, and sleep recovery is halved. */
-    val hungerHighThreshold: Int = 90,
     /** Energy cost of one take call. */
     val takeEnergy: Int = 2,
+    /** Energy cost of eating a carried item. */
+    val eatEnergy: Int = 1,
     /** Extra energy added to walk and take in rain. */
     val rainEffortExtra: Int = 1,
     /** Energy cost of trying to eat a non-food item. The item stays. */
     val nonFoodEatEnergy: Int = 2,
     val berryHungerDelta: Int = 12,
     val berryHealthDelta: Int = 1,
-    /** Consecutive awake hours at zero energy allowed before health ticks down by one per hour. */
-    val zeroEnergyHealthCap: Int = 3,
-    /** From this hour on, a sleep call starts night sleep through to the wake hour. */
-    val nightSleepStartHour: Int = 21,
-    val wakeHour: Int = 6,
+    /** Energy restored on one turn of plain rest, before the per-awake-period cap below. */
+    val restEnergyPerTurn: Int = 1,
+    /** Most energy plain rest can restore between sleeps (diminishing returns: then 0). */
+    val restMaxEnergyPerAwakePeriod: Int = 2,
+    /** Turns a nap lasts (4 turns = 1 in-world hour). */
+    val napTurns: Int = 4,
+    /** Base energy restored per nap turn (12 total in good conditions). */
+    val napEnergyPerTurn: Int = 3,
+    /** Most naps allowed between long rests. */
+    val maxNapsBetweenLongRests: Int = 2,
+    /** Turns a full long rest lasts (32 turns = 8 in-world hours). */
+    val longRestTurns: Int = 32,
+    /** Base energy restored per long-rest turn in warm, dry, sheltered conditions. */
+    val longRestEnergyPerTurn: Int = 4,
+    /** Recovery lost per sleep turn when outside home (exposed). */
+    val sleepExposedPenaltyPerTurn: Int = 1,
+    /** Recovery lost per sleep turn in cold night weather outside home. */
+    val sleepColdPenaltyPerTurn: Int = 2,
+    /** Recovery lost per sleep turn in rain, storm, or snow outside home. */
+    val sleepWetPenaltyPerTurn: Int = 2,
+    /** At or above this hunger, sleep recovery is halved (rounded down, at least 1 if positive). */
+    val hungerHighThreshold: Int = 90,
+    /** Health lost per in-world hour slept outside home in cold or wet weather. Floor applies. */
+    val sleepExposedHealthLossPerHour: Int = 1,
+    /** Energy threshold that ends forced collapse sleep. */
+    val collapseWakeEnergy: Int = 30,
+    /** Uncompressed awake turns that trigger a compression round (24 turns = 6 hours). */
+    val compressionIntervalTurns: Int = 24,
+    /** Uncompressed awake turns that ask for compression before a nap or long rest. */
+    val compressionBeforeSleepTurns: Int = 4,
+    /** Maximum turns of detailed events kept in the events layer. */
+    val eventMaxTurns: Int = 24,
     /** Tiles the resident can see and know around their tile. */
     val sightRadius: Int = 4,
     /** Take reaches nodes within this many tiles in each direction. */
     val takeReachTiles: Int = 1,
     val journalMaxChars: Int = 1200,
-    /** Newest journal entries that always enter the prompt before the token cap. */
+    /** Newest journal entries that always enter the prompt before older entries. */
     val journalAlwaysEntries: Int = 2,
-    /** Earlier completed hours shown in detail in the prompt. */
-    val recentHoursShown: Int = 4,
     // Sensation thresholds (descriptive prompt words only; numbers stay in the observer log).
     val hungerAchingThreshold: Int = 75,
     val hungerEmptyThreshold: Int = 50,
@@ -81,9 +113,19 @@ data class BodyRuleConfig(
 ) {
     init {
         require(healthFloor in 0..99) { "Health floor must be below 100." }
-        require(nightSleepStartHour in 12..23) { "Night sleep must start in the afternoon or evening." }
-        require(wakeHour in 0..11) { "Wake hour must be in the morning." }
-        require(walkTilesPerHour > 0) { "Walk speed must be positive." }
+        require(startEnergy in 0..100) { "Start energy must be 0..100." }
+        require(awakeEnergyDrainEveryTurns > 0) { "Baseline drain interval must be positive." }
+        require(hungerGainEveryTurns > 0) { "Hunger interval must be positive." }
+        require(walkTilesPerTurn > 0) { "Walk speed must be positive." }
+        require(takeDurationTurns > 0 && eatDurationTurns > 0) { "Take and eat durations must be positive." }
+        require(combineDurationTurns > 0 && placeDurationTurns > 0) { "Later durations must be positive." }
+        require(napTurns > 0 && longRestTurns > 0) { "Sleep durations must be positive." }
+        require(maxNapsBetweenLongRests >= 0) { "Nap cap must not be negative." }
+        require(collapseWakeEnergy in 1..100) { "Collapse wake energy must be 1..100." }
+        require(compressionIntervalTurns > 0) { "Compression interval must be positive." }
+        require(compressionBeforeSleepTurns in 0..compressionIntervalTurns) {
+            "Pre-sleep compression threshold must be within the compression interval."
+        }
         require(sightRadius in 1..16) { "Sight radius out of range." }
         require(journalMaxChars > 0) { "Journal limit must be positive." }
         require(hungerAchingThreshold > hungerEmptyThreshold) { "Hunger thresholds must descend." }

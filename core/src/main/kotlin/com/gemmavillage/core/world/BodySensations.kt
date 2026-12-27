@@ -12,9 +12,9 @@ object BodySensations {
     fun energyLine(energy: Int, body: BodyRuleConfig, enabled: Boolean): String? {
         if (!enabled) return null
         return when {
-            energy <= 0 -> "Your body has no strength left."
-            energy <= body.energyVeryHeavyThreshold -> "Your limbs feel very heavy."
-            energy <= body.energyHeavyThreshold -> "Your limbs feel heavy."
+            energy <= 0 -> "Your body has no strength left. Your eyes keep closing."
+            energy <= body.energyVeryHeavyThreshold -> "Your limbs feel very heavy. Your eyes keep closing."
+            energy <= body.energyHeavyThreshold -> "Your limbs feel heavy. Your thoughts slow."
             energy <= body.energyTiredThreshold -> "You feel a little tired."
             else -> "You feel strong and rested."
         }
@@ -77,11 +77,17 @@ object BodySensations {
                 "health <=${body.healthSoreThreshold} sore, <=${body.healthWornThreshold} worn, " +
                 "<=${body.healthAchingThreshold} a little sore, else well"
         val pressures =
-            "hunger +${body.hungerPerHour}/hour, berry -${body.berryHungerDelta} hunger | " +
-                "walk ${body.walkEnergyPerTile}/tile, take ${body.takeEnergy}, rest +${body.restEnergyPerHour}/hour, " +
-                "nap +${body.napEnergy}, sleep +${body.nightSleepEnergyPerHour}/hour " +
-                "(rain -${body.rainSleepEnergyPerHour}, cold -${body.coldNightSleepEnergyPerHour}) | " +
-                "cold night outside home -${body.coldNightOutsideHealthPerHour} health/hour, health floor ${body.healthFloor}"
+            "start energy ${body.startEnergy}, baseline awake -${body.awakeEnergyDrain} every ${body.awakeEnergyDrainEveryTurns} turns | " +
+                "hunger +${body.hungerPerTurn} every ${body.hungerGainEveryTurns} awake turns, berry -${body.berryHungerDelta} | " +
+                "walk ${body.walkEnergyPerTile}/tile at ${body.walkTilesPerTurn} tiles/turn, take ${body.takeEnergy}, eat ${body.eatEnergy}, " +
+                "take ${body.takeDurationTurns} turn, eat ${body.eatDurationTurns} turn, combine ${body.combineDurationTurns} turns, place ${body.placeDurationTurns} turn | " +
+                "rest +${body.restEnergyPerTurn}/turn capped +${body.restMaxEnergyPerAwakePeriod}/awake period | " +
+                "nap ${body.napTurns} turns +${body.napEnergyPerTurn}/turn, max ${body.maxNapsBetweenLongRests} between long rests | " +
+                "long rest ${body.longRestTurns} turns +${body.longRestEnergyPerTurn}/turn, exposed -${body.sleepExposedPenaltyPerTurn}, " +
+                "cold -${body.sleepColdPenaltyPerTurn}, wet -${body.sleepWetPenaltyPerTurn}, hungry >=${body.hungerHighThreshold} halves, " +
+                "exposed health -${body.sleepExposedHealthLossPerHour}/hour, health floor ${body.healthFloor} | " +
+                "collapse wake at energy ${body.collapseWakeEnergy} | " +
+                "compression every ${body.compressionIntervalTurns} awake turns, before sleep after ${body.compressionBeforeSleepTurns} turns"
         return "thresholds: $thresholds || pressures: $pressures"
     }
 }

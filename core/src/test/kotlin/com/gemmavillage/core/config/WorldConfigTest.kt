@@ -37,7 +37,7 @@ class WorldConfigTest {
         assertTrue(prompt.endsWith("What do you do?"))
         assertFalse("Morning prompt must not suggest a goal with the word today", prompt.contains("today", ignoreCase = true))
         assertEquals(
-            "What happened today, and what do you want to remember?",
+            "What happened, and what do you want to remember?",
             PromptComposer.EVENING_QUESTION,
         )
         assertTrue(PromptComposer.evening(WorldConfig.DEFAULT, sections()).endsWith(PromptComposer.EVENING_QUESTION))

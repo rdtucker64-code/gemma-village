@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldSpeed
 import com.gemmavillage.core.world.WorldTickScheduler
 import java.time.Instant
@@ -32,6 +33,7 @@ data class RunLogMeta(
     val bodyConfig: String = "",
     val weatherConfig: String = "",
     val nextSlotRule: String = "",
+    val clockConfig: String = "",
 )
 
 data class RunLogCall(
@@ -115,18 +117,23 @@ object RunLogExporter {
             "Sampling: temperature ${twoDecimals(meta.temperature)} | top_p ${twoDecimals(meta.topP)} | top_k ${meta.topK}",
         )
         appendLine("Context: ${meta.contextTokens} tokens")
+        appendLine(
+            "Turns: ${WorldClock.TURNS_PER_DAY} per in-world day | ${WorldClock.TURNS_PER_HOUR} per hour | " +
+                "${WorldClock.MINUTES_PER_TURN} minutes per turn",
+        )
+        if (meta.clockConfig.isNotBlank()) appendLine("Clock config: ${meta.clockConfig}")
         if (meta.bodyConfig.isNotBlank()) appendLine("Body config: ${meta.bodyConfig}")
         if (meta.weatherConfig.isNotBlank()) appendLine("Weather config: ${meta.weatherConfig}")
         val speed = runCatching { WorldSpeed.valueOf(meta.clockSpeed) }.getOrNull()
         val policy = if (meta.nextSlotRule.isNotBlank()) {
             meta.nextSlotRule
         } else if (speed == WorldSpeed.FAST) {
-            "next slot starts after the previous round ends (+${WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS} ms); no hour is skipped"
+            "next turn starts after the previous round ends (+${WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS} ms); no turn is skipped"
         } else {
-            "missed slot starts are not replayed"
+            "missed turn starts are not replayed"
         }
         appendLine(
-            "Clock: ${meta.clockSpeed} | ${meta.slotDurationMs / 1000L} s per slot | tick ${meta.tickMs} ms " +
+            "Clock: ${meta.clockSpeed} | ${meta.slotDurationMs / 1000L} s per turn | tick ${meta.tickMs} ms " +
                 "(${meta.tickMs / 1000L} Hz) | $policy",
         )
         appendLine("World created: ${time(meta.worldCreatedAtMs)}")
@@ -143,16 +150,18 @@ object RunLogExporter {
                 appendLine("Turn ID: ${round.turnId}")
                 appendLine("Timestamp: ${time(round.createdAtMs)}" + (round.completedAtMs?.let { " | finished ${time(it)}" } ?: ""))
                 appendLine(
-                    "Clock: Day ${round.day}, ${String.format(Locale.US, "%02d:00", round.hour)} (slot ${round.slot})" +
+                    "Clock: ${WorldClock.clockLabel(round.slot)} (slot ${round.slot})" +
                         " | ${round.kind.lowercase()} | ${round.status}" +
                         (round.endReason?.let { " | $it" } ?: ""),
                 )
+                appendLine("Looked around: ${if (round.calls.any { it.tool == "look_around" && it.applied }) "yes" else "no"}")
                 appendLine("Duration: ${round.durationMs} ms")
                 appendLine("Body: ${round.bodyStats.ifBlank { "(none)" }}")
                 appendLine("Perception: ${round.perceptionSummary.ifBlank { "(none)" }}")
                 if (round.promptLayerTokens.isNotEmpty() || round.promptTotalTokens > 0) {
-                    val layerText = listOf("rules", "body", "recent", "today", "journal")
-                        .joinToString(" | ") { key -> "$key ${round.promptLayerTokens[key] ?: 0}" }
+                    val keys = listOf("rules", "moment", "perception", "events", "journal") +
+                        round.promptLayerTokens.keys.filter { it !in setOf("rules", "moment", "perception", "events", "journal") }
+                    val layerText = keys.joinToString(" | ") { key -> "$key ${round.promptLayerTokens[key] ?: 0}" }
                     appendLine("Prompt tokens: $layerText | total ${round.promptTotalTokens}")
                 }
                 appendLine("Finish reason: ${round.finishReason ?: "(none)"}")
@@ -208,6 +217,9 @@ object RunLogExporter {
             }
         }
     }
+
+    @Suppress("unused")
+    private fun unusedHourFormat(): String = String.format(Locale.US, "%02d:00", 0)
 
     private fun twoDecimals(value: Double): String = String.format(Locale.US, "%.2f", value)
 

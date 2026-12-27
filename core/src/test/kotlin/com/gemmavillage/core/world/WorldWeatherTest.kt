@@ -15,17 +15,17 @@ class WorldWeatherTest {
         WorldGenerator.create("test_world", WorldKind.TEST, 7L, config)
 
     private fun sequence(seed: Long, days: Int = 60): List<Phenomenon> =
-        (0L until days * WorldClock.SLOTS_PER_DAY).map { WorldWeather.weatherFor(seed, it) }
+        (0L until days * WorldClock.TURNS_PER_DAY).map { WorldWeather.weatherFor(seed, it) }
 
     private fun dailyPattern(seed: Long, day: Int): List<Phenomenon> =
         (0 until 24).map { hour -> WorldWeather.weatherFor(seed, day, hour) }
 
     private fun firstRainSlot(seed: Long): Long =
-        (0L until 24L * 120L).first { WorldWeather.weatherFor(seed, it) == Phenomenon.RAIN }
+        (0L until WorldClock.TURNS_PER_DAY * 120L).first { WorldWeather.weatherFor(seed, it) == Phenomenon.RAIN }
 
     @Test
     fun sameSeedDayAndHourGiveSameWeatherAndDifferentSeedsDiverge() {
-        for (slot in listOf(0L, 7L, 18L, 39L, 120L, 2400L)) {
+        for (slot in listOf(0L, 7L, 73L, 155L, 480L, 9600L)) {
             val day = WorldClock.dayOf(slot)
             val hour = WorldClock.hourOf(slot)
             assertEquals(WorldWeather.weatherFor(7L, day, hour), WorldWeather.weatherFor(7L, slot))
@@ -40,7 +40,7 @@ class WorldWeatherTest {
         assertNotEquals(a, d)
         assertNotEquals(c, d)
         assertTrue(
-            "Different seeds differ on many hours",
+            "Different seeds differ often",
             a.zip(c).count { (x, y) -> x != y } > a.size / 4,
         )
     }
@@ -61,7 +61,7 @@ class WorldWeatherTest {
         assertTrue("Varied phenomena", counts.size >= 4)
         val changes = (1 until seq.size).count { seq[it] != seq[it - 1] }
         assertTrue("Weather changes over 60 days", changes > 60)
-        for (slot in 0L until 60L * 24L) {
+        for (slot in 0L until 60L * WorldClock.TURNS_PER_DAY) {
             val hour = WorldClock.hourOf(slot)
             val weather = WorldWeather.weatherFor(7L, slot)
             if (hour in 22..23 || hour in 0..5) {
@@ -85,8 +85,7 @@ class WorldWeatherTest {
         val restored = WorldSnapshot.decode(json)
         assertEquals(state.config.weather, restored.config.weather)
 
-        // An old snapshot stored before seeded weather has no weather field. It still decodes to
-        // the default version and is never rewritten or migrated by this change.
+        // Old snapshot without weather still decodes to the default version; never rewritten.
         val oldJson = json.replace(Regex(",\"weather\":\\{[^}]*\\}"), "")
         assertNotEquals(json, oldJson)
         assertFalse(oldJson.contains("\"weather\":"))
@@ -100,11 +99,20 @@ class WorldWeatherTest {
     fun renamingALabelChangesWordsOnlyNotTimingOrBodyEffects() {
         val renamedConfig = WorldConfig.DEFAULT.withPhenomenonLabel(Phenomenon.RAIN, "falling water")
         val rainSlot = firstRainSlot(7L)
-        val plainState = world().copy(slot = rainSlot, resident = world().resident.copy(energy = 80))
-        val renamedState = world(renamedConfig).copy(slot = rainSlot, resident = world().resident.copy(energy = 80))
+        val plainState = world().copy(
+            slot = rainSlot,
+            resident = world().resident.copy(energy = 80, perception = PerceptionMemory(rainSlot, listOf(
+                PerceivedNode("berry_bush_1", NodeKind.BERRY_BUSH, WorldGenerator.HOME_X + 1, WorldGenerator.HOME_Y, 5, true),
+            ))),
+        )
+        val renamedState = world(renamedConfig).copy(
+            slot = rainSlot,
+            resident = world(renamedConfig).resident.copy(energy = 80, perception = PerceptionMemory(rainSlot, listOf(
+                PerceivedNode("berry_bush_1", NodeKind.BERRY_BUSH, WorldGenerator.HOME_X + 1, WorldGenerator.HOME_Y, 5, true),
+            ))),
+        )
 
-        // Conditions and timing stay identical; only the word changes.
-        for (slot in 0L until 10L * WorldClock.SLOTS_PER_DAY) {
+        for (slot in 0L until 10L * WorldClock.TURNS_PER_DAY) {
             assertEquals(
                 WorldWeather.weatherFor(plainState.seed, slot),
                 WorldWeather.weatherFor(renamedState.seed, slot),
@@ -116,7 +124,6 @@ class WorldWeatherTest {
         assertTrue(BodySensations.weatherLines(renamedState).any { it.contains("You feel falling water on your skin.") })
         assertTrue(BodySensations.weatherLines(plainState).any { it.contains("You feel rain on your skin.") })
 
-        // Body effects are identical: the same energy cost for walk and take in rain.
         val plainWalk = WorldRules.apply(plainState, TurnKind.ACTION, ActionCall("walk_to", mapOf("target" to "berry_bush_1")))
         val renamedWalk = WorldRules.apply(renamedState, TurnKind.ACTION, ActionCall("walk_to", mapOf("target" to "berry_bush_1")))
         assertTrue(plainWalk.applied)
@@ -130,25 +137,20 @@ class WorldWeatherTest {
         assertEquals(plainTake.state.resident.energy, renamedTake.state.resident.energy)
         assertEquals(plainTake.state.resident.inventory, renamedTake.state.resident.inventory)
 
-        // Perception and weather-change events change the word at the same hour.
-        val transition = (1L until 24L * 120L).first { slot ->
+        val transition = (1L until WorldClock.TURNS_PER_DAY * 120L).first { slot ->
             WorldWeather.weatherFor(7L, slot) == Phenomenon.RAIN &&
                 WorldWeather.weatherFor(7L, slot - 1) != Phenomenon.RAIN
         }
-        val plainPrompt = ResidentPrompts.perceptionSummary(stateAt(WorldConfig.DEFAULT, transition))
-        val renamedPrompt = ResidentPrompts.perceptionSummary(stateAt(renamedConfig, transition))
-        assertEquals(
-            plainPrompt.replace("Weather: rain", "Weather: falling water"),
-            renamedPrompt,
-        )
-        assertTrue(renamedPrompt.contains("Weather: falling water"))
+        val plainAt = stateAt(WorldConfig.DEFAULT, transition)
+        val renamedAt = stateAt(renamedConfig, transition)
+        val plainSummary = ResidentPrompts.perceptionSummary(plainAt)
+        val renamedSummary = ResidentPrompts.perceptionSummary(renamedAt)
+        assertEquals(plainSummary.replace("Weather: rain", "Weather: falling water"), renamedSummary)
+        assertTrue(renamedSummary.contains("Weather: falling water"))
         val plainBefore = stateAt(WorldConfig.DEFAULT, transition - 1)
         val renamedBefore = stateAt(renamedConfig, transition - 1)
-        assertEquals("The weather changes to rain.", WorldRules.advanceSlot(plainBefore).state.events.last().text)
-        assertEquals(
-            "The weather changes to falling water.",
-            WorldRules.advanceSlot(renamedBefore).state.events.last().text,
-        )
+        assertTrue(WorldRules.advanceSlot(plainBefore).state.events.any { it.slot == transition && it.text == "The weather changes to rain." })
+        assertTrue(WorldRules.advanceSlot(renamedBefore).state.events.any { it.slot == transition && it.text == "The weather changes to falling water." })
     }
 
     @Test
@@ -156,7 +158,7 @@ class WorldWeatherTest {
         var state = world()
         val actual = ArrayList<Pair<Long, String>>()
         val expected = ArrayList<Pair<Long, String>>()
-        for (step in 1..24 * 3) {
+        for (step in 1..WorldClock.TURNS_PER_DAY * 3) {
             val previousSlot = state.slot
             state = WorldRules.advanceSlot(state).state
             val slotEvents = state.events

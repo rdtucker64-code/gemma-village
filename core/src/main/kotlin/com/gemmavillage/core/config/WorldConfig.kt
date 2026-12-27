@@ -61,6 +61,27 @@ data class WeatherConfig(
 }
 
 /**
+ * Living-world real-time mapping. The default is 480 real minutes (8 real hours) per in-world
+ * day, which is one turn every 5 real minutes at 96 turns per day. Test worlds use the fast
+ * sequential clock instead.
+ */
+@Serializable
+data class ClockConfig(
+    val realMinutesPerDay: Int = 480,
+) {
+    init {
+        require(realMinutesPerDay >= 96) { "A real-time day must fit at least 96 turns." }
+    }
+
+    companion object {
+        val DEFAULT = ClockConfig()
+        fun summary(config: ClockConfig = DEFAULT): String =
+            "${config.realMinutesPerDay} real minutes per in-world day | 96 turns per day | " +
+                "${config.realMinutesPerDay * 60 / 96} s per turn | configurable"
+    }
+}
+
+/**
  * Stored, versioned world config. Phase 0 defines it and the rules/prompts read it, so no
  * phenomenon name or body toggle is hardcoded. The experiment UI ships later.
  */
@@ -71,6 +92,7 @@ data class WorldConfig(
     val body: BodyRuleToggles = BodyRuleToggles(),
     val phenomena: PhenomenonNames = PhenomenonNames(),
     val weather: WeatherConfig = WeatherConfig(),
+    val clock: ClockConfig = ClockConfig(),
 ) {
     fun withBodyRules(toggles: BodyRuleToggles): WorldConfig =
         copy(configVersion = configVersion + 1, body = toggles)

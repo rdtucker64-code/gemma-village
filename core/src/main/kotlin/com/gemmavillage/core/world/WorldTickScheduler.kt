@@ -97,10 +97,11 @@ class WorldTickScheduler(
             return missed
         }
 
-        /** Sandbox seconds inside the hour slot (0..3599) at [nowMs], scaled from real time. */
+        /** In-world seconds inside the 15-minute turn (0..899) at [nowMs], scaled from real time. */
         fun worldSecondInSlot(slotStartMs: Long, nowMs: Long, slotDurationMs: Long): Int {
             val elapsed = (nowMs - slotStartMs).coerceIn(0L, slotDurationMs)
-            return ((elapsed * 3600L) / slotDurationMs).toInt().coerceIn(0, 3599)
+            val secondsPerTurn = WorldClock.MINUTES_PER_TURN * 60L
+            return ((elapsed * secondsPerTurn) / slotDurationMs).toInt().coerceIn(0, (secondsPerTurn - 1L).toInt())
         }
     }
 }

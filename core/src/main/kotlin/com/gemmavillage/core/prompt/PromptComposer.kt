@@ -34,7 +34,7 @@ data class PromptSections(
  */
 object PromptComposer {
     const val MORNING_QUESTION = "What do you do?"
-    const val EVENING_QUESTION = "What happened today, and what do you want to remember?"
+    const val EVENING_QUESTION = "What happened, and what do you want to remember?"
     const val JOURNAL_HEADER = "OWN JOURNAL (other residents cannot read this)"
 
     fun morning(config: WorldConfig, sections: PromptSections): String =

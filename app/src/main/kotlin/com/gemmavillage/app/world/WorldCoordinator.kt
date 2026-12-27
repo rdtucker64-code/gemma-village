@@ -231,9 +231,9 @@ class WorldCoordinator(
                 pendingSkippedSlots = 0
                 setNotice(
                     if (repo.kind == WorldKind.TEST) {
-                        "Test world created with ${entry.displayName} in its own database. Fast clock: 20 seconds per slot, 1-second tick, next slot starts right after each round, 8 minutes per day."
+                        "Test world created with ${entry.displayName} in its own database. 15-minute turns, 96 turns per day. Fast clock: next turn starts right after the previous round ends, so no turn is skipped."
                     } else {
-                        "Living world created with ${entry.displayName}. Press Start simulation to begin. The clock is 30 seconds per hour slot with a 1-second tick."
+                        "Living world created with ${entry.displayName}. Press Start simulation to begin. 15-minute turns, 96 turns per day; default 5 real minutes per turn (8 real hours per day), configurable."
                     },
                 )
                 refresh()
@@ -255,7 +255,7 @@ class WorldCoordinator(
                 stopTurnFlag = false
                 pendingSkippedSlots = 0
                 repo.setControl(paused = false, stopped = false, nextSlotDueMs = System.currentTimeMillis())
-                setNotice("Simulation started. The first round runs now; then one round per sandbox hour while awake.")
+                setNotice("Simulation started. The first round runs now; then one turn every 15 in-world minutes while awake.")
                 refresh()
                 ensureLoop()
             }.onFailure { setError("Could not start: ${it.message ?: it.javaClass.simpleName}") }
@@ -358,7 +358,11 @@ class WorldCoordinator(
                 }
                 val now = System.currentTimeMillis()
                 val slot = rec.state.slot
-                val duration = WorldClock.slotDurationRealMs(repo.kind, rec.meta.speed == WorldSpeed.FAST)
+                val duration = WorldClock.slotDurationRealMs(
+                    repo.kind,
+                    rec.meta.speed == WorldSpeed.FAST,
+                    rec.state.config.clock,
+                )
                 repo.addIntervention(
                     InterventionKind.RESUME, reason.trim(), null, slot,
                     WorldClock.dayOf(slot), WorldClock.hourOf(slot), now,
@@ -434,7 +438,7 @@ class WorldCoordinator(
             topK = effective.topK,
             contextTokens = effective.contextTokens,
             clockSpeed = meta.speed.name,
-            slotDurationMs = WorldClock.slotDurationRealMs(meta.kind, isFast),
+            slotDurationMs = WorldClock.slotDurationRealMs(meta.kind, isFast, state.config.clock),
             tickMs = WorldTickScheduler.TICK_MS,
             worldCreatedAtMs = meta.createdAtMs,
             runStartedAtMs = turns.firstOrNull()?.createdAtMs,
@@ -443,10 +447,11 @@ class WorldCoordinator(
             promptVersion = PromptBudget.VERSION,
             bodyConfig = BodySensations.configSummary(state.body),
             weatherConfig = WorldWeather.configSummary(state.config.weather),
+            clockConfig = com.gemmavillage.core.config.ClockConfig.summary(state.config.clock),
             nextSlotRule = if (isFast) {
-                "next slot starts after the previous round ends (+${WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS} ms); every in-world hour gets a turn"
+                "next turn starts after the previous round ends (+${WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS} ms); every in-world turn is kept sequential with zero skipped turns"
             } else {
-                "missed slot starts are skipped, logged, and not replayed"
+                "missed turn starts are skipped, logged, and not replayed"
             },
         )
         return RunLogExporter.build(
@@ -475,7 +480,11 @@ class WorldCoordinator(
                     }
                     val now = System.currentTimeMillis()
                     val isFastTest = repo.kind == WorldKind.TEST && meta.speed == WorldSpeed.FAST
-                    val duration = WorldClock.slotDurationRealMs(repo.kind, meta.speed == WorldSpeed.FAST)
+                    val duration = WorldClock.slotDurationRealMs(
+                        repo.kind,
+                        meta.speed == WorldSpeed.FAST,
+                        rec.state.config.clock,
+                    )
                     var due = meta.nextSlotDueMs
                     if (now - due > duration) {
                         // No catch-up for missed wall-clock time after an app gap. The next logical
@@ -551,32 +560,15 @@ class WorldCoordinator(
         var lastTurnId: String? = null
         val startedMs = System.currentTimeMillis()
 
-        // A pending night journal (failed earlier or interrupted by a stop) is finished at the
-        // same slot before the clock moves on. A night never advances without its journal.
-        if (state.resident.asleep &&
-            state.resident.journaledDay != WorldClock.dayOf(state.slot) &&
-            WorldClock.isNightSleepHour(WorldClock.hourOf(state.slot))
-        ) {
-            val journal = executeTurn(state, state.slot, CoreTurnKind.JOURNAL, startedMs, dueMs, durationMs)
-            state = journal.state
-            lastTurnId = journal.turnId
-            if (journal.blocked) return SlotFinished(state, state.slot, lastTurnId, blocked = true)
-        }
-
         val advances = if (state.slot > meta.lastProcessedSlot) 0 else 1 + skippedSlots
         repeat(advances) { state = WorldRules.advanceSlot(state).state }
         val targetSlot = state.slot
         if (!state.resident.asleep && !stopSimFlag && !stopTurnFlag) {
-            val action = executeTurn(state, targetSlot, CoreTurnKind.ACTION, startedMs, dueMs, durationMs)
-            state = action.state
-            lastTurnId = action.turnId
-            if (action.blocked) return SlotFinished(state, targetSlot, lastTurnId, blocked = true)
-            if (action.startJournalTurn && state.resident.asleep && !stopSimFlag && !stopTurnFlag) {
-                val journal = executeTurn(state, targetSlot, CoreTurnKind.JOURNAL, System.currentTimeMillis(), dueMs, durationMs)
-                state = journal.state
-                lastTurnId = journal.turnId
-                if (journal.blocked) return SlotFinished(state, targetSlot, lastTurnId, blocked = true)
-            }
+            val kind = WorldRules.turnKindDue(state)
+            val turn = executeTurn(state, targetSlot, kind, startedMs, dueMs, durationMs)
+            state = turn.state
+            lastTurnId = turn.turnId
+            if (turn.blocked) return SlotFinished(state, targetSlot, lastTurnId, blocked = true)
         }
         val seen = WorldRules.markEventsSeen(state)
         return SlotFinished(seen, targetSlot, lastTurnId, blocked = false)
@@ -656,7 +648,7 @@ class WorldCoordinator(
             val slotHour = WorldClock.hourOf(slot)
             val detail = outcome.noActionReason ?: outcome.endReason
             val reason = if (kind == CoreTurnKind.JOURNAL) {
-                "Journal turn failed after ${outcome.attempts.size} attempt(s) ($detail). The night is held at this slot; the journal stays pending."
+                "Compression round failed after ${outcome.attempts.size} attempt(s) ($detail). Detailed events retained; the journal stays pending at this slot."
             } else {
                 "Action turn failed after ${outcome.attempts.size} attempt(s) ($detail). The clock is held at this slot."
             }
@@ -664,9 +656,9 @@ class WorldCoordinator(
             repo.addIntervention(InterventionKind.TURN_FAILED, reason, run.turnId, slot, slotDay, slotHour, now)
             setError(
                 if (kind == CoreTurnKind.JOURNAL) {
-                    "Journal round failed after bounded retries ($detail). The world is paused at ${WorldClock.clockLabel(slot)}; the journal stays pending and the night will not pass until it is written. Resume to try the journal again."
+                    "Compression round failed after bounded retries ($detail). The world is paused at ${WorldClock.clockLabel(slot)}; detailed events are retained and the entry stays pending. Resume to try the journal again."
                 } else {
-                    "Action round failed after bounded retries ($detail). The world is paused at ${WorldClock.clockLabel(slot)}; the clock did not advance. Resume to try this hour again."
+                    "Action round failed after bounded retries ($detail). The world is paused at ${WorldClock.clockLabel(slot)}; the clock did not advance. Resume to try this turn again."
                 },
             )
             refresh()

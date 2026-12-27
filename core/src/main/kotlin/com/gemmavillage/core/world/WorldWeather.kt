@@ -34,14 +34,14 @@ object WorldWeather {
 
     /** Hour block index 0..5 for an hour of day, counting from the wake hour. */
     fun blockOf(hour: Int): Int {
-        val offset = (hour - WorldClock.WAKE_HOUR + WorldClock.SLOTS_PER_DAY) % WorldClock.SLOTS_PER_DAY
+        val offset = (hour - WorldClock.WAKE_HOUR + WorldClock.HOURS_PER_DAY) % WorldClock.HOURS_PER_DAY
         return offset / WeatherConfig.BLOCK_HOURS
     }
 
     fun configSummary(config: WeatherConfig = WeatherConfig.CURRENT): String = WeatherConfig.summary(config)
 
     private fun nightBlockStart(): Int =
-        ((22 - WorldClock.WAKE_HOUR + WorldClock.SLOTS_PER_DAY) % WorldClock.SLOTS_PER_DAY) / WeatherConfig.BLOCK_HOURS
+        ((22 - WorldClock.WAKE_HOUR + WorldClock.HOURS_PER_DAY) % WorldClock.HOURS_PER_DAY) / WeatherConfig.BLOCK_HOURS
 
     private fun pickDay(roll: Double): Phenomenon = when {
         roll < 0.42 -> Phenomenon.CLEAR

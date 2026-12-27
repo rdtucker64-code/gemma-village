@@ -106,6 +106,9 @@ class WorldTurnRunner(
         }
 
         val failed = outcome.failed
+        if (failed && kind == TurnKind.JOURNAL) {
+            warnings += "compression failed after bounded retries: detailed events retained and journal remains pending"
+        }
         val seen = if (failed) outcome.state else WorldRules.markEventsSeen(outcome.state)
         port.finishTurn(
             turn = turn,

@@ -17,9 +17,9 @@ class BodySensationsTest {
     @Test
     fun energyHungerAndHealthMapToDescriptiveWordsOnly() {
         val body = BodyRuleConfig()
-        assertEquals("Your body has no strength left.", BodySensations.energyLine(0, body, true))
-        assertEquals("Your limbs feel very heavy.", BodySensations.energyLine(15, body, true))
-        assertEquals("Your limbs feel heavy.", BodySensations.energyLine(40, body, true))
+        assertEquals("Your body has no strength left. Your eyes keep closing.", BodySensations.energyLine(0, body, true))
+        assertEquals("Your limbs feel very heavy. Your eyes keep closing.", BodySensations.energyLine(15, body, true))
+        assertEquals("Your limbs feel heavy. Your thoughts slow.", BodySensations.energyLine(40, body, true))
         assertEquals("You feel a little tired.", BodySensations.energyLine(70, body, true))
         assertEquals("You feel strong and rested.", BodySensations.energyLine(100, body, true))
         assertEquals("Your stomach aches with hunger.", BodySensations.hungerLine(75, body, true))
@@ -47,7 +47,9 @@ class BodySensationsTest {
     }
 
     private fun slotWith(seed: Long, weather: Phenomenon): Long {
-        for (s in 0L until 24L * 120L) if (WorldWeather.weatherFor(seed, s) == weather) return s
+        for (s in 0L until WorldClock.TURNS_PER_DAY * 120L) {
+            if (WorldWeather.weatherFor(seed, s) == weather) return s
+        }
         throw AssertionError("No slot with $weather found")
     }
 
@@ -75,7 +77,11 @@ class BodySensationsTest {
         assertTrue(summary.contains("<=15 very heavy"))
         assertTrue(summary.contains("<=80 a little sore"))
         assertTrue(summary.contains("pressures:"))
-        assertTrue(summary.contains("hunger +2/hour, berry -12 hunger"))
-        assertTrue(summary.contains("walk 1/tile, take 2, rest +8/hour, nap +15, sleep +8/hour"))
+        assertTrue(summary.contains("start energy 100, baseline awake -1 every 2 turns"))
+        assertTrue(summary.contains("walk 1/tile at 2 tiles/turn, take 2, eat 1"))
+        assertTrue(summary.contains("nap 4 turns +3/turn, max 2 between long rests"))
+        assertTrue(summary.contains("long rest 32 turns +4/turn"))
+        assertTrue(summary.contains("collapse wake at energy 30"))
+        assertTrue(summary.contains("compression every 24 awake turns"))
     }
 }

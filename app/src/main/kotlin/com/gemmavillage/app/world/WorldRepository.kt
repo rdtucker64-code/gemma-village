@@ -60,7 +60,7 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         settings: ModelRunSettings = ModelRunSettings(),
     ): WorldRecord {
         if (kind == WorldKind.LIVING) {
-            require(speed == WorldSpeed.NORMAL) { "Living worlds use the normal 30 second slot clock." }
+            require(speed == WorldSpeed.NORMAL) { "Living worlds use the normal 15-minute turn clock." }
             check(!exists()) { "The living world already exists and cannot be overwritten." }
         }
         val effective = settings.effective(model)

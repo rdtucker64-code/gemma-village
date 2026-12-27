@@ -165,6 +165,27 @@ data class ResourceNode(
     val pos: TilePos get() = TilePos(x, y)
 }
 
+@Serializable
+enum class SleepKind { NAP, LONG_REST, COLLAPSE }
+
+/** What the resident saw at the last look_around. Tool availability reads this, not live nodes. */
+@Serializable
+data class PerceivedNode(
+    val id: String,
+    val kind: NodeKind,
+    val x: Int,
+    val y: Int,
+    val amount: Int,
+    /** True when the thing was within taking reach at the moment of the look. */
+    val inReach: Boolean,
+)
+
+@Serializable
+data class PerceptionMemory(
+    val slot: Long,
+    val nodes: List<PerceivedNode>,
+)
+
 /** What the resident is in the middle of. To continue, call the same verb again. */
 @Serializable
 sealed interface Activity {
@@ -175,6 +196,14 @@ sealed interface Activity {
     @Serializable
     @SerialName("walking")
     data class Walking(val targetX: Int, val targetY: Int, val target: String = "") : Activity
+
+    @Serializable
+    @SerialName("sleeping")
+    data class Sleeping(
+        val kind: SleepKind,
+        val turnsRemaining: Int,
+        val startedSlot: Long = -1L,
+    ) : Activity
 }
 
 @Serializable
@@ -183,32 +212,52 @@ data class ResidentState(
     val name: String = "Resident 1",
     val x: Int = 30,
     val y: Int = 32,
-    val energy: Int = 80,
+    val energy: Int = 100,
     val hunger: Int = 30,
     val health: Int = 90,
     val inventory: Map<String, Int> = emptyMap(),
     val activity: Activity? = null,
-    /** True during night sleep from the sleep call until the wake hour. */
+    /** True while sleeping (nap, long rest, or forced collapse sleep). */
     val asleep: Boolean = false,
     /** Known tile indices, sorted. */
     val known: List<Int> = emptyList(),
-    /** Consecutive awake hours spent at zero energy. Drives the delayed health tick. */
+    /** Legacy field kept for old snapshots; collapse sleep replaces the zero-energy health tick. */
     val zeroEnergyAwakeHours: Int = 0,
-    /** Day number of the last written journal (0 = none yet). */
+    /** Legacy field kept for old snapshots; compression bookkeeping replaces the daily journal cap. */
     val journaledDay: Int = 0,
     /** Highest public event id already shown to the resident. */
     val eventsSeen: Int = 0,
+    /** Snapshot from the last look_around; null before the first look. */
+    val perception: PerceptionMemory? = null,
+    /** Free information verbs already used in this turn: look_around, check_body, check_pack. */
+    val infoCallsThisTurn: List<String> = emptyList(),
+    /** Awake action turns since the last successful compression. */
+    val awakeTurnsSinceCompression: Int = 0,
+    /** Slot of the last successful compression write; -1 means none yet. */
+    val lastCompressionSlot: Long = -1L,
+    /** True when a compression round is owed on waking from collapse. */
+    val pendingCompression: Boolean = false,
+    /** Sleep requested after the pre-sleep compression round. */
+    val pendingSleep: SleepKind? = null,
+    /** Naps taken since the last completed long rest. */
+    val napsSinceLongRest: Int = 0,
+    /** Plain-rest energy already restored in this awake period. */
+    val restGainUsed: Int = 0,
+    /** Journal entries written by this resident, used for unique ids. */
+    val journalCount: Int = 0,
+    /** Threshold alerts waiting for the next prompt; consumed when that prompt's turn ends. */
+    val pendingAlerts: List<String> = emptyList(),
 ) {
     val pos: TilePos get() = TilePos(x, y)
 }
 
 @Serializable
 data class WorldState(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val worldId: String = "living",
     val kind: WorldKind = WorldKind.LIVING,
     val seed: Long = 1L,
-    /** Sandbox hours since day 1, 06:00 (slot 0). One slot is one sandbox hour. */
+    /** 15-minute turns since day 1, 06:00 (slot 0). 4 turns per hour, 96 per day. */
     val slot: Long = 0L,
     val nextEventId: Int = 1,
     val events: List<PublicEvent> = emptyList(),

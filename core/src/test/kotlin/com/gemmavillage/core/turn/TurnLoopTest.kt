@@ -3,9 +3,8 @@ package com.gemmavillage.core.turn
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.PromptHistoryEntry
 import com.gemmavillage.core.world.ActionCall
-import com.gemmavillage.core.world.Activity
-import com.gemmavillage.core.tools.V1Tools
 import com.gemmavillage.core.world.TurnKind
+import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRules
@@ -13,405 +12,315 @@ import com.gemmavillage.core.world.WorldState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TurnLoopTest {
-    /** Scripted session. Each attempt restarts a fresh conversation and records its options. */
+    private fun world(): WorldState = WorldGenerator.create("test_world", WorldKind.TEST, 7L)
+
+    private fun spec(state: WorldState, kind: TurnKind = TurnKind.ACTION): TurnSpec = TurnSpec(
+        turnId = "t_test_s${state.slot}_${kind.name.lowercase()}",
+        worldId = state.worldId,
+        residentId = state.resident.id,
+        slot = state.slot,
+        day = WorldClock.dayOf(state.slot),
+        hour = WorldClock.hourOf(state.slot),
+        kind = kind,
+    )
+
+    private fun reply(call: ActionCall?, text: String = "", thought: String? = null, finish: String = "STOP", error: String? = null): ModelTurnReply =
+        ModelTurnReply(
+            calls = if (call == null) emptyList() else listOf(call),
+            text = text,
+            thought = thought,
+            finishReason = finish,
+            rawText = text,
+            error = error,
+            thinkingTokens = if (thought != null) 32 else 0,
+            outputTokens = 8,
+        )
+
     private class ScriptedSession(
-        private val replies: List<ModelTurnReply>,
-        private val onSend: (String, RoundOptions) -> Unit = { _, _ -> },
+        private val replies: List<(String, RoundOptions) -> ModelTurnReply>,
     ) : ResidentModelSession {
         val prompts = ArrayList<String>()
-        val sentOptions = ArrayList<RoundOptions>()
-        val restartedOptions = ArrayList<RoundOptions>()
-        var closed = false
+        val optionsList = ArrayList<RoundOptions>()
+        var restarts = 0
         private var index = 0
+
+        override fun restart(options: RoundOptions) {
+            restarts += 1
+        }
 
         override fun send(prompt: String, options: RoundOptions): ModelTurnReply {
             prompts += prompt
-            sentOptions += options
-            onSend(prompt, options)
-            val reply = replies.getOrElse(index) { ModelTurnReply() }
+            optionsList += options
+            val fn = replies.getOrNull(index) ?: { _: String, _: RoundOptions -> ModelTurnReply(text = "") }
             index += 1
-            return reply
-        }
-
-        override fun restart(options: RoundOptions) {
-            restartedOptions += options
-        }
-
-        override fun close() {
-            closed = true
+            return fn(prompt, options)
         }
     }
 
-    private fun world(): WorldState = WorldGenerator.create("test_world", WorldKind.TEST, 7L)
-
-    private fun turn(kind: TurnKind = TurnKind.ACTION, id: String = "turn-1"): TurnSpec {
-        val w = world()
-        return TurnSpec(id, w.worldId, w.resident.id, w.slot, 1, 6, kind)
-    }
-
-    private fun reply(
-        vararg calls: ActionCall,
-        text: String = "",
-        thought: String? = null,
-        finish: String? = null,
-        error: String? = null,
-        rawText: String? = null,
-        thinkingTokens: Int? = null,
-        outputTokens: Int? = null,
-    ): ModelTurnReply = ModelTurnReply(
-        calls = calls.toList(),
-        text = text,
-        thought = thought,
-        finishReason = finish,
-        error = error,
-        rawText = rawText,
-        thinkingTokens = thinkingTokens,
-        outputTokens = outputTokens,
-    )
+    private fun settings() = ModelRunSettings(thinkingBudgetTokens = 512, actionMaxOutputTokens = 1024, journalMaxOutputTokens = 1280)
 
     @Test
-    fun oneValidToolCallEndsTheRoundAndExtraCallsAreIgnored() {
+    fun lookIsFreeAndItsResultComesBeforeTheActionInTheSameTurn() {
+        val state = world()
         val session = ScriptedSession(
             listOf(
-                reply(
-                    ActionCall("rest", emptyMap()),
-                    ActionCall("check_self", emptyMap()),
-                    ActionCall("take", mapOf("target" to "berry_bush_1")),
-                    text = "I sit for a while.",
-                    thought = "I am tired, so I will rest.",
+                { _, options ->
+                    assertFalse("Take is not offered before a look", "take" in options.offeredTools)
+                    assertTrue("look_around is offered", "look_around" in options.offeredTools)
+                    reply(ActionCall("look_around", emptyMap()), thought = "I want to see.")
+                },
+                { prompt, options ->
+                    assertTrue("Look result reaches the follow-up prompt", prompt.contains("WHAT YOU PERCEIVE"))
+                    assertTrue(prompt.contains("Its name is berry_bush_1."))
+                    assertTrue("Take is offered after perception", "take" in options.offeredTools)
+                    assertTrue("Walk is offered after perception", "walk_to" in options.offeredTools)
+                    reply(ActionCall("take", mapOf("target" to "berry_bush_1", "count" to "2")))
+                },
+            ),
+        )
+        val loop = TurnLoop()
+        val outcome = loop.run(state, spec(state), emptyList(), emptyList(), session, settings())
+        assertTrue("Turn succeeds", !outcome.failed)
+        assertTrue(outcome.consumedSlot)
+        assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
+        assertEquals("Info call and action call both recorded as attempts", 2, outcome.attempts.size)
+        assertEquals(TurnPolicy.END_INFO_CALL, outcome.attempts[0].endReason)
+        assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.attempts[1].endReason)
+        assertEquals("The free look does not advance time", state.slot, outcome.state.slot)
+        assertEquals("One action call per turn", 1, outcome.callsAttempted)
+        assertEquals(1, outcome.callsApplied)
+        assertTrue(outcome.lookedAround)
+        assertEquals("2 berries taken", 2, outcome.state.resident.inventory["berries"] ?: 0)
+        assertTrue(outcome.state.resident.perception != null)
+        assertEquals("Fresh conversation for the sequential action", 2, session.restarts)
+        assertTrue(outcome.promptLayerTokens.containsKey("perception"))
+        assertTrue("Action turn consumed one awake turn", outcome.state.resident.awakeTurnsSinceCompression == 1)
+        assertFalse("Chain of thought never enters follow-up prompt", session.prompts[1].contains("I want to see."))
+    }
+
+    @Test
+    fun secondLookInTheSameTurnIsRefusedWithoutAdvancingTimeAndSheStillActs() {
+        val state = world()
+        val session = ScriptedSession(
+            listOf(
+                { _, _ -> reply(ActionCall("look_around", emptyMap())) },
+                { _, _ -> reply(ActionCall("look_around", emptyMap())) },
+                { prompt, _ ->
+                    assertTrue("Refusal is shown to her before the action", prompt.contains("already looked around"))
+                    reply(ActionCall("rest", emptyMap()))
+                },
+            ),
+        )
+        val outcome = TurnLoop().run(state, spec(state), emptyList(), emptyList(), session, settings())
+        assertFalse(outcome.failed)
+        assertTrue(outcome.consumedSlot)
+        assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
+        assertEquals(listOf(TurnPolicy.END_INFO_CALL, TurnPolicy.END_INFO_REFUSED, TurnPolicy.END_ACTION_APPLIED), outcome.attempts.map { it.endReason })
+        assertEquals("Second look did not advance time; only the action turn exists", state.slot, outcome.state.slot)
+        assertTrue(outcome.state.resident.activity == com.gemmavillage.core.world.Activity.Resting)
+        assertTrue(outcome.lookedAround)
+    }
+
+    @Test
+    fun staleTargetRefusalSpendsTheTurnAndChangesNoWorldContent() {
+        val base = world()
+        val looked = WorldRules.apply(base, TurnKind.ACTION, ActionCall("look_around", emptyMap())).state
+        val moved = looked.copy(resident = looked.resident.copy(x = WorldGenerator.HOME_X + 3, y = WorldGenerator.HOME_Y, infoCallsThisTurn = emptyList()))
+        val session = ScriptedSession(listOf({ _, _ -> reply(ActionCall("take", mapOf("target" to "berry_bush_1"))) }))
+        val outcome = TurnLoop().run(moved, spec(moved), emptyList(), emptyList(), session, settings())
+        assertFalse(outcome.failed)
+        assertTrue("A refused valid call spends the turn", outcome.consumedSlot)
+        assertEquals(TurnPolicy.END_CALL_REFUSED, outcome.endReason)
+        val after = outcome.state
+        assertEquals("Position unchanged", moved.resident.pos, after.resident.pos)
+        assertEquals("Inventory unchanged", moved.resident.inventory, after.resident.inventory)
+        assertEquals("Nodes unchanged", moved.nodes, after.nodes)
+        assertEquals("Perception memory unchanged", moved.resident.perception, after.resident.perception)
+        assertEquals("Energy unchanged", moved.resident.energy, after.resident.energy)
+        assertEquals("Slot unchanged inside TurnLoop", moved.slot, after.slot)
+        assertEquals("Turn-spent bookkeeping advances compression counter", 1, after.resident.awakeTurnsSinceCompression)
+        assertTrue(outcome.callResult!!.resultText.contains("out of reach"))
+    }
+
+    @Test
+    fun compressionRoundWritesEntryAndResetsCompressionState() {
+        val base = world().copy(resident = world().resident.copy(pendingCompression = true, awakeTurnsSinceCompression = 24))
+        val session = ScriptedSession(
+            listOf({ prompt, _ ->
+                assertTrue(prompt.endsWith("What happened, and what do you want to remember?\nCall exactly one tool now."))
+                reply(ActionCall("write_journal", mapOf("entry" to "I remember the berries and the rain.")))
+            }),
+        )
+        val outcome = TurnLoop().run(base, spec(base, TurnKind.JOURNAL), emptyList(), emptyList(), session, settings())
+        assertFalse(outcome.failed)
+        assertTrue(outcome.consumedSlot)
+        assertEquals(TurnPolicy.END_JOURNAL_WRITTEN, outcome.endReason)
+        assertNotNull(outcome.journalEntry)
+        assertEquals("I remember the berries and the rain.", outcome.journalEntry!!.text)
+        assertEquals(base.slot, outcome.state.resident.lastCompressionSlot)
+        assertEquals(0, outcome.state.resident.awakeTurnsSinceCompression)
+        assertFalse(outcome.state.resident.pendingCompression)
+        assertEquals(1, outcome.state.resident.journalCount)
+    }
+
+    private class FakePort : TurnPort {
+        val savedCalls = ArrayList<AppliedCall>()
+        var lastWarnings: List<String> = emptyList()
+        var lastState: WorldState? = null
+        var lastConsuming: Boolean? = null
+        var lastOutcome: TurnOutcome? = null
+
+        override fun turnExists(turnId: String): Boolean = false
+        override fun startTurn(turn: TurnSpec, nowMs: Long): Boolean = true
+        override fun callExists(callId: String): Boolean = false
+        override fun saveCall(call: AppliedCall, turnId: String, nowMs: Long): Boolean {
+            savedCalls += call
+            return true
+        }
+        override fun finishTurn(
+            turn: TurnSpec,
+            outcome: TurnOutcome,
+            state: WorldState,
+            nowMs: Long,
+            bodyStats: String,
+            perceptionSummary: String,
+            warnings: List<String>,
+            durationMs: Long,
+            consumingSlot: Boolean,
+        ) {
+            lastWarnings = warnings
+            lastState = state
+            lastConsuming = consumingSlot
+            lastOutcome = outcome
+        }
+    }
+
+    @Test
+    fun failedCompressionRetriesBoundedTimesKeepsDetailedLayerAndLogsFailure() {
+        val base = world().copy(
+            resident = world().resident.copy(
+                pendingCompression = true,
+                awakeTurnsSinceCompression = 24,
+                lastCompressionSlot = -1L,
+            ),
+        )
+        val thought = "SECRET_CHAIN_OF_THOUGHT"
+        val session = ScriptedSession(
+            listOf(
+                { _, options ->
+                    assertEquals(512, options.thinkingBudgetTokens)
+                    reply(null, text = "I am thinking.", thought = thought)
+                },
+                { prompt, options ->
+                    assertEquals(256, options.thinkingBudgetTokens)
+                    assertFalse("Chain of thought never fed back", prompt.contains(thought))
+                    reply(null, text = "Still thinking.", thought = thought)
+                },
+                { prompt, options ->
+                    assertEquals(0, options.thinkingBudgetTokens)
+                    assertEquals(false, options.thinkingEnabled)
+                    assertFalse("Chain of thought never fed back on retry", prompt.contains(thought))
+                    reply(null, text = "No tool call.")
+                },
+            ),
+        )
+        val port = FakePort()
+        val run = WorldTurnRunner(port = port).runTurn(
+            state = base,
+            slot = base.slot,
+            kind = TurnKind.JOURNAL,
+            ownJournal = emptyList(),
+            history = listOf(
+                PromptHistoryEntry(
+                    day = 1, hour = 6, slot = 0L, kind = TurnKind.ACTION, action = "rest",
+                    result = "You rested a while.", energy = 99, hunger = 30, health = 90,
                 ),
             ),
+            session = session,
+            settings = settings(),
         )
-        val outcome = TurnLoop().run(world(), turn(), emptyList(), emptyList(), session)
+        assertTrue(run.failed)
+        assertEquals(TurnPolicy.END_NO_TOOL_CALL, run.outcome.endReason)
+        assertEquals(3, run.outcome.attempts.size)
+        assertEquals("Bound: 1 try plus 2 retries", 3, session.prompts.size)
+        assertEquals(false, run.outcome.consumedSlot)
+        assertTrue("Detailed operations list is retained on failure", run.outcome.failed && run.outcome.state.resident.lastCompressionSlot == base.resident.lastCompressionSlot)
+        assertEquals("Compression stays pending", base.resident.pendingCompression, run.state.resident.pendingCompression)
+        assertEquals(0, run.state.resident.journalCount)
+        assertTrue(port.lastWarnings.any { "compression failed after bounded retries" in it && "detailed events retained" in it })
+        assertEquals(false, port.lastConsuming)
+        // The events layer was present in the failed compression prompt, showing no silent memory loss.
+        assertTrue(session.prompts[0].contains("SINCE YOU LAST REMEMBERED"))
+        assertTrue(session.prompts[0].contains("You rested a while."))
+    }
+
+    @Test
+    fun invalidCallRetriesWithLowerThinkingAndKeepsSeparateReplyHeadroom() {
+        val state = world()
+        val session = ScriptedSession(
+            listOf(
+                { _, options ->
+                    assertEquals(512, options.thinkingBudgetTokens)
+                    assertEquals(1024, options.maxOutputTokens)
+                    assertEquals(512, options.maxOutputTokens!! - options.thinkingBudgetTokens!!)
+                    reply(ActionCall("walk_to", emptyMap()))
+                },
+                { prompt, options ->
+                    assertEquals(256, options.thinkingBudgetTokens)
+                    assertEquals(768, options.maxOutputTokens!! - options.thinkingBudgetTokens!!)
+                    assertFalse("Bad call text is not chain of thought", prompt.contains("I will try to walk."))
+                    reply(ActionCall("rest", emptyMap()), thought = "I will rest.")
+                },
+            ),
+        )
+        val outcome = TurnLoop().run(state, spec(state), emptyList(), emptyList(), session, settings())
+        assertFalse(outcome.failed)
         assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
-        assertEquals(1, outcome.callsAttempted)
+        assertEquals(listOf(TurnPolicy.END_INVALID_CALL, TurnPolicy.END_ACTION_APPLIED), outcome.attempts.map { it.endReason })
+        assertEquals(listOf(512, 256), outcome.attempts.map { it.options.thinkingBudgetTokens })
+        assertTrue(outcome.attempts.all { it.options.maxOutputTokens!! > it.options.thinkingBudgetTokens!! })
+        assertEquals("Journal output cap leaves separate room", 1280 - 512, TurnPolicy.replyRoomTokens(true))
+    }
+
+    @Test
+    fun exactlyOneActionCallIsAppliedAndExtraCallsAreIgnored() {
+        val state = world()
+        val session = ScriptedSession(
+            listOf({ _, _ ->
+                ModelTurnReply(
+                    calls = listOf(ActionCall("rest", emptyMap()), ActionCall("look_around", emptyMap())),
+                    text = "two calls",
+                    finishReason = "STOP",
+                )
+            }),
+        )
+        val outcome = TurnLoop().run(state, spec(state), emptyList(), emptyList(), session, settings())
+        assertFalse(outcome.failed)
+        assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
         assertEquals(1, outcome.callsApplied)
+        assertTrue(outcome.state.resident.activity == com.gemmavillage.core.world.Activity.Resting)
+        assertTrue("Extra call ignored", outcome.state.resident.perception == null)
+        assertTrue(outcome.warnings.any { "extra tool calls ignored" in it })
         assertEquals(1, outcome.attempts.size)
-        assertEquals(1, session.prompts.size)
+    }
+
+    @Test
+    fun noLookIsLoggedAsBehaviorAndModelErrorFailsTurn() {
+        val state = world()
+        val session = ScriptedSession(listOf({ _, _ -> reply(ActionCall("rest", emptyMap())) }))
+        val outcome = TurnLoop().run(state, spec(state), emptyList(), emptyList(), session, settings())
+        assertFalse(outcome.lookedAround)
         assertTrue(outcome.consumedSlot)
-        assertFalse(outcome.failed)
-        assertEquals(Activity.Resting, outcome.state.resident.activity)
-        assertEquals(88, outcome.state.resident.energy)
-        assertEquals("I sit for a while.", outcome.modelText)
-        assertEquals("I am tired, so I will rest.", outcome.thought)
-        assertTrue(outcome.warnings.any { it.contains("extra tool calls ignored: 2") })
-        assertFalse("Sessions are not closed by the loop", session.closed)
-        assertEquals(1, session.restartedOptions.size)
-    }
 
-    @Test
-    fun aRoundWithNoToolCallIsRetriedWithReducedThenDisabledThinking() {
-        val session = ScriptedSession(
-            listOf(
-                reply(text = "I think I will rest.", thought = "first thought", finish = "STOP"),
-                reply(text = "Still thinking about resting.", thought = "second thought", finish = "STOP"),
-                reply(ActionCall("rest", emptyMap()), thought = "third thought"),
-            ),
-        )
-        val outcome = TurnLoop().run(world(), turn(), emptyList(), emptyList(), session)
-        assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
-        assertEquals(3, outcome.attempts.size)
-        assertEquals(listOf(512, 256, 0), session.sentOptions.map { it.thinkingBudgetTokens })
-        assertEquals(listOf(true, true, false), session.sentOptions.map { it.thinkingEnabled })
-        assertEquals(3, session.restartedOptions.size)
-        assertEquals(TurnPolicy.END_NO_TOOL_CALL, outcome.attempts[0].endReason)
-        assertEquals(TurnPolicy.END_NO_TOOL_CALL, outcome.attempts[1].endReason)
-        assertFalse(outcome.attempts[0].validCall)
-        assertTrue(outcome.attempts[2].validCall)
-        assertTrue(outcome.consumedSlot)
-        assertFalse(outcome.failed)
-        assertTrue(outcome.warnings.any { it.contains("attempt 1 failed (no_tool_call)") })
-        assertTrue(outcome.warnings.any { it.contains("attempt 2 failed (no_tool_call)") })
-        assertTrue("Every attempt sends the same fresh prompt", session.prompts.distinct().size == 1)
-        assertTrue(session.prompts[0].endsWith("\nWhat do you do?\nCall exactly one tool now."))
-    }
-
-    @Test
-    fun aRoundStillWithoutAValidCallAfterBoundedRetriesIsFailedAndConsumesNoSlot() {
-        val session = ScriptedSession(
-            listOf(
-                reply(text = "I sit down."),
-                reply(text = "I keep sitting."),
-                reply(text = "Nothing."),
-            ),
-        )
-        val start = world()
-        val outcome = TurnLoop().run(start, turn(), emptyList(), emptyList(), session)
-        assertEquals(TurnPolicy.END_NO_TOOL_CALL, outcome.endReason)
-        assertTrue(outcome.failed)
-        assertFalse("A failed turn must not consume the slot", outcome.consumedSlot)
-        assertEquals(0, outcome.callsAttempted)
-        assertEquals(0, outcome.callsApplied)
-        assertEquals(3, outcome.attempts.size)
-        assertEquals(start, outcome.state)
-        assertEquals(0, outcome.state.resident.energy - 80)
-        assertTrue(outcome.noActionReason!!.contains("without a tool call"))
-    }
-
-    @Test
-    fun budgetExhaustedRepliesAreRetried() {
-        val session = ScriptedSession(
-            listOf(
-                reply(text = "I should think about what to do next...", thought = "long thought", finish = "MAX_TOKENS"),
-                reply(ActionCall("rest", emptyMap())),
-            ),
-        )
-        val outcome = TurnLoop().run(world(), turn(), emptyList(), emptyList(), session)
-        assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
-        assertEquals(2, outcome.attempts.size)
-        assertEquals(TurnPolicy.END_BUDGET_EXHAUSTED, outcome.attempts[0].endReason)
-        assertTrue(outcome.attempts[0].warnings.any { it.contains("output budget exhausted") })
-        assertFalse(outcome.failed)
-    }
-
-    @Test
-    fun anInvalidCallIsAFailedAttemptAndIsRetried() {
-        val saved = ArrayList<AppliedCall>()
-        val session = ScriptedSession(
-            listOf(
-                reply(ActionCall("take", emptyMap())),
-                reply(ActionCall("rest", emptyMap())),
-            ),
-        )
-        val outcome = TurnLoop(onCall = { saved += it }).run(world(), turn(), emptyList(), emptyList(), session)
-        assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
-        assertEquals(2, outcome.attempts.size)
-        assertEquals(TurnPolicy.END_INVALID_CALL, outcome.attempts[0].endReason)
-        assertFalse(outcome.attempts[0].validCall)
-        assertTrue(outcome.attempts[0].callResult!!.invalid)
-        assertEquals(2, saved.size)
-        assertFalse(saved[0].result.applied)
-        assertEquals(1, outcome.callsApplied)
-        assertTrue(outcome.consumedSlot)
-    }
-
-    @Test
-    fun aRefusedCallIsAValidToolCallAndIsNotRetried() {
-        val session = ScriptedSession(
-            listOf(reply(ActionCall("take", mapOf("target" to "berry_bush_1", "count" to "0")))),
-        )
-        val start = world()
-        val outcome = TurnLoop().run(start, turn(), emptyList(), emptyList(), session)
-        assertEquals(TurnPolicy.END_CALL_REFUSED, outcome.endReason)
-        assertEquals(1, outcome.attempts.size)
-        assertEquals(0, outcome.callsApplied)
-        assertTrue(outcome.noActionReason!!.startsWith("call refused:"))
-        assertNotNull(outcome.callResult)
-        assertFalse(outcome.callResult!!.applied)
-        assertFalse(outcome.failed)
-        assertTrue("A valid call spends the hour", outcome.consumedSlot)
-        assertEquals(start, outcome.state)
-    }
-
-    @Test
-    fun nonOfferedToolCallIsRefusedWithAPhysicsFactAndSpendsTheHour() {
-        // Empty-handed at home: eat is not offered. Calling it changes nothing.
-        val session = ScriptedSession(listOf(reply(ActionCall("eat", mapOf("item" to "berries")))))
-        val start = world()
-        val outcome = TurnLoop().run(start, turn(), emptyList(), emptyList(), session)
-        assertEquals(TurnPolicy.END_CALL_REFUSED, outcome.endReason)
-        assertEquals(1, outcome.attempts.size)
-        assertEquals(0, outcome.callsApplied)
-        assertTrue(outcome.consumedSlot)
-        assertFalse(outcome.failed)
-        assertEquals(start, outcome.state)
-        assertEquals("You are not carrying anything to eat.", outcome.callResult!!.resultText)
-        assertFalse(outcome.callResult!!.invalid)
-        assertEquals(V1Tools.offeredIn(start, TurnKind.ACTION), session.sentOptions.single().offeredTools)
-        assertFalse("eat is not offered empty-handed", "eat" in session.sentOptions.single().offeredTools)
-    }
-
-    @Test
-    fun journalRoundOffersOnlyWriteJournalInTheSessionOptions() {
-        val asleep = WorldRules.apply(
-            world().copy(slot = 16L),
-            TurnKind.ACTION,
-            ActionCall("sleep", emptyMap()),
-        ).state
-        val session = ScriptedSession(listOf(reply(ActionCall("write_journal", mapOf("entry" to "A quiet night.")))))
-        val journalTurn = TurnSpec("turn-j", asleep.worldId, asleep.resident.id, asleep.slot, 1, 22, TurnKind.JOURNAL)
-        TurnLoop().run(asleep, journalTurn, emptyList(), emptyList(), session)
-        assertEquals(setOf("write_journal"), session.sentOptions.single().offeredTools)
-    }
-
-    @Test
-    fun journalTurnUsesTheExactQuestionAndEndsAfterWriting() {
-        val asleep = WorldRules.apply(
-            world().copy(slot = 16L),
-            TurnKind.ACTION,
-            ActionCall("sleep", emptyMap()),
-        ).state
-        val marker = "JOURNAL_ENTRY_MARKER_8811"
-        val session = ScriptedSession(
-            listOf(reply(ActionCall("write_journal", mapOf("entry" to marker)), text = "I write it down.")),
-        )
-        val journalTurn = TurnSpec("turn-j", asleep.worldId, asleep.resident.id, asleep.slot, 1, 22, TurnKind.JOURNAL)
-        val outcome = TurnLoop().run(asleep, journalTurn, emptyList(), emptyList(), session)
-        assertEquals(TurnPolicy.END_JOURNAL_WRITTEN, outcome.endReason)
-        assertEquals(marker, outcome.journalEntry!!.text)
-        assertEquals(1, outcome.state.resident.journaledDay)
-        assertTrue(outcome.consumedSlot)
-        assertFalse(outcome.failed)
-        assertTrue(
-            session.prompts.first().endsWith("\nWhat happened today, and what do you want to remember?\nCall exactly one tool now."),
-        )
-        assertFalse(outcome.state.events.any { it.text.contains(marker) })
-        assertTrue(outcome.state.events.any { it.text == "Resident 1 wrote in the journal." })
-        assertEquals("The journal entry is written.", outcome.callResult!!.resultText)
-    }
-
-    @Test
-    fun aJournalRoundWithNoToolCallIsRetriedUntilWritten() {
-        val asleep = WorldRules.apply(
-            world().copy(slot = 16L),
-            TurnKind.ACTION,
-            ActionCall("sleep", emptyMap()),
-        ).state
-        val marker = "RETRIED_JOURNAL_MARKER_5521"
-        val session = ScriptedSession(
-            listOf(
-                reply(text = "Today was quiet."),
-                reply(text = "I am still thinking."),
-                reply(ActionCall("write_journal", mapOf("entry" to marker))),
-            ),
-        )
-        val journalTurn = TurnSpec("turn-j2", asleep.worldId, asleep.resident.id, asleep.slot, 1, 22, TurnKind.JOURNAL)
-        val outcome = TurnLoop().run(asleep, journalTurn, emptyList(), emptyList(), session)
-        assertEquals(TurnPolicy.END_JOURNAL_WRITTEN, outcome.endReason)
-        assertEquals(3, outcome.attempts.size)
-        assertEquals(marker, outcome.journalEntry!!.text)
-        assertFalse(outcome.failed)
-        assertTrue(outcome.consumedSlot)
-        assertEquals(listOf(512, 256, 0), session.sentOptions.map { it.thinkingBudgetTokens })
-    }
-
-    @Test
-    fun historyLayersEnterThePromptWithoutThought() {
-        val history = listOf(
-            PromptHistoryEntry(1, 6, 0L, TurnKind.ACTION, "rest", "You rest for the hour.", 88, 32, 90),
-        )
-        val session = ScriptedSession(listOf(reply(ActionCall("rest", emptyMap()), thought = "PRIVATE_THOUGHT_MARKER_5512")))
-        val outcome = TurnLoop().run(world(), turn(), emptyList(), history, session)
-        val prompt = session.prompts.first()
-        assertTrue(prompt.contains("LAST FEW HOURS"))
-        assertTrue(prompt.contains("- 06:00 You rest for the hour."))
-        assertTrue(prompt.contains("EARLIER TODAY"))
-        assertFalse(prompt.contains("PRIVATE_THOUGHT_MARKER_5512"))
-        assertEquals("PRIVATE_THOUGHT_MARKER_5512", outcome.thought)
-        assertFalse("Thought never enters the public log", outcome.state.events.any { it.text.contains("PRIVATE_THOUGHT") })
-        assertFalse("Thought never enters world state", outcome.state.toString().contains("PRIVATE_THOUGHT"))
-
-        // The next round builds a fresh prompt; thoughts are never fed back.
-        val next = ScriptedSession(listOf(reply(ActionCall("rest", emptyMap()))))
-        TurnLoop().run(outcome.state, turn(id = "turn-2"), emptyList(), history, next)
-        assertFalse(next.prompts.first().contains("PRIVATE_THOUGHT_MARKER_5512"))
-        assertFalse(next.prompts.first().contains("I sat for a while"))
-    }
-
-    @Test
-    fun thoughtTokenCountsAndRawOutputAreRecorded() {
-        val session = ScriptedSession(
-            listOf(
-                reply(
-                    ActionCall("rest", emptyMap()),
-                    text = "I will rest.",
-                    thought = "THINK_MARKER",
-                    finish = "STOP",
-                    rawText = "RAW_OUTPUT_MARKER I will rest.",
-                    thinkingTokens = 33,
-                    outputTokens = 12,
-                ),
-            ),
-        )
-        val outcome = TurnLoop().run(world(), turn(), emptyList(), emptyList(), session)
-        assertEquals("RAW_OUTPUT_MARKER I will rest.", outcome.rawOutput)
-        assertEquals(33, outcome.thinkingTokens)
-        assertEquals(12, outcome.outputTokens)
-        assertEquals("STOP", outcome.finishReason)
-        assertEquals("THINK_MARKER", outcome.attempts[0].thought)
-        assertEquals("RAW_OUTPUT_MARKER I will rest.", outcome.attempts[0].rawOutput)
-        assertEquals(33, outcome.attempts[0].thinkingTokens)
-        assertEquals(12, outcome.attempts[0].outputTokens)
-        assertTrue(outcome.promptLayerTokens.keys.containsAll(listOf("rules", "body", "recent", "today", "journal")))
-        assertTrue(outcome.promptTotalTokens > 0)
-        assertTrue(outcome.promptVersion.contains("phase1-layered"))
-    }
-
-    @Test
-    fun stopBeforeTheRoundSendsNoPromptAndStopDuringGenerationDiscardsTheReply() {
-        val before = ScriptedSession(listOf(reply(ActionCall("rest", emptyMap()))))
-        val stopped = TurnLoop(shouldStopTurn = { true }).run(world(), turn(), emptyList(), emptyList(), before)
-        assertEquals(TurnPolicy.END_STOP_TURN, stopped.endReason)
-        assertTrue(before.prompts.isEmpty())
-        assertEquals(0, stopped.callsAttempted)
-        assertFalse(stopped.failed)
-
-        var stop = false
-        val during = ScriptedSession(
-            listOf(reply(ActionCall("rest", emptyMap()), text = "In-flight narration.", thought = "In-flight thought.")),
-            onSend = { _, _ -> stop = true },
-        )
-        val outcome = TurnLoop(shouldStopTurn = { stop }).run(world(), turn(), emptyList(), emptyList(), during)
-        assertEquals(TurnPolicy.END_STOP_TURN, outcome.endReason)
-        assertEquals(0, outcome.callsAttempted)
-        assertEquals(0, outcome.callsApplied)
-        assertEquals("", outcome.modelText)
-        assertNull(outcome.thought)
-        assertNull(outcome.state.resident.activity)
-        assertEquals(80, outcome.state.resident.energy)
-    }
-
-    @Test
-    fun duplicateCallIsIgnoredAndModelErrorsAreRetriedThenFailed() {
-        val duplicate = ScriptedSession(listOf(reply(ActionCall("rest", emptyMap()))))
-        val w = world()
-        val dupTurn = TurnSpec("t1", w.worldId, w.resident.id, w.slot, 1, 6, TurnKind.ACTION)
-        val dup = TurnLoop(alreadyApplied = { it == "t1#1" }).run(w, dupTurn, emptyList(), emptyList(), duplicate)
-        assertEquals(TurnPolicy.END_DUPLICATE_CALL, dup.endReason)
-        assertEquals(0, dup.callsAttempted)
-        assertEquals(0, dup.callsApplied)
-        assertEquals(w, dup.state)
-
-        val errors = ScriptedSession(listOf(reply(error = "boom"), reply(error = "boom"), reply(error = "boom")))
-        val failed = TurnLoop().run(w, turn(), emptyList(), emptyList(), errors)
-        assertEquals(TurnPolicy.END_MODEL_ERROR, failed.endReason)
+        val failing = ScriptedSession(List(3) { { _, _ -> reply(null, error = "model down") } })
+        val failed = TurnLoop().run(state, spec(state), emptyList(), emptyList(), failing, settings())
         assertTrue(failed.failed)
         assertFalse(failed.consumedSlot)
         assertEquals(3, failed.attempts.size)
-        assertEquals("model error: boom", failed.noActionReason)
-        assertEquals(w, failed.state)
-    }
-
-    @Test
-    fun wallCapStopsTheRoundWithoutChangingAnything() {
-        var now = 0L
-        val slow = ScriptedSession(
-            listOf(reply(ActionCall("rest", emptyMap()))),
-            onSend = { _, _ -> now = 5000L },
-        )
-        val capped = TurnLoop(clock = { now }, wallCapMs = 1000L)
-        val timed = capped.run(world(), turn(), emptyList(), emptyList(), slow)
-        assertEquals(TurnPolicy.END_WALL_CAP, timed.endReason)
-        assertEquals(0, timed.callsApplied)
-        assertTrue(timed.failed)
-        assertFalse(timed.consumedSlot)
-        assertEquals(world(), timed.state)
-    }
-
-    @Test
-    fun zeroThinkingSettingsNeverEnableThinkingOnRetry() {
-        val session = ScriptedSession(listOf(reply(text = "Thinking..."), reply(ActionCall("rest", emptyMap()))))
-        val outcome = TurnLoop().run(
-            world(), turn(), emptyList(), emptyList(), session,
-            settings = ModelRunSettings(thinkingBudgetTokens = 0),
-        )
-        assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
-        assertEquals(listOf(false, false), session.sentOptions.map { it.thinkingEnabled })
-        assertEquals(listOf(0, 0), session.sentOptions.map { it.thinkingBudgetTokens })
+        assertEquals(state, failed.state)
     }
 }

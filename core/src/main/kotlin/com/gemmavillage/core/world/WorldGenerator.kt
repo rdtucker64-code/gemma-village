@@ -91,7 +91,7 @@ object WorldGenerator {
             seed = seed,
             slot = 0L,
             nextEventId = 2,
-            events = listOf(PublicEvent(id = 1, slot = 0L, text = "Day 1 begins.")),
+            events = listOf(PublicEvent(id = 1, slot = 0L, text = "A new day begins.")),
             nodes = nodes,
             resident = resident,
             homeX = HOME_X,

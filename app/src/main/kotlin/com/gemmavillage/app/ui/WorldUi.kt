@@ -220,7 +220,7 @@ private fun WorldSetupCard(
             )
             Text(
                 "Action format: LiteRT native tool calls. Clock: " +
-                    (if (testMode) "20 seconds per slot with a 1-second tick (test only), 8 minutes per day." else "30 seconds per slot with a 1-second tick, 12 minutes per day."),
+                    (if (testMode) "15-minute turns, 96 turns per day. Fast test clock: next turn starts after the previous round ends." else "15-minute turns, 96 turns per day. Default 5 real minutes per turn (8 real hours per day), configurable."),
                 style = MaterialTheme.typography.bodySmall,
             )
             val canCreate = (!ui.hasWorld || testMode) && installed.isNotEmpty()
@@ -386,7 +386,7 @@ private fun WorldSetupCard(
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Start simulation") }
                         Text(
-                            "The first round runs now, then one round per sandbox hour while awake. " +
+                            "The first round runs now, then one turn every 15 in-world minutes while awake. " +
                                 "The clock ticks every second so thinking and action time count; sleep skips night turns.",
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -522,8 +522,8 @@ private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
             WorldRules.activityLine(state, map)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Text("Carrying: ${WorldRules.inventorySummary(state)}", style = MaterialTheme.typography.bodySmall)
             Text(
-                "Clock: ${if (record.meta.speed == WorldSpeed.FAST) "20 s" else "30 s"} per slot · tick 1 s · " +
-                    "one prompt per sandbox hour · one tool call per round",
+                "Clock: 15-minute turns · 96 turns per day · ${WorldClock.slotDurationRealMs(record.meta.kind, record.meta.speed == WorldSpeed.FAST, record.state.config.clock) / 1000L} s per turn · " +
+                    "tick 1 s · one action call per turn (free information calls excepted)",
                 style = MaterialTheme.typography.bodySmall,
             )
             ClockTickText(record, ui)
@@ -540,7 +540,7 @@ private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
 private fun ClockTickText(record: WorldRecord, ui: WorldUiState) {
     val meta = record.meta
     val fastTest = meta.kind == WorldKind.TEST && meta.speed == WorldSpeed.FAST
-    val duration = WorldClock.slotDurationRealMs(meta.kind, meta.speed == WorldSpeed.FAST)
+    val duration = WorldClock.slotDurationRealMs(meta.kind, meta.speed == WorldSpeed.FAST, record.state.config.clock)
     val now by produceState(initialValue = System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -553,7 +553,7 @@ private fun ClockTickText(record: WorldRecord, ui: WorldUiState) {
         now >= meta.nextSlotDueMs -> "World clock ${WorldClock.clockLabel(record.state.slot)} · round due now"
         fastTest -> {
             val remain = (meta.nextSlotDueMs - now + 999L) / 1000L
-            "World clock ${WorldClock.clockLabel(record.state.slot)} · next hour starts after the round ends · next round in $remain s"
+            "World clock ${WorldClock.clockLabel(record.state.slot)} · next turn starts after the round ends · next round in $remain s"
         }
         else -> {
             val start = meta.nextSlotDueMs - duration
@@ -896,7 +896,7 @@ private fun TurnCard(turn: TurnRecord) {
                 Text("Perception: ${turn.perceptionSummary}", style = MaterialTheme.typography.bodySmall)
             }
             if (turn.promptTotalTokens > 0) {
-                val layers = listOf("rules", "body", "recent", "today", "journal")
+                val layers = listOf("rules", "moment", "perception", "events", "journal")
                     .joinToString(" | ") { key -> "$key ${turn.promptLayerTokens[key] ?: 0}" }
                 Text(
                     "Prompt tokens: $layers | total ${turn.promptTotalTokens} | thinking ${turn.thinkingTokens} | output ${turn.outputTokens}" +

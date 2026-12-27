@@ -1,5 +1,7 @@
 package com.gemmavillage.core.world
 
+import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.BodyRuleToggles
 import com.gemmavillage.core.config.Phenomenon
 import com.gemmavillage.core.tools.V1Tools
 import java.util.Locale
@@ -34,8 +36,9 @@ data class WalkTarget(val pos: TilePos, val label: String)
 
 /**
  * The only code that changes world state. Every verb checks range, terrain, stock, inventory,
- * energy, and time before it changes anything. Refusals carry a physics fact and change nothing.
- * Resident-facing text is plain words: no raw coordinates, no tile counts, no numeric body stats.
+ * energy, and perceived knowledge before it changes anything. Refusals carry a descriptive
+ * physics fact and change nothing. Resident-facing text is plain prose: no clock times, no day
+ * numbers, no turn counts, no raw coordinates, and no numeric body stats.
  */
 object WorldRules {
     fun mapOf(state: WorldState): WorldMap = WorldGenerator.map(state.seed)
@@ -50,11 +53,21 @@ object WorldRules {
         eventText: String?,
         applied: Boolean = true,
         journalEntry: JournalEntry? = null,
-        startJournalTurn: Boolean = false,
         endTurn: Boolean = false,
     ): CallResult {
         if (!applied) return CallResult(original, false, text)
         var state = updated
+        val alerts = AlertRules.bodyAlerts(
+            original.resident,
+            updated.resident,
+            updated.body,
+            updated.config.body,
+        )
+        if (alerts.isNotEmpty()) {
+            state = state.copy(
+                resident = state.resident.copy(pendingAlerts = state.resident.pendingAlerts + alerts),
+            )
+        }
         var event: PublicEvent? = null
         if (eventText != null) {
             val id = state.nextEventId
@@ -67,7 +80,6 @@ object WorldRules {
             resultText = text,
             event = event,
             journalEntry = journalEntry,
-            startJournalTurn = startJournalTurn,
             endTurn = endTurn,
         )
     }
@@ -110,16 +122,26 @@ object WorldRules {
         return null
     }
 
+    /** True when a compression round, a pre-sleep compression, or a collapse-wake entry is due. */
+    fun compressionDue(state: WorldState): Boolean =
+        state.resident.pendingCompression ||
+            state.resident.pendingSleep != null ||
+            state.resident.awakeTurnsSinceCompression >= state.body.compressionIntervalTurns
+
+    /** The kind of turn due next for an awake resident. */
+    fun turnKindDue(state: WorldState): TurnKind =
+        if (compressionDue(state)) TurnKind.JOURNAL else TurnKind.ACTION
+
     /**
-     * Validate and apply one tool call for a turn. A call that does not act in this turn or fails
-     * validation changes nothing.
+     * Validate and apply one tool call. Info calls (look_around, check_body, check_pack) are free,
+     * once each per action turn, and do not advance time or end the current activity.
      */
     fun apply(state: WorldState, turnKind: TurnKind, call: ActionCall, nowEpochMs: Long = 0L): CallResult {
         V1Tools.BY_NAME[call.tool]
             ?: return refuse(state, "There is no action named \"${call.tool}\".", invalid = true)
         if (call.tool !in V1Tools.activeIn(turnKind)) {
             val text = if (turnKind == TurnKind.ACTION && call.tool == "write_journal") {
-                "A journal entry is written only when night sleep starts."
+                "A journal entry is written only when asked what happened and what you want to remember."
             } else if (turnKind == TurnKind.JOURNAL) {
                 "Nothing happens. This turn is only for writing in the journal."
             } else {
@@ -129,24 +151,33 @@ object WorldRules {
         }
         validateArgs(call)?.let { return refuse(state, it, invalid = true) }
 
-        // Tool availability is physics: a verb not offered for this situation is refused with
-        // a plain state fact and changes nothing.
+        if (state.resident.asleep) return refuse(state, "You are asleep.")
+
         if (turnKind == TurnKind.ACTION && call.tool !in V1Tools.offeredIn(state, turnKind)) {
             return refuse(state, notOfferedFact(call.tool))
         }
 
-        // Zero energy stops effort verbs, never rest, sleep, check verbs, or journal writing.
+        if (turnKind == TurnKind.ACTION && call.tool in V1Tools.INFO_VERBS) {
+            if (call.tool in state.resident.infoCallsThisTurn) {
+                return refuse(state, repeatInfoFact(call.tool))
+            }
+            return when (call.tool) {
+                "look_around" -> handleLookAround(state)
+                "check_body" -> handleCheckBody(state)
+                "check_pack" -> handleCheckPack(state)
+                else -> refuse(state, "Nothing happens. That act does nothing here.")
+            }
+        }
+
         zeroEnergyRefusal(state, call.tool)?.let { return refuse(state, it) }
 
         return when (call.tool) {
-            "look_around" -> handleLookAround(state)
-            "check_self" -> handleCheckSelf(state)
-            "check_inventory" -> handleCheckInventory(state)
             "walk_to" -> handleWalkTo(state, call)
             "take" -> handleTake(state, call)
             "eat" -> handleEat(state, call)
             "rest" -> handleRest(state)
-            "sleep" -> handleSleep(state)
+            "nap" -> handleSleep(state, SleepKind.NAP)
+            "sleep" -> handleSleep(state, SleepKind.LONG_REST)
             "write_journal" -> handleWriteJournal(state, call, nowEpochMs)
             else -> refuse(state, "Nothing happens. That act does nothing here.")
         }
@@ -154,40 +185,84 @@ object WorldRules {
 
     /** Plain state fact for a verb that the current situation does not offer. */
     private fun notOfferedFact(tool: String): String = when (tool) {
-        "take" -> "Nothing is within reach to take."
+        "take" -> "You have not seen anything within reach to take."
         "eat" -> "You are not carrying anything to eat."
         "walk_to" -> "There is no place you know how to walk to."
-        "check_self" -> "You cannot check your body right now."
-        "check_inventory" -> "You cannot check your pack right now."
         else -> "Nothing happens. That act does nothing here."
+    }
+
+    private fun repeatInfoFact(tool: String): String = when (tool) {
+        "look_around" -> "You already looked around just now. You see the same things."
+        "check_body" -> "You already checked your body just now. Nothing has changed."
+        "check_pack" -> "You already checked your pack just now. Nothing has changed."
+        else -> "Nothing happens. That act does nothing here."
+    }
+
+    private fun visibleNodes(state: WorldState, max: Int = 12): List<ResourceNode> {
+        val resident = state.resident
+        val radius = state.body.sightRadius
+        return state.nodes
+            .filter {
+                val dx = it.x - resident.x
+                val dy = it.y - resident.y
+                dx * dx + dy * dy <= radius * radius
+            }
+            .sortedWith(compareBy({ max(abs(it.x - resident.x), abs(it.y - resident.y)) }, { it.id }))
+            .take(max)
+    }
+
+    /** Snapshot of what the resident sees now. Tool availability later reads this snapshot. */
+    private fun perceptionSnapshot(state: WorldState): List<PerceivedNode> {
+        val resident = state.resident
+        val reach = state.body.takeReachTiles
+        return visibleNodes(state, max = 16).map { node ->
+            val distance = max(abs(node.x - resident.x), abs(node.y - resident.y))
+            PerceivedNode(
+                id = node.id,
+                kind = node.kind,
+                x = node.x,
+                y = node.y,
+                amount = node.amount,
+                inReach = distance <= reach,
+            )
+        }
     }
 
     private fun handleLookAround(state: WorldState): CallResult {
         val map = mapOf(state)
-        val resident = clearActivity(state.resident)
+        val resident = state.resident.copy(
+            perception = PerceptionMemory(state.slot, perceptionSnapshot(state)),
+            infoCallsThisTurn = state.resident.infoCallsThisTurn + "look_around",
+        )
         val updated = state.copy(resident = resident)
-        val text = describeLookAround(updated, map)
         return result(
             state,
             updated,
-            text,
+            describeLookAround(updated, map),
             "${resident.name} looked around.",
         )
     }
 
-    private fun handleCheckSelf(state: WorldState): CallResult {
-        val resident = clearActivity(state.resident)
+    private fun handleCheckBody(state: WorldState): CallResult {
+        val resident = state.resident.copy(
+            infoCallsThisTurn = state.resident.infoCallsThisTurn + "check_body",
+        )
         val updated = state.copy(resident = resident)
         return result(state, updated, describeSelf(updated), "${resident.name} checked their body.")
     }
 
-    private fun handleCheckInventory(state: WorldState): CallResult {
-        val resident = clearActivity(state.resident)
+    private fun handleCheckPack(state: WorldState): CallResult {
+        val resident = state.resident.copy(
+            infoCallsThisTurn = state.resident.infoCallsThisTurn + "check_pack",
+        )
         val updated = state.copy(resident = resident)
-        return result(state, updated, describeInventory(state), "${resident.name} checked their pack.")
+        return result(state, updated, describeInventory(updated), "${resident.name} checked their pack.")
     }
 
-    /** Resolves a walk target name: home, a node id, or a unique visible thing kind label. */
+    /**
+     * Resolves a walk target from memory: home, or a thing remembered from the last look.
+     * Live node positions never resolve a target the resident has not perceived.
+     */
     fun resolveWalkTarget(state: WorldState, raw: String): WalkTarget? {
         val clean = raw.trim()
         if (clean.isEmpty()) return null
@@ -195,16 +270,17 @@ object WorldRules {
         if (lower == "home" || lower == "shelter" || lower == "home shelter" || lower == "my home") {
             return WalkTarget(state.home, "home")
         }
-        state.nodes.firstOrNull { it.id.equals(clean, ignoreCase = true) }?.let { node ->
-            return WalkTarget(node.pos, "the ${node.kind.label}")
+        val perceived = state.resident.perception?.nodes.orEmpty()
+        perceived.firstOrNull { it.id.equals(clean, ignoreCase = true) }?.let { node ->
+            return WalkTarget(TilePos(node.x, node.y), "the ${node.kind.label}")
         }
-        val labelMatches = state.nodes.filter {
+        val labelMatches = perceived.filter {
             it.kind.label.equals(lower, ignoreCase = true) ||
                 it.kind.label.replace(" ", "_").equals(lower.replace(" ", "_"), ignoreCase = true)
         }
         if (labelMatches.size == 1) {
             val node = labelMatches.first()
-            return WalkTarget(node.pos, "the ${node.kind.label}")
+            return WalkTarget(TilePos(node.x, node.y), "the ${node.kind.label}")
         }
         return null
     }
@@ -243,7 +319,7 @@ object WorldRules {
         }
 
         val body = state.body
-        val moved = min(remainingBefore, body.walkTilesPerHour)
+        val moved = min(remainingBefore, body.walkTilesPerTurn)
         val destination = path[moved]
         var energy = resident.energy
         if (state.config.body.energyEnabled) {
@@ -262,11 +338,11 @@ object WorldRules {
         )
         val updated = state.copy(resident = movedResident)
         val text = if (arrived) {
-            "You walked to ${target.label}. ${BodySensations.short(updated)}"
+            "You walk to ${target.label}. ${BodySensations.short(updated)}"
         } else {
             val left = remainingBefore - moved
             val where = PlaceText.whereYouAre(updated, map).firstOrNull().orEmpty()
-            "You walked toward ${target.label}. $where $left ${if (left == 1) "step remains" else "steps remain"}. ${BodySensations.short(updated)}"
+            "You walk toward ${target.label}. $where $left ${if (left == 1) "step remains" else "steps remain"}. ${BodySensations.short(updated)}"
         }
         val event = if (arrived) {
             "${resident.name} walked to ${target.label}."
@@ -280,6 +356,11 @@ object WorldRules {
         val target = call.arguments.getValue("target")!!.trim()
         val count = call.arguments["count"]?.trim()?.toInt() ?: 1
         if (count < 1) return refuse(state, "The count must be at least 1.")
+        val remembered = state.resident.perception?.nodes?.firstOrNull { it.id.equals(target, ignoreCase = true) }
+            ?: return refuse(state, "You have not seen anything called \"$target\" nearby.")
+        if (!remembered.inReach) {
+            return refuse(state, "The ${remembered.kind.label} was not within reach when you last looked.")
+        }
         val node = state.nodes.firstOrNull { it.id.equals(target, ignoreCase = true) }
             ?: return refuse(state, "There is no thing called \"$target\" within reach.")
         val resident = state.resident
@@ -309,7 +390,7 @@ object WorldRules {
         val updatedNodes = state.nodes.map { if (it.id == node.id) it.copy(amount = left) else it }
         val updated = state.copy(resident = updatedResident, nodes = updatedNodes)
         val leftPhrase = if (left <= 0) "None remain." else "${item.plainCount(left).replaceFirstChar { it.uppercase() }} ${if (left == 1) "remains" else "remain"}."
-        val text = "You took ${item.plainCount(taken)} from the ${node.kind.label}. $leftPhrase ${BodySensations.short(updated)}"
+        val text = "You take ${item.plainCount(taken)} from the ${node.kind.label}. $leftPhrase ${BodySensations.short(updated)}"
         return result(
             state,
             updated,
@@ -333,7 +414,16 @@ object WorldRules {
                 hunger = (hunger - state.body.berryHungerDelta).coerceAtLeast(0)
             }
             val health = (resident.health + state.body.berryHealthDelta).coerceAtMost(100)
-            val updatedResident = resident.copy(inventory = inventory.toMap(), hunger = hunger, health = health)
+            var energy = resident.energy
+            if (state.config.body.energyEnabled) {
+                energy = (energy - state.body.eatEnergy).coerceAtLeast(0)
+            }
+            val updatedResident = resident.copy(
+                inventory = inventory.toMap(),
+                hunger = hunger,
+                health = health,
+                energy = energy,
+            )
             val updated = state.copy(resident = updatedResident)
             val text = "You ate the ${kind.label}. ${BodySensations.short(updated)}"
             return result(state, updated, text, "${resident.name} ate ${kind.label}.")
@@ -354,100 +444,74 @@ object WorldRules {
         val body = state.body
         val wasResting = resident.activity == Activity.Resting
         var energy = resident.energy
-        if (state.config.body.energyEnabled) {
-            var gain = body.restEnergyPerHour
-            if (state.config.body.hungerEnabled && resident.hunger >= body.hungerHighThreshold) {
-                gain /= 2
+        var used = resident.restGainUsed
+        if (state.config.body.energyEnabled && used < body.restMaxEnergyPerAwakePeriod) {
+            var gain = min(body.restEnergyPerTurn, body.restMaxEnergyPerAwakePeriod - used)
+            if (state.config.body.hungerEnabled && resident.hunger >= body.hungerHighThreshold) gain /= 2
+            if (gain > 0) {
+                energy = (energy + gain).coerceAtMost(100)
+                used += gain
             }
-            energy = (energy + gain).coerceAtMost(100)
         }
-        val updatedResident = resident.copy(energy = energy, activity = Activity.Resting, zeroEnergyAwakeHours = 0)
+        val updatedResident = resident.copy(
+            energy = energy,
+            activity = Activity.Resting,
+            restGainUsed = used,
+            zeroEnergyAwakeHours = 0,
+        )
         val updated = state.copy(resident = updatedResident)
-        val base = if (wasResting) "You keep resting." else "You rest for the hour."
+        val base = if (wasResting) "You keep resting." else "You rest a while."
         val text = "$base ${BodySensations.short(updated)}"
-        return result(state, updated, text, "${resident.name} rested for an hour.")
+        return result(state, updated, text, "${resident.name} rested a while.")
     }
 
-    private fun handleSleep(state: WorldState): CallResult {
+    private fun handleSleep(state: WorldState, kind: SleepKind): CallResult {
         val resident = state.resident
         val body = state.body
-        val hour = WorldClock.hourOf(state.slot)
-        val day = WorldClock.dayOf(state.slot)
-        val atHome = state.isAtHome()
-
-        if (!WorldClock.isNightSleepHour(hour)) {
-            // One hour nap by day. Wakes next hour, no ongoing activity.
-            var energy = resident.energy
-            if (state.config.body.energyEnabled) {
-                var gain = body.napEnergy
-                if (state.config.body.hungerEnabled && resident.hunger >= body.hungerHighThreshold) gain /= 2
-                energy = (energy + gain).coerceAtMost(100)
-            }
-            val updatedResident = clearActivity(resident).copy(energy = energy, zeroEnergyAwakeHours = 0)
+        if (kind == SleepKind.NAP && resident.napsSinceLongRest >= body.maxNapsBetweenLongRests) {
+            return refuse(
+                state,
+                "You have already napped twice since your last long rest. Your body will not settle for another nap.",
+            )
+        }
+        val needsCompression = resident.pendingCompression ||
+            resident.awakeTurnsSinceCompression >= body.compressionBeforeSleepTurns
+        if (needsCompression) {
+            val updatedResident = clearActivity(resident).copy(
+                pendingSleep = kind,
+                zeroEnergyAwakeHours = 0,
+            )
             val updated = state.copy(resident = updatedResident)
             return result(
                 state,
                 updated,
-                "You nap for an hour. ${BodySensations.short(updated)}",
-                "${resident.name} napped for an hour.",
+                "You stop before sleep. Your mind turns over what happened.",
+                "${resident.name} paused before sleep.",
             )
         }
+        return startSleep(state, kind)
+    }
 
-        val untilSlot = WorldClock.sleepUntilSlot(state.slot)
-        val hours = (untilSlot - state.slot).toInt().coerceAtLeast(1)
-        var energy = resident.energy
-        var healthLoss = 0
-        for (s in state.slot until untilSlot) {
-            when (WorldWeather.weatherFor(state.seed, s)) {
-                Phenomenon.RAIN -> if (state.config.body.energyEnabled) energy -= body.rainSleepEnergyPerHour
-                Phenomenon.COLD_NIGHT -> {
-                    if (state.config.body.energyEnabled) energy -= body.coldNightSleepEnergyPerHour
-                    if (!atHome) healthLoss += body.coldNightOutsideHealthPerHour
-                }
-                else -> Unit
-            }
-        }
-        if (state.config.body.energyEnabled) {
-            var base = hours * body.nightSleepEnergyPerHour
-            if (state.config.body.hungerEnabled && resident.hunger >= body.hungerHighThreshold) base /= 2
-            energy = (energy + base).coerceIn(0, 100)
-        }
-        val previousHealth = resident.health
-        val health = (previousHealth - healthLoss).coerceAtLeast(body.healthFloor)
-        val updatedResident = clearActivity(resident).copy(
-            energy = energy,
-            health = health,
+    private fun startSleep(state: WorldState, kind: SleepKind): CallResult {
+        val resident = clearActivity(state.resident)
+        val body = state.body
+        val turns = if (kind == SleepKind.NAP) body.napTurns else body.longRestTurns
+        val usedNaps = if (kind == SleepKind.NAP) resident.napsSinceLongRest + 1 else resident.napsSinceLongRest
+        val updatedResident = resident.copy(
+            activity = Activity.Sleeping(kind, turns, state.slot),
             asleep = true,
+            pendingSleep = null,
+            napsSinceLongRest = usedNaps,
             zeroEnergyAwakeHours = 0,
         )
         val updated = state.copy(resident = updatedResident)
-        val wake = String.format(Locale.US, "%02d:00", body.wakeHour)
-        val text = buildString {
-            if (atHome) {
-                append("You sleep at home in the dry shelter for $hours hours, until $wake.")
-            } else {
-                append("You sleep on the ground outside for $hours hours, until $wake.")
-            }
-            if (health < previousHealth) append(" The cold night leaves you sore.")
-            append(" ")
-            append(BodySensations.short(updated))
+        val text = if (kind == SleepKind.NAP) "You nap for a while." else "You sleep until you wake."
+        val event = if (kind == SleepKind.NAP) {
+            "${resident.name} took a nap."
+        } else {
+            "${resident.name} began a long rest."
         }
-        val event = buildString {
-            if (atHome) {
-                append("${resident.name} slept at home in the shelter for $hours hours, ${WorldClock.hourLabel(hour)} to $wake.")
-            } else {
-                append("${resident.name} slept on the ground outside for $hours hours, ${WorldClock.hourLabel(hour)} to $wake.")
-            }
-            if (health < previousHealth) append(" Health fell in the cold night.")
-        }
-        val needsJournal = resident.journaledDay != day
-        return result(
-            state,
-            updated,
-            text,
-            event,
-            startJournalTurn = needsJournal,
-        )
+        return result(state, updated, text, event)
     }
 
     private fun handleWriteJournal(state: WorldState, call: ActionCall, nowEpochMs: Long): CallResult {
@@ -456,13 +520,11 @@ object WorldRules {
         if (clean.isEmpty()) return refuse(state, "A journal entry cannot be blank.")
         val resident = state.resident
         val day = WorldClock.dayOf(state.slot)
-        if (resident.journaledDay == day) {
-            return refuse(state, "You already wrote a journal entry today.")
-        }
         val text = if (clean.length > state.body.journalMaxChars) clean.take(state.body.journalMaxChars) else clean
         val map = mapOf(state)
+        val nextCount = resident.journalCount + 1
         val entry = JournalEntry(
-            id = "journal_${state.worldId}_${resident.id}_day$day",
+            id = "journal_${state.worldId}_${resident.id}_s${state.slot}_$nextCount",
             worldId = state.worldId,
             residentId = resident.id,
             day = day,
@@ -473,11 +535,38 @@ object WorldRules {
             y = resident.y,
             place = PlaceText.placeForJournal(state, map),
         )
-        val updated = state.copy(resident = resident.copy(journaledDay = day))
+        var updatedResident = resident.copy(
+            journaledDay = day,
+            journalCount = nextCount,
+            lastCompressionSlot = state.slot,
+            awakeTurnsSinceCompression = 0,
+            pendingCompression = false,
+            infoCallsThisTurn = emptyList(),
+        )
+        var resultText = "The journal entry is written."
+        val sleepKind = resident.pendingSleep
+        if (sleepKind != null) {
+            val body = state.body
+            val turns = if (sleepKind == SleepKind.NAP) body.napTurns else body.longRestTurns
+            val usedNaps = if (sleepKind == SleepKind.NAP) {
+                updatedResident.napsSinceLongRest + 1
+            } else {
+                updatedResident.napsSinceLongRest
+            }
+            updatedResident = updatedResident.copy(
+                activity = Activity.Sleeping(sleepKind, turns, state.slot),
+                asleep = true,
+                pendingSleep = null,
+                napsSinceLongRest = usedNaps,
+                zeroEnergyAwakeHours = 0,
+            )
+            resultText += if (sleepKind == SleepKind.NAP) " You lie down for a nap." else " You lie down to sleep."
+        }
+        val updated = state.copy(resident = updatedResident)
         return result(
             state,
             updated,
-            "The journal entry is written.",
+            resultText,
             "${resident.name} wrote in the journal.",
             journalEntry = entry,
             endTurn = true,
@@ -485,53 +574,131 @@ object WorldRules {
     }
 
     /**
-     * Move the clock to the next hourly slot and apply body facts for the new hour. The caller
-     * runs an action turn when [SlotResult.actionTurnDue] is true.
+     * Move the clock to the next 15-minute turn and apply body, sleep, weather, and alert facts.
+     * The caller runs a turn when [SlotResult.actionTurnDue] is true; while asleep, turns pass
+     * with sleep recovery and no model call.
      */
     fun advanceSlot(state: WorldState): SlotResult {
-        val newSlot = state.slot + 1
+        val oldSlot = state.slot
+        val newSlot = oldSlot + 1
+        var resident = state.resident.copy(infoCallsThisTurn = emptyList())
         var s = state.copy(slot = newSlot)
-        var resident = s.resident
-        val hour = WorldClock.hourOf(newSlot)
-        val day = WorldClock.dayOf(newSlot)
         val body = s.body
-
+        val cfg = s.config
         val newEvents = ArrayList<String>()
+        val oldWeather = WorldWeather.weatherFor(s.seed, oldSlot)
+        val newWeather = WorldWeather.weatherFor(s.seed, newSlot)
+        val wet = newWeather == Phenomenon.RAIN || newWeather == Phenomenon.STORM || newWeather == Phenomenon.SNOW
+        val cold = newWeather == Phenomenon.COLD_NIGHT
         var woke = false
-        if (resident.asleep && hour == body.wakeHour) {
-            resident = resident.copy(asleep = false, activity = null, zeroEnergyAwakeHours = 0)
-            woke = true
-        }
-        if (WorldClock.isWakeSlot(newSlot)) newEvents += "Day $day begins."
-        val weather = WorldWeather.weatherFor(s.seed, newSlot)
-        if (weather != WorldWeather.weatherFor(s.seed, state.slot)) {
-            newEvents += "The weather changes to ${s.config.phenomena.labelFor(weather)}."
+
+        if (resident.asleep) {
+            val sleep = resident.activity as? Activity.Sleeping
+            if (sleep == null) {
+                resident = resident.copy(asleep = false, activity = null, restGainUsed = 0, zeroEnergyAwakeHours = 0)
+                woke = true
+            } else {
+                val atHome = s.isAtHome()
+                var recovery = if (sleep.kind == SleepKind.NAP) body.napEnergyPerTurn else body.longRestEnergyPerTurn
+                if (!atHome) {
+                    recovery -= body.sleepExposedPenaltyPerTurn
+                    if (cold) recovery -= body.sleepColdPenaltyPerTurn
+                    if (wet) recovery -= body.sleepWetPenaltyPerTurn
+                }
+                recovery = recovery.coerceAtLeast(0)
+                if (cfg.body.hungerEnabled && resident.hunger >= body.hungerHighThreshold && recovery > 0) {
+                    recovery = if (sleep.kind == SleepKind.NAP) recovery / 2 else max(1, recovery / 2)
+                }
+                var energy = resident.energy
+                if (cfg.body.energyEnabled) energy = (energy + recovery).coerceAtMost(100)
+                var healthLoss = 0
+                if (!atHome && (cold || wet) && WorldClock.isHourStart(newSlot)) {
+                    healthLoss = body.sleepExposedHealthLossPerHour
+                }
+                val health = (resident.health - healthLoss).coerceAtLeast(body.healthFloor)
+                when (sleep.kind) {
+                    SleepKind.COLLAPSE -> {
+                        val wake = !cfg.body.energyEnabled || energy >= body.collapseWakeEnergy
+                        if (wake) {
+                            val start = if (sleep.startedSlot >= 0L) sleep.startedSlot else newSlot
+                            val minutes = ((newSlot - start).coerceAtLeast(0L) * WorldClock.MINUTES_PER_TURN)
+                            resident = resident.copy(
+                                energy = energy,
+                                health = health,
+                                asleep = false,
+                                activity = null,
+                                pendingCompression = true,
+                                restGainUsed = 0,
+                                zeroEnergyAwakeHours = 0,
+                            )
+                            woke = true
+                            newEvents += "${resident.name} woke from collapse after $minutes minutes."
+                        } else {
+                            resident = resident.copy(energy = energy, health = health, activity = sleep.copy(turnsRemaining = 0))
+                        }
+                    }
+                    SleepKind.NAP, SleepKind.LONG_REST -> {
+                        val remaining = sleep.turnsRemaining - 1
+                        if (remaining <= 0) {
+                            resident = resident.copy(
+                                energy = energy,
+                                health = health,
+                                asleep = false,
+                                activity = null,
+                                restGainUsed = 0,
+                                zeroEnergyAwakeHours = 0,
+                                napsSinceLongRest = if (sleep.kind == SleepKind.LONG_REST) 0 else resident.napsSinceLongRest,
+                            )
+                            woke = true
+                            newEvents += if (sleep.kind == SleepKind.NAP) {
+                                "${resident.name} woke from a nap."
+                            } else {
+                                "${resident.name} woke from a long rest."
+                            }
+                        } else {
+                            resident = resident.copy(energy = energy, health = health, activity = sleep.copy(turnsRemaining = remaining))
+                        }
+                    }
+                }
+            }
+        } else {
+            if (cfg.body.hungerEnabled && body.hungerGainEveryTurns > 0 && newSlot % body.hungerGainEveryTurns == 0L) {
+                resident = resident.copy(hunger = (resident.hunger + body.hungerPerTurn).coerceAtMost(100))
+            }
+            if (cfg.body.energyEnabled && body.awakeEnergyDrainEveryTurns > 0 && newSlot % body.awakeEnergyDrainEveryTurns == 0L) {
+                resident = resident.copy(energy = (resident.energy - body.awakeEnergyDrain).coerceAtLeast(0))
+            }
+            resident = resident.copy(
+                known = WorldGenerator.revealKnown(resident.x, resident.y, body.sightRadius, resident.known),
+            )
+            if (cfg.body.energyEnabled && resident.energy <= 0) {
+                val atHome = s.isAtHome()
+                val place = PlaceText.placeForJournal(s.copy(resident = resident), mapOf(s))
+                val where = if (atHome) "at home" else place
+                resident = resident.copy(
+                    asleep = true,
+                    activity = Activity.Sleeping(SleepKind.COLLAPSE, 0, newSlot),
+                    zeroEnergyAwakeHours = 0,
+                )
+                newEvents += "${resident.name} collapses from weariness $where."
+            }
         }
 
-        val awake = !resident.asleep
-        if (awake) {
-            if (s.config.body.hungerEnabled) {
-                resident = resident.copy(hunger = (resident.hunger + body.hungerPerHour).coerceAtMost(100))
+        if (WorldClock.isWakeSlot(newSlot)) newEvents += "A new day begins."
+        if (newWeather != oldWeather) {
+            newEvents += "The weather changes to ${cfg.phenomena.labelFor(newWeather)}."
+        }
+
+        val alerts = ArrayList<String>()
+        if (!resident.asleep) {
+            alerts += AlertRules.bodyAlerts(state.resident, resident, body, cfg.body)
+            if (newWeather != oldWeather) {
+                alerts += AlertRules.weatherAlerts(oldWeather, newWeather, s.copy(resident = resident))
             }
-            if (s.config.body.energyEnabled) {
-                if (resident.energy == 0) {
-                    val streak = resident.zeroEnergyAwakeHours + 1
-                    val newHealth = if (streak > body.zeroEnergyHealthCap) {
-                        (resident.health - 1).coerceAtLeast(body.healthFloor)
-                    } else {
-                        resident.health
-                    }
-                    if (newHealth < resident.health) {
-                        newEvents += "${resident.name}'s health is falling after hours with no strength."
-                    }
-                    resident = resident.copy(zeroEnergyAwakeHours = streak, health = newHealth)
-                } else {
-                    resident = resident.copy(zeroEnergyAwakeHours = 0)
-                }
-            } else {
-                resident = resident.copy(zeroEnergyAwakeHours = 0)
-            }
-            resident = resident.copy(known = WorldGenerator.revealKnown(resident.x, resident.y, body.sightRadius, resident.known))
+            alerts += AlertRules.darknessAlert(oldSlot, newSlot)
+        }
+        if (alerts.isNotEmpty()) {
+            resident = resident.copy(pendingAlerts = resident.pendingAlerts + alerts)
         }
 
         s = s.copy(resident = resident)
@@ -539,7 +706,7 @@ object WorldRules {
             val id = s.nextEventId
             s = s.copy(nextEventId = id + 1, events = s.events + PublicEvent(id, newSlot, text))
         }
-        return SlotResult(state = s, actionTurnDue = awake, woke = woke)
+        return SlotResult(state = s, actionTurnDue = !resident.asleep, woke = woke)
     }
 
     /** Marks all current public events as shown, so the next prompt lists only newer ones. */
@@ -552,19 +719,6 @@ object WorldRules {
     // -----------------------------------------------------------------------------------------
     // Descriptive replies. These report facts and sensations only, never advice or a goal.
     // -----------------------------------------------------------------------------------------
-
-    private fun visibleNodes(state: WorldState, max: Int = 12): List<ResourceNode> {
-        val resident = state.resident
-        val radius = state.body.sightRadius
-        return state.nodes
-            .filter {
-                val dx = it.x - resident.x
-                val dy = it.y - resident.y
-                dx * dx + dy * dy <= radius * radius
-            }
-            .sortedWith(compareBy({ max(abs(it.x - resident.x), abs(it.y - resident.y)) }, { it.id }))
-            .take(max)
-    }
 
     fun activityLine(state: WorldState, map: WorldMap = mapOf(state)): String? = when (val activity = state.resident.activity) {
         Activity.Resting -> "You are resting. Any other action ends the rest."
@@ -583,37 +737,34 @@ object WorldRules {
             }
             "You are walking to $targetName.$remain Any other action stops the walk where you are."
         }
+        is Activity.Sleeping -> when (activity.kind) {
+            SleepKind.NAP -> "You are napping."
+            SleepKind.LONG_REST -> "You are sleeping."
+            SleepKind.COLLAPSE -> "You are collapsed in sleep."
+        }
         null -> null
     }
 
+    /** Look result: place, nearby things without use-labels, light, and weather on skin. */
     fun describeLookAround(state: WorldState, map: WorldMap = mapOf(state)): String {
-        val resident = state.resident
-        val hour = WorldClock.hourOf(state.slot)
-        val weather = state.config.phenomena.labelFor(WorldWeather.weatherAt(state))
         return buildString {
             appendLine("WHERE YOU ARE")
             PlaceText.whereYouAre(state, map).forEach { appendLine(it) }
-            appendLine("${WorldClock.clockLabel(state.slot)} (${WorldClock.periodLabel(hour)}). Weather: $weather.")
-            activityLine(state, map)?.let { appendLine(it) }
+            appendLine(SkyText.lightLine(state))
+            SkyText.weatherOnSkinLines(state).forEach { appendLine(it) }
             appendLine("WHAT YOU SEE")
             val lines = visibleNodes(state).map { PlaceText.nodeLine(state, it) }
             if (lines.isEmpty()) appendLine("- Nothing comes into view.") else lines.forEach { appendLine("- $it") }
-            append(BodySensations.lines(state).joinToString("\n"))
-            appendLine()
-            append(describeInventory(state))
-        }
+        }.trimEnd()
     }
 
-    /** Sensations, place, activity, and pack in plain words. No numbers. */
+    /** Body sensations and current activity in plain words. No numbers, no clock. */
     fun describeSelf(state: WorldState): String {
         val map = mapOf(state)
         return buildString {
             BodySensations.lines(state).forEach { appendLine(it) }
-            PlaceText.whereYouAre(state, map).firstOrNull()?.let { appendLine(it) }
-            val activity = activityLine(state, map)
-            appendLine(activity ?: "You are standing.")
-            append(describeInventory(state))
-        }
+            activityLine(state, map)?.let { appendLine(it) }
+        }.trimEnd()
     }
 
     /** Plain counted inventory words, such as "2 berries, 1 piece of wood". No raw ids. */
@@ -632,4 +783,26 @@ object WorldRules {
     }
 
     fun describeInventory(state: WorldState): String = "You are carrying: ${inventorySummary(state)}."
+
+    /** Current perception and body for a compression prompt. No clock numbers. */
+    fun perceptionAndBodyLines(state: WorldState, map: WorldMap = mapOf(state)): List<String> {
+        val lines = ArrayList<String>()
+        lines += "BODY"
+        lines += BodySensations.lines(state)
+        lines += "IN YOUR PACK"
+        lines += describeInventory(state)
+        lines += "WHERE YOU ARE"
+        lines += PlaceText.whereYouAre(state, map)
+        lines += SkyText.lightLine(state)
+        lines += SkyText.weatherOnSkinLines(state)
+        activityLine(state, map)?.let { lines += it }
+        lines += "WHAT YOU SEE"
+        val nearby = visibleNodes(state)
+        if (nearby.isEmpty()) {
+            lines += "- Nothing comes into view."
+        } else {
+            nearby.forEach { lines += "- ${PlaceText.nodeLine(state, it)}" }
+        }
+        return lines
+    }
 }
