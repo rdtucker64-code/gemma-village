@@ -1,5 +1,7 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.BodyRuleConfig
+
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.ConversationFrame
 import com.gemmavillage.core.prompt.EnvironmentUpdate
@@ -47,9 +49,9 @@ class UpdateVoiceComparisonTest {
             act("I walk to the moon.", "walk_to", mapOf("target" to "moon")),
             act("I eat the berries.", "eat", mapOf("item" to "berries")),
             act("I rest.", "rest"),
-            act("I take a nap.", "nap"),
+            act("I sleep.", "sleep"),
             act(journalText, "write_journal", mapOf("entry" to journalText)),
-            act("I take a nap.", "nap"),
+            act("I sleep.", "sleep"),
             act("I do nothing.", "do_nothing"),
             act("I rest.", "rest"),
         )
@@ -111,7 +113,7 @@ class UpdateVoiceComparisonTest {
     )
 
     private fun initialState(): WorldState {
-        val base = WorldGenerator.create("test_village", WorldKind.TEST, 7L)
+        val base = WorldGenerator.create("test_village", WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
         // Same starting state for all three voices: hunger 49 so one threshold alert fires
         // inside the first three updates when the third reply advances time to slot 2.
         return base.copy(resident = base.resident.copy(hunger = 49))
@@ -221,23 +223,23 @@ class UpdateVoiceComparisonTest {
         assertTrue(seedFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         assertFalse(seedFirst.text.contains("Other residents cannot read my journal"))
         assertFalse("First-person seed differs from second person", seedFirst.text == seedSecond.text)
-        assertTrue("Name-addressed First update prefix", named.session.updates[0].startsWith("RESULT\nCalla — WHERE YOU ARE"))
+        assertTrue("Name-addressed First update prefix", named.session.updates[0].startsWith("Result\nCalla — Where you are"))
 
         val u = results.associate { it.voice to it.session.updates.take(3) }
-        assertTrue(u.getValue(SECOND_PERSON)[0].startsWith("RESULT\nWHERE YOU ARE\nYou are in a dry shelter in a meadow."))
-        assertTrue(u.getValue(SECOND_PERSON)[1].startsWith("RESULT\nYou take 2 berries from the berry bush."))
-        assertTrue(u.getValue(SECOND_PERSON)[2].startsWith("RESULT\nYou stay still. Nothing happens."))
+        assertTrue(u.getValue(SECOND_PERSON)[0].startsWith("Result\nWhere you are\nYou are in a dry shelter in a meadow."))
+        assertTrue(u.getValue(SECOND_PERSON)[1].startsWith("Result\nYou take 2 berries from the berry bush."))
+        assertTrue(u.getValue(SECOND_PERSON)[2].startsWith("Result\nYou stay still. Nothing happens."))
         assertTrue(u.getValue(SECOND_PERSON)[2].contains("- Your stomach feels empty."))
 
-        assertTrue(u.getValue(NAME_ADDRESSED)[0].startsWith("RESULT\nCalla — WHERE YOU ARE\nYou are in a dry shelter in a meadow."))
-        assertTrue(u.getValue(NAME_ADDRESSED)[1].startsWith("RESULT\nCalla — you take 2 berries from the berry bush."))
-        assertTrue(u.getValue(NAME_ADDRESSED)[2].startsWith("RESULT\nCalla — you stay still. Nothing happens."))
+        assertTrue(u.getValue(NAME_ADDRESSED)[0].startsWith("Result\nCalla — Where you are\nYou are in a dry shelter in a meadow."))
+        assertTrue(u.getValue(NAME_ADDRESSED)[1].startsWith("Result\nCalla — you take 2 berries from the berry bush."))
+        assertTrue(u.getValue(NAME_ADDRESSED)[2].startsWith("Result\nCalla — you stay still. Nothing happens."))
         assertTrue(u.getValue(NAME_ADDRESSED)[2].contains("- Calla — your stomach feels empty."))
 
-        assertTrue(u.getValue(FIRST_PERSON)[0].startsWith("RESULT\nWHERE I AM\nI am in a dry shelter in a meadow."))
+        assertTrue(u.getValue(FIRST_PERSON)[0].startsWith("Result\nWhere I am\nI am in a dry shelter in a meadow."))
         assertTrue(u.getValue(FIRST_PERSON)[0].contains("- I see a berry bush "))
-        assertTrue(u.getValue(FIRST_PERSON)[1].startsWith("RESULT\nI take 2 berries from the berry bush."))
-        assertTrue(u.getValue(FIRST_PERSON)[2].startsWith("RESULT\nI stay still. Nothing happens."))
+        assertTrue(u.getValue(FIRST_PERSON)[1].startsWith("Result\nI take 2 berries from the berry bush."))
+        assertTrue(u.getValue(FIRST_PERSON)[2].startsWith("Result\nI stay still. Nothing happens."))
         assertTrue(u.getValue(FIRST_PERSON)[2].contains("- My stomach feels empty."))
         assertTrue("No second-person leftovers in first three updates", u.getValue(FIRST_PERSON).all { ResidentVoice.leftoverSecondPerson(it).isEmpty() })
 
@@ -250,8 +252,8 @@ class UpdateVoiceComparisonTest {
         assertTrue(compFirst.text.contains("\nWhat happened, and what do I want to remember?\n"))
         assertFalse(compFirst.text.contains("What happened, and what do you want to remember?"))
         assertTrue(compFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
-        assertTrue(compFirst.text.contains("OWN JOURNAL"))
-        assertTrue(compFirst.text.startsWith("HOW THINGS WORK\nTime passes because I act."))
+        assertTrue(compFirst.text.contains("I wrote down (other residents cannot read this)"))
+        assertTrue(compFirst.text.startsWith("How things work\nTime passes because I act."))
         assertEquals("I am awake.", compFirst.triggerText)
         assertEquals("Calla, you are awake.", compNamed.triggerText)
 

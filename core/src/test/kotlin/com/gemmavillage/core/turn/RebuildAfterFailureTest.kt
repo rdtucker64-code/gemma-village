@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.ConversationFrame
 import com.gemmavillage.core.prompt.EnvironmentUpdate
@@ -171,7 +172,7 @@ class RebuildAfterFailureTest {
 
     @Test
     fun scriptedRunWithForcedMidWindowFailuresRebuildsWithPriorToolCallsAndContinues() {
-        var state = WorldGenerator.create("test_village", WorldKind.TEST, 7L)
+        var state = WorldGenerator.create("test_village", WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
         val session = RebuildingSession()
         val loop = TurnLoop()
         val calls = listOf(

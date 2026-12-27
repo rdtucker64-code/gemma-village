@@ -44,7 +44,7 @@ class ResidentVoiceTest {
         )
         assertEquals("You take 1 stone.", update.result)
         assertEquals(listOf("Your stomach feels hollow."), update.alerts)
-        assertEquals("RESULT\nYou take 1 stone.\n\nALERTS\n- Your stomach feels hollow.", update.text)
+        assertEquals("Result\nYou take 1 stone.\n\nAlerts\n- Your stomach feels hollow.", update.text)
     }
 
     @Test
@@ -55,9 +55,9 @@ class ResidentVoiceTest {
         val blocked = ResidentVoice.residentText("You are asleep.", NAME_ADDRESSED, "Calla")
         assertEquals("Calla — you are asleep.", blocked)
         assertEquals("Calla — there is no place called \"moon\" that you know.", ResidentVoice.residentText("There is no place called \"moon\" that you know.", NAME_ADDRESSED, "Calla"))
-        assertEquals("Calla — you wake from your nap.", ResidentVoice.residentText("You wake from your nap.", NAME_ADDRESSED, "Calla"))
-        val look = ResidentVoice.residentText("WHERE YOU ARE\nYou are in a dry shelter in a meadow.\n\nWHAT YOU SEE\n- A berry bush is at your feet, with 2 berries. Its name is berry_bush_1.", NAME_ADDRESSED, "Calla")
-        assertTrue(look.startsWith("Calla — WHERE YOU ARE\nYou are in a dry shelter in a meadow."))
+        assertEquals("Calla — you wake from your sleep.", ResidentVoice.residentText("You wake from your sleep.", NAME_ADDRESSED, "Calla"))
+        val look = ResidentVoice.residentText("Where you are\nYou are in a dry shelter in a meadow.\n\nWhat you see\n- A berry bush is at your feet, with 2 berries. Its name is berry_bush_1.", NAME_ADDRESSED, "Calla")
+        assertTrue(look.startsWith("Calla — Where you are\nYou are in a dry shelter in a meadow."))
         assertTrue("Name-addressed keeps second-person wording inside look blocks", look.contains("You are in a dry shelter"))
 
         val st = state().resident
@@ -67,7 +67,7 @@ class ResidentVoiceTest {
         )
         assertEquals("Calla — you take 1 stone. None remain.", update.result)
         assertEquals(listOf("Calla — your stomach feels hollow."), update.alerts)
-        assertEquals("RESULT\nCalla — you take 1 stone. None remain.\n\nALERTS\n- Calla — your stomach feels hollow.", update.text)
+        assertEquals("Result\nCalla — you take 1 stone. None remain.\n\nAlerts\n- Calla — your stomach feels hollow.", update.text)
     }
 
     @Test
@@ -98,13 +98,14 @@ class ResidentVoiceTest {
         assertEquals("I take 1 stone. My stomach feels hollow.", ResidentVoice.residentText("You take 1 stone. Your stomach feels hollow.", FIRST_PERSON, "Calla"))
         assertEquals("I ate the berries. The hollow feeling eases a little.", ResidentVoice.residentText("You ate the berries. The hollow feeling eases a little.", FIRST_PERSON, "Calla"))
         assertEquals("I bite the wood. It is hard; my teeth do not break it. It stays in my pack.", ResidentVoice.residentText("You bite the wood. It is hard; your teeth do not break it. It stays in your pack.", FIRST_PERSON, "Calla"))
-        assertEquals("I lie down for a nap. I wake from my nap. A little strength returns.", ResidentVoice.residentText("You lie down for a nap. You wake from your nap. A little strength returns.", FIRST_PERSON, "Calla"))
-        assertEquals("I wake from my sleep. The light has changed. My strength has returned.", ResidentVoice.residentText("You wake from your sleep. The light has changed. Your strength has returned.", FIRST_PERSON, "Calla"))
+        assertEquals("I lie down to sleep. I wake from my sleep. A little energy returns.", ResidentVoice.residentText("You lie down to sleep. You wake from your sleep. A little energy returns.", FIRST_PERSON, "Calla"))
+        assertEquals("I wake from my sleep. The light has changed. My energy has returned.", ResidentVoice.residentText("You wake from your sleep. The light has changed. Your energy has returned.", FIRST_PERSON, "Calla"))
 
         assertEquals("My stomach feels hollow.", ResidentVoice.residentText("Your stomach feels hollow.", FIRST_PERSON, "Calla"))
         assertEquals("I feel a little tired.", ResidentVoice.residentText("You feel a little tired.", FIRST_PERSON, "Calla"))
         assertEquals("My limbs feel very heavy. My eyes keep closing.", ResidentVoice.residentText("Your limbs feel very heavy. Your eyes keep closing.", FIRST_PERSON, "Calla"))
-        assertEquals("My legs will not carry me. I have no strength to walk.", ResidentVoice.residentText("Your legs will not carry you. You have no strength to walk.", FIRST_PERSON, "Calla"))
+        assertEquals("My legs will not carry me. I have no energy to walk.", ResidentVoice.residentText("Your legs will not carry you. You have no energy to walk.", FIRST_PERSON, "Calla"))
+        assertEquals("My body will not settle.", ResidentVoice.residentText("Your body will not settle.", FIRST_PERSON, "Calla"))
         assertEquals("I am asleep.", ResidentVoice.residentText("You are asleep.", FIRST_PERSON, "Calla"))
         assertEquals("There is no place called \"moon\" that I know.", ResidentVoice.residentText("There is no place called \"moon\" that you know.", FIRST_PERSON, "Calla"))
         assertEquals("The berry bush was not within reach when I last looked.", ResidentVoice.residentText("The berry bush was not within reach when you last looked.", FIRST_PERSON, "Calla"))
@@ -117,10 +118,10 @@ class ResidentVoiceTest {
     fun firstPersonLookResultUsesOwnExperienceAndNoSecondPersonLeftovers() {
         val base = state()
         val look = WorldRules.apply(base, TurnKind.ACTION, ActionCall("look_around", emptyMap()))
-        assertTrue(look.resultText.startsWith("WHERE YOU ARE"))
+        assertTrue(look.resultText.startsWith("Where you are"))
         val voiced = ResidentVoice.toFirstPerson(look.resultText)
-        assertTrue(voiced.startsWith("WHERE I AM\nI am in a dry shelter in a meadow."))
-        assertTrue(voiced.contains("WHAT I SEE"))
+        assertTrue(voiced.startsWith("Where I am\nI am in a dry shelter in a meadow."))
+        assertTrue(voiced.contains("What I see"))
         assertTrue("Look node line becomes I see: $voiced", voiced.contains("- I see a berry bush "))
         assertTrue(voiced.contains("Its name is berry_bush_1."))
         assertNoLeftover(voiced)
@@ -135,7 +136,7 @@ class ResidentVoiceTest {
         val voiceHunger = ResidentVoice.toFirstPerson(WorldRules.apply(hungry, TurnKind.ACTION, ActionCall("check_body", emptyMap())).resultText)
         assertTrue(voiceHunger.contains("My stomach feels empty."))
         assertNoLeftover(voiceHunger)
-        val tired = base.copy(resident = base.resident.copy(energy = 65))
+        val tired = base.copy(resident = base.resident.copy(energy = 50))
         val voiceEnergy = ResidentVoice.toFirstPerson(WorldRules.apply(tired, TurnKind.ACTION, ActionCall("check_body", emptyMap())).resultText)
         assertTrue(voiceEnergy.contains("I feel a little tired."))
         assertNoLeftover(voiceEnergy)
@@ -155,15 +156,21 @@ class ResidentVoiceTest {
         val starved = base.copy(resident = base.resident.copy(energy = 0))
         val refusal = WorldRules.apply(starved, TurnKind.ACTION, ActionCall("walk_to", mapOf("target" to "shelter")))
         assertTrue(refusal.resultText.startsWith("Your legs will not carry you."))
-        assertEquals("My legs will not carry me. I have no strength to walk.", ResidentVoice.toFirstPerson(refusal.resultText))
+        assertEquals("My legs will not carry me. I have no energy to walk.", ResidentVoice.toFirstPerson(refusal.resultText))
 
-        val sleeping = WorldRules.apply(base, TurnKind.ACTION, ActionCall("nap", emptyMap()))
+        val readyForSleep = base.copy(resident = base.resident.copy(energy = 40))
+        val sleeping = WorldRules.apply(readyForSleep, TurnKind.ACTION, ActionCall("sleep", emptyMap()))
         assertTrue(sleeping.applied && sleeping.state.resident.asleep)
         val wake = WorldRules.completeSleep(sleeping.state)
-        assertTrue("Wake text: ${wake.resultText}", wake.resultText.startsWith("You wake from your nap."))
+        assertTrue("Wake text: ${wake.resultText}", wake.resultText.startsWith("You wake from your sleep."))
         val voiced = ResidentVoice.toFirstPerson(wake.resultText)
-        assertTrue(voiced.startsWith("I wake from my nap."))
+        assertTrue(voiced.startsWith("I wake from my sleep."))
         assertNoLeftover(voiced)
+
+        val refusedRest = WorldRules.apply(base, TurnKind.ACTION, ActionCall("rest", emptyMap()))
+        assertFalse(refusedRest.applied)
+        assertEquals("Your body will not settle.", refusedRest.resultText)
+        assertEquals("My body will not settle.", ResidentVoice.toFirstPerson(refusedRest.resultText))
     }
 
     @Test
@@ -184,7 +191,9 @@ class ResidentVoiceTest {
         assertEquals("You are awake.", seedSecond.triggerText)
         assertEquals("Calla, you are awake.", seedName.triggerText)
         assertEquals("I am awake.", seedFirst.triggerText)
-        assertTrue(seedFirst.text.startsWith("My name is Calla.\n\nHOW THINGS WORK\n"))
+        assertTrue(seedFirst.text.startsWith("My name is Calla.\n\nHow things work\n"))
+        assertTrue("First-person journal header", seedFirst.text.contains("I wrote down (other residents cannot read this)"))
+        assertTrue("Past marker stays a fixed literal", seedFirst.text.contains("Earlier you wrote:"))
         assertTrue(seedFirst.text.contains("Time passes because I act. Each action takes a while."))
         assertTrue(seedFirst.text.contains("- I am not in the middle of anything."))
         assertTrue(seedFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
@@ -225,8 +234,8 @@ class ResidentVoiceTest {
         val fuzzyName = ResidentPrompts.buildSeedFrame(base, emptyList(), ResidentActionFormat.FUZZY_TEXT, NAME_ADDRESSED)
         val fuzzyFirst = ResidentPrompts.buildSeedFrame(base, emptyList(), ResidentActionFormat.FUZZY_TEXT, FIRST_PERSON)
         assertEquals(fuzzySecond.text, fuzzyName.text)
-        assertTrue(fuzzyFirst.text.contains("HOW YOU ACT\nI act by writing what I do in plain words at the start of my reply."))
-        assertTrue(fuzzyFirst.text.contains("I can write: look, check body, check pack, walk, take, eat, rest, nap, sleep, do nothing."))
+        assertTrue(fuzzyFirst.text.contains("How I act\nI act by writing what I do in plain words at the start of my reply."))
+        assertTrue(fuzzyFirst.text.contains("I can write: look, check body, check pack, walk, take, eat, rest, sleep, do nothing."))
         assertTrue(fuzzyFirst.text.contains("If I write something that cannot be done here, nothing happens."))
         assertEquals("Write my journal entry in plain words in my reply.", ResidentVoice.frameText(ResidentPrompts.FUZZY_JOURNAL_LINE, FIRST_PERSON))
         assertEquals("Write your journal entry in plain words in your reply.", ResidentVoice.frameText(ResidentPrompts.FUZZY_JOURNAL_LINE, NAME_ADDRESSED))

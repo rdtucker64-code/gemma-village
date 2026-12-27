@@ -89,7 +89,7 @@ data class PromptConfig(
         const val DEFAULT_HONESTY_LINE = "Other residents cannot read your journal. Someone outside this place can."
 
         val ACTION_VERB_CATALOG: List<String> = listOf(
-            "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "nap", "sleep", "do_nothing",
+            "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep", "do_nothing",
         )
         val JOURNAL_VERB_CATALOG: List<String> = listOf("write_journal")
         val ALL_OFFERABLE: List<String> = ACTION_VERB_CATALOG + JOURNAL_VERB_CATALOG
@@ -105,7 +105,6 @@ data class PromptConfig(
             "take" to "take",
             "eat" to "eat",
             "rest" to "rest",
-            "nap" to "nap",
             "sleep" to "sleep",
             "do_nothing" to "do nothing",
             "write_journal" to "write journal",

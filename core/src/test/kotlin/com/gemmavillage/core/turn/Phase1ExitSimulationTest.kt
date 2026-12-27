@@ -1,6 +1,7 @@
 package com.gemmavillage.core.turn
 
 import com.gemmavillage.core.config.WorldConfig
+import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.FrameKind
 import com.gemmavillage.core.prompt.PromptBudget
@@ -55,7 +56,7 @@ class Phase1ExitSimulationTest {
 
     private class SimStore {
         val worldId = "test_village"
-        var state: WorldState = WorldGenerator.create(worldId, WorldKind.TEST, 7L)
+        var state: WorldState = WorldGenerator.create(worldId, WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
         var lastProcessedSlot: Long = -1L
         var clockMs: Long = 1_000_000L
         val journals = ArrayList<JournalEntry>()
@@ -355,7 +356,7 @@ class Phase1ExitSimulationTest {
         val midWindow = capture.midWindowPrompt!!
         val compressionPrompt = capture.compressionPrompt!!
         val residentName = store.state.resident.name
-        assertTrue(seedPrompt.startsWith("Your name is $residentName.\n\nHOW THINGS WORK\n"))
+        assertTrue(seedPrompt.startsWith("Your name is $residentName.\n\nHow things work\n"))
         assertEquals("Name is stated once in the seed frame", 1, Regex("Your name is ").findAll(seedPrompt).count())
         assertTrue(seedPrompt.contains("Other residents cannot read your journal. Someone outside this place can."))
         assertTrue(seedPrompt.endsWith("Choose a tool to use."))
@@ -367,10 +368,10 @@ class Phase1ExitSimulationTest {
         assertFalse(seedPrompt.any { it.isDigit() })
         assertTrue(midWindow.contains("ADDED ROLE.TOOL ENVIRONMENT MESSAGE"))
         val added = midWindow.substringAfter("--- ADDED ROLE.TOOL ENVIRONMENT MESSAGE (only added tokens for this turn) ---\n")
-        assertTrue(added.startsWith("RESULT\n"))
-        assertFalse(added.contains("HOW THINGS WORK"))
-        assertFalse(added.contains("OWN JOURNAL"))
-        assertTrue(compressionPrompt.contains("SINCE YOU LAST REMEMBERED"))
+        assertTrue(added.startsWith("Result\n"))
+        assertFalse(added.contains("How things work"))
+        assertFalse(added.contains("You wrote down"))
+        assertTrue(compressionPrompt.contains("Since you last remembered"))
         assertTrue(compressionPrompt.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
         assertFalse(compressionPrompt.contains("Call exactly one tool now."))
         assertFalse(compressionPrompt.contains("shelter is dry", ignoreCase = true))
@@ -379,7 +380,7 @@ class Phase1ExitSimulationTest {
         assertFalse("Compression prompt has no numeric body stats", compressionPrompt.contains("/100"))
         assertFalse("Compression prompt has no clock labels", Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(compressionPrompt))
         assertNotNull(capture.firstLookResult)
-        assertTrue(capture.firstLookResult!!.contains("WHERE YOU ARE"))
+        assertTrue(capture.firstLookResult!!.contains("Where you are"))
         assertTrue(capture.firstLookResult!!.contains("You are in a dry shelter"))
         assertFalse(capture.firstLookResult!!.contains("home", ignoreCase = true))
 

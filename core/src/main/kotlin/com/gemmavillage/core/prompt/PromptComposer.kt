@@ -37,7 +37,7 @@ data class PromptSections(
 object PromptComposer {
     const val MORNING_QUESTION = "What do you do?"
     const val EVENING_QUESTION = "What happened, and what do you want to remember?"
-    const val JOURNAL_HEADER = "OWN JOURNAL (other residents cannot read this)"
+    const val JOURNAL_HEADER = "You wrote down (other residents cannot read this)"
 
     fun morning(config: WorldConfig, sections: PromptSections): String =
         compose(config, sections, MORNING_QUESTION)
@@ -47,7 +47,7 @@ object PromptComposer {
 
     private fun compose(config: WorldConfig, sections: PromptSections, question: String): String =
         buildString {
-            appendLine("WORLD RULES")
+            appendLine("World rules")
             if (sections.worldRules.isEmpty()) {
                 appendLine("(none)")
             } else {
@@ -55,7 +55,7 @@ object PromptComposer {
             }
             appendLine()
 
-            appendLine("BODY")
+            appendLine("Body")
             val bodyLines = ArrayList<String>()
             val thresholds = BodyRuleConfig()
             if (config.body.energyEnabled) {
@@ -68,7 +68,7 @@ object PromptComposer {
             if (bodyLines.isEmpty()) appendLine("(nothing feels wrong)") else bodyLines.forEach { appendLine(it) }
             appendLine()
 
-            appendLine("TOOLS")
+            appendLine("Tools")
             if (sections.tools.isEmpty()) {
                 appendLine("(none)")
             } else {
@@ -76,7 +76,7 @@ object PromptComposer {
             }
             appendLine()
 
-            appendLine("PERCEPTION")
+            appendLine("Perception")
             appendLine("Time of day: ${if (sections.isNight) "night" else "day"}")
             appendLine("Weather: ${config.phenomena.labelFor(sections.weather)}")
             sections.perception.forEach { appendLine("- $it") }

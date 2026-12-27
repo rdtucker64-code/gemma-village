@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.Phenomenon
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.FrameKind
@@ -22,7 +23,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TurnLoopTest {
-    private fun world(): WorldState = WorldGenerator.create("test_world", WorldKind.TEST, 7L)
+    // Legacy loop-mechanics tests use rest as a generic action; keep the rest gate out of
+    // their way. The gate itself is covered in WorldRulesTest and Phase2ARoundTest.
+    private fun world(): WorldState = WorldGenerator.create("test_world", WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
 
     private fun spec(state: WorldState, kind: TurnKind = TurnKind.ACTION): TurnSpec = TurnSpec(
         turnId = "t_test_s${state.slot}_${kind.name.lowercase()}_${state.resident.replyCount}",
@@ -86,8 +89,8 @@ class TurnLoopTest {
         assertEquals("Rules and seed are not resent", 1, session.startCount)
         assertEquals(1, session.sendCount)
         assertEquals(1, session.frames.size)
-        assertEquals("RESULT\nYou rest a while.", session.updates.single().text)
-        for (forbidden in listOf("HOW THINGS WORK", "OWN JOURNAL", "NOW", "You are not in the middle", "You feel strong")) {
+        assertEquals("Result\nYou rest a while.", session.updates.single().text)
+        for (forbidden in listOf("How things work", "You wrote down", "Right now", "You are not in the middle", "You feel strong")) {
             assertFalse("Per-turn update must not repeat seed content: $forbidden", session.updates.single().text.contains(forbidden))
         }
         assertEquals(first.state.slot + 1, second.state.slot)
@@ -114,7 +117,7 @@ class TurnLoopTest {
         assertEquals(1, look.state.resident.consecutiveInfoReplies)
         assertTrue(look.lookedAround)
         assertEquals("seed", look.conversationMode)
-        assertTrue(look.state.resident.pendingResult.contains("WHERE YOU ARE"))
+        assertTrue(look.state.resident.pendingResult.contains("Where you are"))
         val lookUpdateText = look.state.resident.pendingResult
 
         session.enqueue(ActionCall("take", mapOf("target" to "berry_bush_1", "count" to "2")), thought = "I will take berries.")
@@ -123,7 +126,7 @@ class TurnLoopTest {
         assertEquals(TurnPolicy.END_ACTION_APPLIED, take.endReason)
         assertEquals(1, session.startCount)
         assertEquals(1, session.sendCount)
-        assertEquals("RESULT\n$lookUpdateText", session.updates.single().text)
+        assertEquals("Result\n$lookUpdateText", session.updates.single().text)
         assertEquals(15, take.timeAdvancedMinutes)
         assertEquals(base.slot + 1, take.state.slot)
         assertEquals(2, take.state.resident.inventory["berries"])
@@ -191,11 +194,9 @@ class TurnLoopTest {
     private fun TurnOutcome.resultOrPendingResult(): String = state.resident.pendingResult.ifBlank { callResult?.resultText.orEmpty() }
 
     @Test
-    fun napIsOfferedAlongsideSleepAndResolvesToWakeInOneGeneration() {
+    fun napIsGoneFromOfferedSetWhileRestAndSleepStayOffered() {
         val base = world()
-        val quiet = quietSlot(7L, base.body.napTurns) { it != Phenomenon.STORM }
         val state = base.copy(
-            slot = quiet - 1,
             resident = base.resident.copy(
                 energy = 40,
                 hunger = 20,
@@ -207,20 +208,13 @@ class TurnLoopTest {
         val session = PersistentTestSession()
         session.enqueue(ActionCall("nap", emptyMap()), thought = "I choose a short nap.")
         val outcome = run(state, session)
-        assertFalse(outcome.failed)
-        assertEquals(1, session.startCount)
-        assertEquals(1, session.replies.size)
-        assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
-        val offered = session.frames.single().options.offeredTools
-        assertTrue("nap is offered in the stable action set", "nap" in offered)
+        assertTrue("Unknown nap call fails cleanly instead of applying", outcome.failed)
+        val offered = session.frames.first().options.offeredTools
+        assertFalse("nap is not offered in the stable action set", "nap" in offered)
+        assertTrue("rest stays offered in the stable action set", "rest" in offered)
         assertTrue("sleep stays offered in the stable action set", "sleep" in offered)
-        assertFalse(outcome.state.resident.asleep)
-        assertEquals(state.slot + base.body.napTurns, outcome.state.slot)
-        assertEquals(base.body.napTurns * 15, outcome.timeAdvancedMinutes)
-        assertEquals("nap complete", outcome.wakeReason)
-        assertEquals(1, outcome.state.resident.napsSinceLongRest)
-        assertTrue(outcome.state.resident.pendingResult.contains("You wake from your nap."))
-        assertFalse(outcome.state.resident.pendingResult.any { it.isDigit() })
+        assertFalse("Unknown nap call does not start sleep", outcome.state.resident.asleep)
+        assertEquals("Nap call changes nothing", state.slot, outcome.state.slot)
     }
 
     @Test
@@ -251,7 +245,7 @@ class TurnLoopTest {
         assertTrue(outcome.state.resident.pendingResult.contains("You wake from your sleep."))
         assertFalse(outcome.state.resident.pendingResult.any { it.isDigit() })
         assertTrue(outcome.state.events.any { "woke from a long rest" in it.text })
-        assertEquals("Long rest resets the nap cap", 0, outcome.state.resident.napsSinceLongRest)
+        assertFalse(outcome.state.resident.pendingResult.contains("nap", ignoreCase = true))
         assertEquals(1, outcome.windowReplies)
     }
 
@@ -316,7 +310,7 @@ class TurnLoopTest {
         val compressionText = session.frames[0].text
         assertTrue(compressionText.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
         assertFalse(compressionText.contains("Call exactly one tool now."))
-        assertTrue(compressionText.contains("SINCE YOU LAST REMEMBERED"))
+        assertTrue(compressionText.contains("Since you last remembered"))
         assertTrue(compressionText.contains("You take 2 berries from the berry bush."))
         assertFalse(compressionText.contains("DETAIL_NOT_IN_NEW_SEED"))
         assertEquals(TurnPolicy.END_JOURNAL_WRITTEN, compressed.endReason)
@@ -343,12 +337,12 @@ class TurnLoopTest {
         assertEquals(2, session.frames.size)
         assertEquals(FrameKind.SEED, session.frames[1].kind)
         val seedText = session.frames[1].text
-        assertTrue(seedText.contains("HOW THINGS WORK"))
+        assertTrue(seedText.contains("How things work"))
         assertTrue(seedText.contains("I remember picking berries at the shelter."))
-        assertTrue(seedText.contains("NOW"))
+        assertTrue(seedText.contains("Right now"))
         assertFalse("No pre-compression detail except through her entry", seedText.contains("You take 2 berries from the berry bush."))
         assertFalse(seedText.contains("DETAIL_NOT_IN_NEW_SEED"))
-        assertFalse(seedText.contains("SINCE YOU LAST REMEMBERED"))
+        assertFalse(seedText.contains("Since you last remembered"))
         assertEquals(1, next.windowReplies)
         assertEquals(next.contextSeedTokens, next.contextTotalTokens - next.contextReplyTokens)
     }
@@ -610,7 +604,7 @@ class TurnLoopTest {
         assertFalse(frame.text.contains("Call exactly one tool now."))
         assertEquals(
             "Tool list stays complete so calling stays reliable",
-            setOf("look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "nap", "sleep", "do_nothing"),
+            setOf("look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep", "do_nothing"),
             frame.options.offeredTools,
         )
         assertEquals(frame.text, outcome.promptSentText)
@@ -642,7 +636,7 @@ class TurnLoopTest {
         assertEquals("update", second.conversationMode)
         assertEquals(session.updates.single().text, second.promptSentText)
         assertEquals("", second.triggerText)
-        assertTrue(second.promptSentText.startsWith("RESULT\n"))
+        assertTrue(second.promptSentText.startsWith("Result\n"))
     }
 
     @Test
@@ -700,7 +694,7 @@ class TurnLoopTest {
     }
 
     @Test
-    fun spentNapResolvesAsLongRestInOneGenerationAndInterruptsLikeSleep() {
+    fun spentRestResolvesAsLongRestInOneGenerationAndInterruptsLikeSleep() {
         val base = world()
         val quiet = quietSlot(7L, base.body.longRestTurns) { it != Phenomenon.STORM }
         val state = base.copy(
@@ -714,7 +708,7 @@ class TurnLoopTest {
             ),
         )
         val session = PersistentTestSession()
-        session.enqueue(ActionCall("nap", emptyMap()), thought = "I will nap.")
+        session.enqueue(ActionCall("rest", emptyMap()), thought = "I will rest.")
         val outcome = run(state, session)
         assertFalse(outcome.failed)
         assertEquals("long rest complete", outcome.wakeReason)
@@ -724,7 +718,6 @@ class TurnLoopTest {
         assertTrue(outcome.state.resident.pendingResult.contains("You wake from your sleep."))
         assertTrue(outcome.state.resident.pendingResult.contains("The light has changed."))
         assertFalse(outcome.state.resident.pendingResult.contains("nap"))
-        assertEquals(0, outcome.state.resident.napsSinceLongRest)
 
         val rainTransition = (2L until WorldClock.TURNS_PER_DAY * 60L).first { s ->
             WorldWeather.weatherFor(7L, s) == Phenomenon.RAIN && WorldWeather.weatherFor(7L, s - 1) != Phenomenon.RAIN
@@ -741,7 +734,7 @@ class TurnLoopTest {
             ),
         )
         val rainSession = PersistentTestSession()
-        rainSession.enqueue(ActionCall("nap", emptyMap()))
+        rainSession.enqueue(ActionCall("rest", emptyMap()))
         val interrupted = run(outside, rainSession)
         assertFalse(interrupted.failed)
         assertEquals("rain touches your skin", interrupted.wakeReason)

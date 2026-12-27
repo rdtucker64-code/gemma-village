@@ -13,7 +13,7 @@ class WorldConfigTest {
     private fun sections(weather: Phenomenon = Phenomenon.RAIN): PromptSections = PromptSections(
         worldRules = listOf("Energy costs effort.", "Rest and sleep always work."),
         tools = listOf(ToolText("rest", "", "Rest for a while.")),
-        body = BodyState(energy = 40, hunger = 70, health = 80),
+        body = BodyState(energy = 25, hunger = 70, health = 80),
         weather = weather,
         isNight = false,
         perception = listOf("A berry bush is 2 tiles east."),
@@ -103,15 +103,15 @@ class WorldConfigTest {
     fun promptUsesOnlyTheAllowedSections() {
         val prompt = PromptComposer.morning(WorldConfig.DEFAULT, sections())
         val lines = prompt.lines()
-        val expectedHeaders = listOf("WORLD RULES", "BODY", "TOOLS", "PERCEPTION", PromptComposer.JOURNAL_HEADER)
-        assertEquals("OWN JOURNAL (other residents cannot read this)", PromptComposer.JOURNAL_HEADER)
+        val expectedHeaders = listOf("World rules", "Body", "Tools", "Perception", PromptComposer.JOURNAL_HEADER)
+        assertEquals("You wrote down (other residents cannot read this)", PromptComposer.JOURNAL_HEADER)
         val positions = expectedHeaders.map { header ->
             val index = lines.indexOf(header)
             assertTrue("Missing header: $header", index >= 0)
             index
         }
         assertEquals("Headers must stay in allowlist order", positions.sorted(), positions)
-        assertTrue(prompt.startsWith("WORLD RULES\n"))
+        assertTrue(prompt.startsWith("World rules\n"))
         assertFalse(prompt.contains("PERSONA", ignoreCase = true))
         assertFalse(prompt.contains("GOAL", ignoreCase = true))
         assertFalse(prompt.contains("TRAIT", ignoreCase = true))

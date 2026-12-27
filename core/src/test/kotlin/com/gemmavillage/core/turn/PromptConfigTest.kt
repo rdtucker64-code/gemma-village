@@ -31,7 +31,7 @@ class PromptConfigTest {
         assertEquals("You are awake.", frame.triggerText)
         // Compression frame is not replaced by the seed override.
         val compression = ResidentPrompts.buildCompressionFrame(state, emptyList())
-        assertTrue(compression.text.contains("HOW THINGS WORK"))
+        assertTrue(compression.text.contains("How things work"))
         assertEquals("You are awake.", compression.triggerText)
     }
 

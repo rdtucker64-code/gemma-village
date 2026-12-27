@@ -107,9 +107,7 @@ class Phase2ALogAndRoundTripTest {
             startHealth = 90,
             restEnergyPerTurn = 2,
             restMaxEnergyPerAwakePeriod = 4,
-            napTurns = 3,
-            napEnergyPerTurn = 4,
-            maxNapsBetweenLongRests = 1,
+            restRefusalAboveEnergy = 100,
             longRestTurns = 24,
             longRestEnergyPerTurn = 5,
             spentEnergyThreshold = 22,
@@ -313,7 +311,7 @@ class Phase2ALogAndRoundTripTest {
             "pack capacity 24, carry limit 12, not-takeable medium and larger",
             "Pick one now.", "What do you keep from today?", "Only outside readers can see this journal.", "hidden verbs sleep",
             "start energy 80", "start hunger 40", "stat names energy=Vigor, hunger=Appetite, health=Health", "sensation texts:", "hunger.empty=Your belly rumbles.",
-            "nap 3 turns +4/turn", "long rest 24 turns +5/turn", "spent nap/rest (energy <22)", "collapse wake at energy 35",
+            "rest/sleep refused above energy 100", "long rest 24 turns +5/turn", "spent rest (energy <22)", "collapse wake at energy 35",
             "Flat time: 30 in-world minutes per action reply",
         )) {
             assertTrue("header missing <<$needle>>\n$header", header.contains(needle))
@@ -338,9 +336,9 @@ class Phase2ALogAndRoundTripTest {
             "Actual output: I look around.", "Raw model output: I look around.",
             "World-state change / action taken:", "Action taken: look_around", "Duration: ",
             "First tool message (role tool): environment {\"value\":\"Nova, you are awake.\"}",
-            "==== ROUND 2 ====", "Prompt sent (environment update):", "RESULT\nNova — WHERE YOU ARE\nYou are in a dry shelter in a grassland.",
-            "==== ROUND 3 ====", "RESULT\nNova — you take 2 nightberries from the berry bush.",
-            "Action taken: rest", "Prompt sent (environment update):\nRESULT\nNova — there is no place called \"moon\" that you know.",
+            "==== ROUND 2 ====", "Prompt sent (environment update):", "Result\nNova — Where you are\nYou are in a dry shelter in a grassland.",
+            "==== ROUND 3 ====", "Result\nNova — you take 2 nightberries from the berry bush.",
+            "Action taken: rest", "Prompt sent (environment update):\nResult\nNova — there is no place called \"moon\" that you know.",
         )) assertTrue("verbose missing <<$needle>>\n$verbose", verbose.contains(needle))
         assertTrue("Duration ms is shown", Regex("Duration: \\d+ ms").containsMatchIn(verbose))
         // Exact prompt text appears only in the verbose section.

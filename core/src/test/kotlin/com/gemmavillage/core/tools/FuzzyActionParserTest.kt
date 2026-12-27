@@ -1,5 +1,6 @@
 package com.gemmavillage.core.tools
 
+import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.FrameKind
 import com.gemmavillage.core.turn.ModelTurnReply
@@ -24,7 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FuzzyActionParserTest {
-    private fun world(seed: Long = 7L): WorldState = WorldGenerator.create("test_village", WorldKind.TEST, seed)
+    private fun world(seed: Long = 7L): WorldState = WorldGenerator.create("test_village", WorldKind.TEST, seed, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
 
     private fun looked(state: WorldState = world()): WorldState =
         WorldRules.apply(state, TurnKind.ACTION, ActionCall("look_around", emptyMap())).state
@@ -88,13 +89,14 @@ class FuzzyActionParserTest {
             "eat" to "eat",
             "take a bite" to "eat",
             "rest" to "rest",
-            "take a nap" to "nap",
             "go to sleep" to "sleep",
             "do nothing" to "do_nothing",
             "write journal" to "write_journal",
         )) {
             assertTrue("Synonym table must contain '$phrase' -> $verb", mapping.contains(phrase to verb))
         }
+        assertTrue("No synonym maps to the removed nap verb", mapping.none { (_, verb) -> verb == "nap" })
+        assertFalse("Nap phrases are not mapped to sleep", mapping.any { (phrase, _) -> phrase.contains("nap") })
 
         val state = looked()
         val cases = listOf(
@@ -112,7 +114,6 @@ class FuzzyActionParserTest {
             "I take a bite of berries." to "eat",
             "I rest." to "rest",
             "I take a rest." to "rest",
-            "I take a nap." to "nap",
             "I go to sleep." to "sleep",
             "I do nothing." to "do_nothing",
             "I stay still." to "do_nothing",
@@ -320,8 +321,9 @@ class FuzzyActionParserTest {
         for (forbidden in listOf("tool", "function", "json", "schema", "choose a tool")) {
             assertFalse("Fuzzy frame must not contain \"$forbidden\": ${frame.text}", lower.contains(forbidden))
         }
-        assertTrue(frame.text.contains("HOW YOU ACT"))
-        assertTrue(frame.text.contains("look, check body, check pack, walk, take, eat, rest, nap, sleep, do nothing"))
+        assertTrue(frame.text.contains("How you act"))
+        assertTrue(frame.text.contains("look, check body, check pack, walk, take, eat, rest, sleep, do nothing"))
+        assertFalse("Nap is absent from the fuzzy verb list", frame.text.contains("nap"))
         assertTrue(frame.text.contains("write journal: your reply is your journal entry, in plain words"))
         assertEquals(frame.text, outcome.promptSentText)
         // Native frame is still the tool-call frame.

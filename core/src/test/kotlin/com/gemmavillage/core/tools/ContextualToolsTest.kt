@@ -14,7 +14,7 @@ import org.junit.Test
 
 class ContextualToolsTest {
     private val stable = setOf(
-        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "nap", "sleep", "do_nothing",
+        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep", "do_nothing",
     )
 
     private fun world(): WorldState = WorldGenerator.create("test_world", WorldKind.TEST, 7L)
@@ -41,13 +41,16 @@ class ContextualToolsTest {
         }
         assertEquals(setOf("write_journal"), V1Tools.offeredIn(world(), TurnKind.JOURNAL))
         assertEquals(listOf("write_journal"), V1Tools.offeredTools(world(), TurnKind.JOURNAL).map { it.name })
-        assertTrue("nap is offered alongside sleep", "nap" in V1Tools.offeredIn(world(), TurnKind.ACTION))
-        assertTrue("nap and sleep are both offered tools", V1Tools.offeredTools(world(), TurnKind.ACTION).map { it.name }.containsAll(listOf("nap", "sleep")))
-        assertTrue("nap is a short sleep", V1Tools.BY_NAME.getValue("nap").description.contains("short sleep"))
+        assertFalse("nap is gone from the offered set", "nap" in V1Tools.offeredIn(world(), TurnKind.ACTION))
+        assertFalse("nap is gone from the tool catalog", "nap" in V1Tools.NAMES)
+        assertFalse("nap is gone from offered tools", V1Tools.offeredTools(world(), TurnKind.ACTION).map { it.name }.contains("nap"))
+        assertTrue("rest stays offered", "rest" in V1Tools.offeredIn(world(), TurnKind.ACTION))
         assertTrue("sleep is a long rest", V1Tools.BY_NAME.getValue("sleep").description.contains("long rest"))
+        assertTrue("rest works only when energy is low", V1Tools.BY_NAME.getValue("rest").description.contains("energy is low"))
+        assertTrue("sleep works only when energy is low", V1Tools.BY_NAME.getValue("sleep").description.contains("energy is low"))
         assertEquals(
             setOf(
-                "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "nap", "sleep",
+                "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep",
                 "do_nothing", "write_journal",
             ),
             V1Tools.PHASE_5_STABLE_VERBS,
@@ -126,8 +129,7 @@ class ContextualToolsTest {
 
     @Test
     fun toolDescriptionsAreDeSteeredGenericBodyVerbsOnly() {
-        val nap = V1Tools.BY_NAME.getValue("nap").description
-        assertFalse("Nap description has no rulebook cap", nap.contains("two naps", ignoreCase = true))
+        assertFalse("Nap is not in the catalog", "nap" in V1Tools.NAMES)
         assertFalse("Rest description does not say call again", V1Tools.BY_NAME.getValue("rest").description.contains("again", ignoreCase = true))
         assertFalse("Walk description does not say call again", V1Tools.BY_NAME.getValue("walk_to").description.contains("again", ignoreCase = true))
         val sleep = V1Tools.BY_NAME.getValue("sleep").description

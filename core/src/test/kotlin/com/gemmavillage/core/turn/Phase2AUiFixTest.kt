@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.ConversationFrame
 import com.gemmavillage.core.prompt.EnvironmentUpdate
@@ -64,7 +65,7 @@ class Phase2AUiFixTest {
         act("I walk to the moon.", "walk_to", mapOf("target" to "moon")),
         act("I eat the berries.", "eat", mapOf("item" to "berries")),
         act("I rest.", "rest"),
-        act("I take a nap.", "nap"),
+        act("I sleep.", "sleep"),
         act(journalText, "write_journal", mapOf("entry" to journalText)),
         act("I look around.", "look_around"),
         act("I do nothing.", "do_nothing"),
@@ -77,13 +78,17 @@ class Phase2AUiFixTest {
             WorldKind.TEST,
             11L,
             residentName = "Nova",
+            body = BodyRuleConfig(restRefusalAboveEnergy = 100),
         )
         // hunger 49 so one threshold alert fires in the first three updates.
         return base.copy(resident = base.resident.copy(hunger = 49))
     }
 
+    private val firstPersonJournalHeader =
+        ResidentVoice.frameText(ResidentPrompts.JOURNAL_HEADER, ResidentUpdateVoice.FIRST_PERSON)
+
     private fun journalLayer(frameText: String): String {
-        val start = frameText.indexOf(ResidentPrompts.JOURNAL_HEADER)
+        val start = frameText.indexOf(firstPersonJournalHeader)
         if (start < 0) return ""
         val rest = frameText.substring(start)
         val end = rest.indexOf("\n\n")
@@ -174,10 +179,10 @@ class Phase2AUiFixTest {
         assertTrue(session.starts.all { it.triggerText == "I am awake." })
 
         // Updates are first-person sensation text.
-        assertTrue(session.updates[0].startsWith("RESULT\nWHERE I AM\nI am in a dry shelter in a meadow."))
+        assertTrue(session.updates[0].startsWith("Result\nWhere I am\nI am in a dry shelter in a meadow."))
         assertTrue(session.updates[0].contains("- I see a berry bush "))
-        assertTrue(session.updates[1].startsWith("RESULT\nI take 2 berries from the berry bush."))
-        assertTrue(session.updates[2].startsWith("RESULT\nI stay still. Nothing happens."))
+        assertTrue(session.updates[1].startsWith("Result\nI take 2 berries from the berry bush."))
+        assertTrue(session.updates[2].startsWith("Result\nI stay still. Nothing happens."))
         assertTrue(session.updates[2].contains("- My stomach feels empty."))
         assertTrue(
             "No second-person leftovers in first-person updates",
@@ -197,7 +202,7 @@ class Phase2AUiFixTest {
         assertTrue("A new seed frame follows the journal turn", afterJournal.isNotEmpty())
         val postJournalSeed = afterJournal.first { it.kind == FrameKind.SEED }
         val expectedJournalBlock =
-            "${ResidentPrompts.JOURNAL_HEADER}\n${ResidentPrompts.EARLIER_WROTE_MARKER}\n- $journalText"
+            "$firstPersonJournalHeader\n${ResidentPrompts.EARLIER_WROTE_MARKER}\n- $journalText"
         assertTrue(
             "Post-journal seed frame marks the entry as past:\n${postJournalSeed.text}",
             postJournalSeed.text.contains(expectedJournalBlock),
@@ -290,7 +295,7 @@ class Phase2AUiFixTest {
         val seed = ResidentPrompts.buildSeedFrame(base, entries, voice = ResidentUpdateVoice.FIRST_PERSON)
         val due = base.copy(resident = base.resident.copy(pendingCompression = true))
         val compression = ResidentPrompts.buildCompressionFrame(due, entries, voice = ResidentUpdateVoice.FIRST_PERSON)
-        val expected = "${ResidentPrompts.JOURNAL_HEADER}\n" +
+        val expected = "${ResidentVoice.frameText(ResidentPrompts.JOURNAL_HEADER, ResidentUpdateVoice.FIRST_PERSON)}\n" +
             "${ResidentPrompts.EARLIER_WROTE_MARKER}\n- First memory line.\n" +
             "${ResidentPrompts.EARLIER_WROTE_MARKER}\n- Second memory line."
         assertTrue(seed.text.contains(expected))

@@ -142,14 +142,6 @@ object FuzzyActionParser {
         "rest" to "rest",
         "resting" to "rest",
         "sit" to "rest",
-        // nap
-        "take a nap" to "nap",
-        "have a nap" to "nap",
-        "short sleep" to "nap",
-        "napping" to "nap",
-        "nap" to "nap",
-        "doze" to "nap",
-        "snooze" to "nap",
         // sleep
         "go to sleep" to "sleep",
         "going to sleep" to "sleep",
@@ -238,7 +230,7 @@ object FuzzyActionParser {
             ?: return FuzzyParseResult(null, 0.0, "no recognized verb found", verb = null, matchedText = null)
         val verb = verbMatch.verb
         return when (verb) {
-            "look_around", "check_body", "check_pack", "rest", "nap", "sleep", "do_nothing" ->
+            "look_around", "check_body", "check_pack", "rest", "sleep", "do_nothing" ->
                 FuzzyParseResult(
                     action = ActionCall(verb, emptyMap()),
                     confidence = 1.0,

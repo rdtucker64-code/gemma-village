@@ -573,7 +573,8 @@ class TurnLoop(
                                     val refusalCharged = physicsRefusal &&
                                         priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
                                     val advanceTime = res.applied || journalTurn || refusalCharged
-                                    val isSleepCall = call.tool == "sleep" || call.tool == "nap"
+                                    // Sleep and a spent rest start a long rest and resolve in one reply.
+                                    val isSleepCall = call.tool == "sleep" || call.tool == "rest"
                                     if (isSleepCall && res.applied && state.resident.asleep) {
                                         val sleepRes = WorldRules.completeSleep(state)
                                         state = sleepRes.state

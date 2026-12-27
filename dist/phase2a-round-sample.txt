@@ -1,0 +1,89 @@
+PHASE 2A FOLLOW-UP ROUND - SCRIPTED FIRST-PERSON TEST WORLD SAMPLE
+World: test_village | kind TEST | seed 11 | resident name Nova | update voice FIRST_PERSON | action format NATIVE_TOOL_CALLS
+Body: default thresholds (tired 50, heavy 28, very heavy 10, spent 0; rest/sleep refused above energy 50)
+Script: rest (energy 100, refused) -> rest (energy 100, refused, 15 min) -> do_nothing -> write_journal (compression) -> look_around (post-journal seed) -> rest (energy 40, applied)
+Rounds: attempted 6 | completed 6 | failed 0 | journal entries 1
+
+REST REFUSAL ABOVE 50
+Canonical refusal: "Your body will not settle." (not invalid; counts as a physics refusal for time)
+First refusal time advanced: 0 min | second consecutive refusal time advanced: 15 min
+First-person voiced update: <<<Result
+My body will not settle.>>>
+Rest at energy 40 (at or below 50): applied, restGainUsed 1, pending result: <<<You rest a while. A little energy returns.>>>
+
+FIRST-PERSON VOICE
+Seed trigger: I am awake.
+Seed starts: My name is Nova.
+Compression trigger: I am awake.
+Compression question present: true
+Journal honesty line exact: true
+Updates sent: 3
+--- update 1 ---
+Result
+My body will not settle.
+--- update 2 ---
+Result
+My body will not settle.
+--- update 3 ---
+Result
+Where I am
+I am in a dry shelter in a meadow.
+Woods begin to the north.
+Dawn light is grey under the rain.
+Rain falls outside the dry shelter.
+What I see
+- I see a berry bush at my feet, with 5 berries. Its name is berry_bush_1.
+- I see a fiber plant at my feet, with 5 handfuls of fiber. Its name is fiber_plant_1.
+- I see a loose stone at my feet, with 5 stones. Its name is loose_stone_1.
+- I see a wood pile at my feet, with 5 pieces of wood. Its name is wood_pile_1.
+- I see a berry bush a few steps to the south-west, with 6 berries. Its name is berry_bush_4.
+
+EARLIER YOU WROTE (journal entry returning into the post-journal seed frame)
+Seed kind: SEED | trigger: I am awake.
+Journal layer extracted:
+I wrote down (other residents cannot read this)
+Earlier you wrote:
+- I rested in the shelter and felt the cold ease.
+
+FULL POST-JOURNAL SEED FRAME (first person)
+My name is Nova.
+
+How things work
+Time passes because I act. Each action takes a while.
+Looking around, checking my body, or checking my pack takes no time unless repeated back-to-back.
+Effort uses energy. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero energy, walking, taking, and eating fail.
+Rest restores a little and then no more until I sleep. Rest and sleep work only when energy is low; when energy is high the body will not settle. Sleep is a long rest, and a rest when energy is spent becomes a long rest. Sleeping restores energy.
+Hunger grows while I am awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+I wrote down (other residents cannot read this)
+Earlier you wrote:
+- I rested in the shelter and felt the cold ease.
+
+Right now
+- I am not in the middle of anything.
+
+Choose a tool to use.
+
+FULL FIRST SEED FRAME (first person, before any journal entry)
+My name is Nova.
+
+How things work
+Time passes because I act. Each action takes a while.
+Looking around, checking my body, or checking my pack takes no time unless repeated back-to-back.
+Effort uses energy. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero energy, walking, taking, and eating fail.
+Rest restores a little and then no more until I sleep. Rest and sleep work only when energy is low; when energy is high the body will not settle. Sleep is a long rest, and a rest when energy is spent becomes a long rest. Sleeping restores energy.
+Hunger grows while I am awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+I wrote down (other residents cannot read this)
+(none)
+
+Right now
+- I am not in the middle of anything.
+
+Choose a tool to use.

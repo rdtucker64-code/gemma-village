@@ -43,7 +43,7 @@ object BodySensations {
     const val KEY_HEALTH_ACHING = "health.aching"
 
     val EDITABLE_TEXTS: List<Pair<String, String>> = listOf(
-        KEY_ENERGY_SPENT to "Your body has no strength left. Your eyes keep closing.",
+        KEY_ENERGY_SPENT to "Your body has no energy left. Your eyes keep closing.",
         KEY_ENERGY_VERY_HEAVY to "Your limbs feel very heavy. Your eyes keep closing.",
         KEY_ENERGY_HEAVY to "Your limbs feel heavy. Your thoughts slow.",
         KEY_ENERGY_TIRED to "You feel a little tired.",
@@ -66,7 +66,7 @@ object BodySensations {
     ): String? {
         if (!enabled) return null
         return when {
-            energy <= 0 -> text(texts, KEY_ENERGY_SPENT, "Your body has no strength left. Your eyes keep closing.")
+            energy <= 0 -> text(texts, KEY_ENERGY_SPENT, "Your body has no energy left. Your eyes keep closing.")
             energy <= body.energyVeryHeavyThreshold ->
                 text(texts, KEY_ENERGY_VERY_HEAVY, "Your limbs feel very heavy. Your eyes keep closing.")
             energy <= body.energyHeavyThreshold ->
@@ -129,10 +129,10 @@ object BodySensations {
         val from = energyBand(before, body)
         val to = energyBand(after, body)
         return when {
-            from >= 3 && to <= 1 -> "Some strength returns to your limbs. Your thoughts clear."
-            from >= 2 && to <= 1 -> "Some strength returns to your limbs."
-            to == 0 -> "Your strength has returned."
-            else -> "A little strength returns."
+            from >= 3 && to <= 1 -> "Some energy returns to your limbs. Your thoughts clear."
+            from >= 2 && to <= 1 -> "Some energy returns to your limbs."
+            to == 0 -> "Your energy has returned."
+            else -> "A little energy returns."
         }
     }
 
@@ -182,12 +182,12 @@ object BodySensations {
                 "max ${body.maxConsecutiveFreeRefusals} free refusal in a row | " +
                 "take ${body.takeDurationTurns} turn, eat ${body.eatDurationTurns} turn, combine ${body.combineDurationTurns} turns, place ${body.placeDurationTurns} turn | " +
                 "rest +${body.restEnergyPerTurn}/turn capped +${body.restMaxEnergyPerAwakePeriod}/awake period | " +
-                "nap ${body.napTurns} turns +${body.napEnergyPerTurn}/turn, max ${body.maxNapsBetweenLongRests} between long rests | " +
+                "rest/sleep refused above energy ${body.restRefusalAboveEnergy} | " +
                 "long rest ${body.longRestTurns} turns +${body.longRestEnergyPerTurn}/turn, exposed -${body.sleepExposedPenaltyPerTurn}, " +
                 "cold -${body.sleepColdPenaltyPerTurn}, wet -${body.sleepWetPenaltyPerTurn}, hungry >=${body.hungerHighThreshold} halves, " +
                 "exposed health -${body.sleepExposedHealthLossPerHour}/hour, health floor ${body.healthFloor} | " +
                 "collapse wake at energy ${body.collapseWakeEnergy} | " +
-                "spent nap/rest (energy <${body.spentEnergyThreshold}) becomes long rest | " +
+                "spent rest (energy <${body.spentEnergyThreshold}) becomes long rest | " +
                 "compression every ${body.compressionIntervalTurns} awake action replies, before sleep after ${body.compressionBeforeSleepTurns} replies"
         val extended =
             "start hunger ${body.startHunger}, start health ${body.startHealth} | " +

@@ -102,18 +102,29 @@ object WorldRules {
     private fun clearActivity(resident: ResidentState): ResidentState =
         if (resident.activity == null) resident else resident.copy(activity = null)
 
-    /** True when the body is spent enough that a called nap or rest becomes a long sleep. */
+    /** True when the body is spent enough that a called rest becomes a long sleep. */
     fun spentEnergy(state: WorldState): Boolean =
         state.config.body.energyEnabled && state.resident.energy < state.body.spentEnergyThreshold
+
+    /**
+     * Rest and sleep are refused while energy is above the configured threshold (default 50).
+     * The refusal is a plain sensation with no effort cost, and it counts as a physics refusal
+     * for time (first refusal free, the next one in a row advances time).
+     */
+    private fun restRefusal(state: WorldState): CallResult? {
+        if (!state.config.body.energyEnabled) return null
+        if (state.resident.energy <= state.body.restRefusalAboveEnergy) return null
+        return refuse(state, "Your body will not settle.")
+    }
 
     private fun zeroEnergyRefusal(state: WorldState, tool: String): String? {
         if (!state.config.body.energyEnabled) return null
         if (state.resident.energy > 0) return null
         if (tool !in V1Tools.EFFORT_VERBS) return null
         return when (tool) {
-            "walk_to" -> "Your legs will not carry you. You have no strength to walk."
+            "walk_to" -> "Your legs will not carry you. You have no energy to walk."
             "eat" -> "Your arms will not lift the food to your mouth."
-            else -> "Your arms will not lift. You have no strength for that."
+            else -> "Your arms will not lift. You have no energy for that."
         }
     }
 
@@ -192,10 +203,9 @@ object WorldRules {
             "walk_to" -> handleWalkTo(state, call)
             "take" -> handleTake(state, call)
             "eat" -> handleEat(state, call)
-            "rest" -> if (spentEnergy(state)) handleSleep(state, SleepKind.LONG_REST) else handleRest(state)
+            "rest" -> restRefusal(state) ?: if (spentEnergy(state)) handleSleep(state) else handleRest(state)
             "do_nothing" -> handleDoNothing(state)
-            "nap" -> if (spentEnergy(state)) handleSleep(state, SleepKind.LONG_REST) else handleSleep(state, SleepKind.NAP)
-            "sleep" -> handleSleep(state, SleepKind.LONG_REST)
+            "sleep" -> restRefusal(state) ?: handleSleep(state)
             "write_journal" -> handleWriteJournal(state, call, nowEpochMs)
             else -> refuse(state, "Nothing happens. That act does nothing here.")
         }
@@ -491,17 +501,14 @@ object WorldRules {
         )
     }
 
-    private fun handleSleep(state: WorldState, kind: SleepKind): CallResult {
+    private fun handleSleep(state: WorldState): CallResult {
         val resident = state.resident
         val body = state.body
-        if (kind == SleepKind.NAP && resident.napsSinceLongRest >= body.maxNapsBetweenLongRests) {
-            return refuse(state, "Your body will not settle for a nap.")
-        }
         val needsCompression = resident.pendingCompression ||
             resident.awakeTurnsSinceCompression >= body.compressionBeforeSleepTurns
         if (needsCompression) {
             val updatedResident = clearActivity(resident).copy(
-                pendingSleep = kind,
+                pendingSleep = SleepKind.LONG_REST,
                 zeroEnergyAwakeHours = 0,
             )
             val updated = state.copy(resident = updatedResident)
@@ -512,29 +519,20 @@ object WorldRules {
                 "${resident.name} paused before sleep.",
             )
         }
-        return startSleep(state, kind)
+        return startSleep(state)
     }
 
-    private fun startSleep(state: WorldState, kind: SleepKind): CallResult {
+    private fun startSleep(state: WorldState): CallResult {
         val resident = clearActivity(state.resident)
         val body = state.body
-        val turns = if (kind == SleepKind.NAP) body.napTurns else body.longRestTurns
-        val usedNaps = if (kind == SleepKind.NAP) resident.napsSinceLongRest + 1 else resident.napsSinceLongRest
         val updatedResident = resident.copy(
-            activity = Activity.Sleeping(kind, turns, state.slot),
+            activity = Activity.Sleeping(SleepKind.LONG_REST, body.longRestTurns, state.slot),
             asleep = true,
             pendingSleep = null,
-            napsSinceLongRest = usedNaps,
             zeroEnergyAwakeHours = 0,
         )
         val updated = state.copy(resident = updatedResident)
-        val text = if (kind == SleepKind.NAP) "You lie down for a nap." else "You lie down to sleep."
-        val event = if (kind == SleepKind.NAP) {
-            "${resident.name} took a nap."
-        } else {
-            "${resident.name} began a long rest."
-        }
-        return result(state, updated, text, event)
+        return result(state, updated, "You lie down to sleep.", "${resident.name} began a long rest.")
     }
 
     private fun handleWriteJournal(state: WorldState, call: ActionCall, nowEpochMs: Long): CallResult {
@@ -572,17 +570,10 @@ object WorldRules {
         val sleepKind = resident.pendingSleep
         if (sleepKind != null) {
             val body = state.body
-            val turns = if (sleepKind == SleepKind.NAP) body.napTurns else body.longRestTurns
-            val usedNaps = if (sleepKind == SleepKind.NAP) {
-                updatedResident.napsSinceLongRest + 1
-            } else {
-                updatedResident.napsSinceLongRest
-            }
             updatedResident = updatedResident.copy(
-                activity = Activity.Sleeping(sleepKind, turns, state.slot),
+                activity = Activity.Sleeping(SleepKind.LONG_REST, body.longRestTurns, state.slot),
                 asleep = true,
                 pendingSleep = null,
-                napsSinceLongRest = usedNaps,
                 zeroEnergyAwakeHours = 0,
             )
         }
@@ -669,7 +660,7 @@ object WorldRules {
                 }
                 if (resident.asleep) {
                     val atHome = s.isAtHome()
-                    var recovery = if (sleep.kind == SleepKind.NAP) body.napEnergyPerTurn else body.longRestEnergyPerTurn
+                    var recovery = body.longRestEnergyPerTurn
                     if (!atHome) {
                         recovery -= body.sleepExposedPenaltyPerTurn
                         if (cold) recovery -= (body.sleepColdPenaltyPerTurn * cfg.generation.coldEnergyMultiplier).roundToInt()
@@ -677,7 +668,7 @@ object WorldRules {
                     }
                     recovery = recovery.coerceAtLeast(0)
                     if (cfg.body.hungerEnabled && resident.hunger >= body.hungerHighThreshold && recovery > 0) {
-                        recovery = if (sleep.kind == SleepKind.NAP) recovery / 2 else max(1, recovery / 2)
+                        recovery = max(1, recovery / 2)
                     }
                     var energy = resident.energy
                     if (cfg.body.energyEnabled) energy = (energy + recovery).coerceAtMost(100)
@@ -718,15 +709,10 @@ object WorldRules {
                                     activity = null,
                                     restGainUsed = 0,
                                     zeroEnergyAwakeHours = 0,
-                                    napsSinceLongRest = if (sleep.kind == SleepKind.LONG_REST) 0 else resident.napsSinceLongRest,
                                 )
                                 woke = true
-                                wakeReason = if (sleep.kind == SleepKind.NAP) "nap complete" else "long rest complete"
-                                newEvents += if (sleep.kind == SleepKind.NAP) {
-                                    "${resident.name} woke from a nap."
-                                } else {
-                                    "${resident.name} woke from a long rest."
-                                }
+                                wakeReason = "long rest complete"
+                                newEvents += "${resident.name} woke from a long rest."
                             } else {
                                 resident = resident.copy(energy = energy, health = health, activity = sleep.copy(turnsRemaining = remaining))
                             }
@@ -839,7 +825,6 @@ object WorldRules {
         val delta = BodySensations.energyDeltaLine(before.energy, after.energy, state.body, state.config.body.energyEnabled)
         val base = when {
             reason == "long rest complete" -> "You wake from your sleep."
-            reason == "nap complete" -> "You wake from your nap."
             reason == "collapse recovery complete" -> "You wake from collapse."
             reason != null -> {
                 when (reason) {
@@ -895,8 +880,7 @@ object WorldRules {
             "You are walking to $targetName.$remain Any other action stops the walk where you are."
         }
         is Activity.Sleeping -> when (activity.kind) {
-            SleepKind.NAP -> "You are napping."
-            SleepKind.LONG_REST -> "You are sleeping."
+            SleepKind.NAP, SleepKind.LONG_REST -> "You are sleeping."
             SleepKind.COLLAPSE -> "You are collapsed in sleep."
         }
         null -> null
@@ -905,11 +889,11 @@ object WorldRules {
     /** Look result: place, nearby things without use-labels, light, and weather on skin. */
     fun describeLookAround(state: WorldState, map: WorldMap = mapOf(state)): String {
         return buildString {
-            appendLine("WHERE YOU ARE")
+            appendLine("Where you are")
             PlaceText.whereYouAre(state, map).forEach { appendLine(it) }
             appendLine(SkyText.lightLine(state))
             SkyText.weatherOnSkinLines(state).forEach { appendLine(it) }
-            appendLine("WHAT YOU SEE")
+            appendLine("What you see")
             val lines = visibleNodes(state).map { PlaceText.nodeLine(state, it) }
             if (lines.isEmpty()) appendLine("- Nothing comes into view.") else lines.forEach { appendLine("- $it") }
         }.trimEnd()
@@ -947,17 +931,17 @@ object WorldRules {
         val lines = ArrayList<String>()
         val bodyLines = BodySensations.lines(state)
         if (bodyLines.isNotEmpty()) {
-            lines += "BODY"
+            lines += "Body"
             lines += bodyLines
         }
-        lines += "IN YOUR PACK"
+        lines += "In your pack"
         lines += describeInventory(state)
-        lines += "WHERE YOU ARE"
+        lines += "Where you are"
         lines += PlaceText.whereYouAre(state, map)
         lines += SkyText.lightLine(state)
         SkyText.weatherOnSkinLines(state).forEach { lines += it }
         activityLine(state, map)?.let { lines += it }
-        lines += "WHAT YOU SEE"
+        lines += "What you see"
         val nearby = visibleNodes(state)
         if (nearby.isEmpty()) {
             lines += "- Nothing comes into view."

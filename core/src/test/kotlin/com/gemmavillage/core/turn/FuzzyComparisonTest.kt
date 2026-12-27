@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.ConversationFrame
 import com.gemmavillage.core.prompt.EnvironmentUpdate
@@ -169,7 +170,7 @@ class FuzzyComparisonTest {
     )
 
     private fun runMode(format: ResidentActionFormat, script: List<Intent>): ModeResult {
-        var state = WorldGenerator.create("test_village", WorldKind.TEST, 7L)
+        var state = WorldGenerator.create("test_village", WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
         val session = ScriptedSession(format)
         val loop = TurnLoop()
         val journals = ArrayList<JournalEntry>()
@@ -299,7 +300,7 @@ class FuzzyComparisonTest {
         val nativeTail = normalizedNativeSeed.substring(seedPrefix)
         val fuzzyTail = sampleFuzzy.text.substring(seedPrefix)
         assertEquals("Choose a tool to use.", nativeTail)
-        assertTrue("Fuzzy tail is the plain-words HOW YOU ACT block", fuzzyTail.startsWith("HOW YOU ACT"))
+        assertTrue("Fuzzy tail is the plain-words How you act block", fuzzyTail.startsWith("How you act"))
 
         val compressionNative = ResidentPrompts.buildCompressionFrame(
             initialState.copy(resident = initialState.resident.copy(pendingCompression = true)),

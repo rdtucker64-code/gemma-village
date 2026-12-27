@@ -13,7 +13,9 @@ import kotlinx.serialization.Serializable
  *   rain adds 1 to walking and taking;
  * - plain rest adds at most 2 energy per awake period (1 on each of the first two rest turns,
  *   then 0) so rest-looping cannot replace sleep;
- * - a nap is 4 turns (1 hour) and restores at most 12 energy in good conditions;
+ * - rest and sleep are refused while energy is above [restRefusalAboveEnergy] (default 50),
+ *   with a plain sensation refusal that counts as a physics refusal for time;
+ * - below [spentEnergyThreshold], a called rest becomes a long sleep instead;
  * - a long rest is 32 turns (8 hours) and restores 4 per turn in good conditions (full from 0
  *   in 25 turns), less outside, in cold or wet weather, or when very hungry;
  * - at zero energy the body collapses into forced sleep until energy reaches the wake threshold
@@ -24,7 +26,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class BodyRuleConfig(
-    val configVersion: Int = 3,
+    val configVersion: Int = 4,
     val startEnergy: Int = 100,
     val startHunger: Int = 30,
     val startHealth: Int = 90,
@@ -71,12 +73,6 @@ data class BodyRuleConfig(
     val restEnergyPerTurn: Int = 1,
     /** Most energy plain rest can restore between sleeps (diminishing returns: then 0). */
     val restMaxEnergyPerAwakePeriod: Int = 2,
-    /** Turns a nap lasts (4 turns = 1 in-world hour). */
-    val napTurns: Int = 4,
-    /** Base energy restored per nap turn (12 total in good conditions). */
-    val napEnergyPerTurn: Int = 3,
-    /** Most naps allowed between long rests. */
-    val maxNapsBetweenLongRests: Int = 2,
     /** Turns a full long rest lasts (32 turns = 8 in-world hours). */
     val longRestTurns: Int = 32,
     /** Base energy restored per long-rest turn in warm, dry, sheltered conditions. */
@@ -94,13 +90,15 @@ data class BodyRuleConfig(
     /** Energy threshold that ends forced collapse sleep. */
     val collapseWakeEnergy: Int = 30,
     /**
-     * Below this energy, a called nap or rest becomes the long sleep instead: the body takes
+     * Below this energy, a called rest becomes the long sleep instead: the body takes
      * the same long rest as sleep, waking by interruption or completion.
      */
     val spentEnergyThreshold: Int = 20,
+    /** Rest and sleep are refused while energy is above this value (default 50). */
+    val restRefusalAboveEnergy: Int = 50,
     /** Uncompressed awake turns that trigger a compression round (24 turns = 6 hours). */
     val compressionIntervalTurns: Int = 24,
-    /** Uncompressed awake turns that ask for compression before a nap or long rest. */
+    /** Uncompressed awake turns that ask for compression before sleep or a long rest. */
     val compressionBeforeSleepTurns: Int = 4,
     /** Maximum turns of detailed events kept in the events layer. */
     val eventMaxTurns: Int = 24,
@@ -115,9 +113,9 @@ data class BodyRuleConfig(
     val hungerAchingThreshold: Int = 75,
     val hungerEmptyThreshold: Int = 50,
     val hungerHollowThreshold: Int = 25,
-    val energyVeryHeavyThreshold: Int = 15,
-    val energyHeavyThreshold: Int = 40,
-    val energyTiredThreshold: Int = 70,
+    val energyVeryHeavyThreshold: Int = 10,
+    val energyHeavyThreshold: Int = 28,
+    val energyTiredThreshold: Int = 50,
     val healthSoreThreshold: Int = 30,
     val healthWornThreshold: Int = 55,
     val healthAchingThreshold: Int = 80,
@@ -144,6 +142,48 @@ data class BodyRuleConfig(
         require(clean.isNotEmpty()) { "A sensation text must not be blank." }
         return copy(sensationTexts = sensationTexts + (key to clean))
     }
+
+    // Safe edit helpers for the creation screen. Each value is clamped into the valid order so
+    // keystroke-by-keystroke edits on the phone can never build an invalid BodyRuleConfig.
+    fun withEnergyTiredThreshold(value: Int): BodyRuleConfig =
+        copy(energyTiredThreshold = value.coerceIn(energyHeavyThreshold + 1, 100))
+
+    fun withEnergyHeavyThreshold(value: Int): BodyRuleConfig =
+        copy(energyHeavyThreshold = value.coerceIn(energyVeryHeavyThreshold + 1, energyTiredThreshold - 1))
+
+    fun withEnergyVeryHeavyThreshold(value: Int): BodyRuleConfig =
+        copy(energyVeryHeavyThreshold = value.coerceIn(0, energyHeavyThreshold - 1))
+
+    fun withHungerAchingThreshold(value: Int): BodyRuleConfig =
+        copy(hungerAchingThreshold = value.coerceIn(hungerEmptyThreshold + 1, 100))
+
+    fun withHungerEmptyThreshold(value: Int): BodyRuleConfig =
+        copy(hungerEmptyThreshold = value.coerceIn(hungerHollowThreshold + 1, hungerAchingThreshold - 1))
+
+    fun withHungerHollowThreshold(value: Int): BodyRuleConfig =
+        copy(hungerHollowThreshold = value.coerceIn(0, hungerEmptyThreshold - 1))
+
+    fun withHealthAchingThreshold(value: Int): BodyRuleConfig =
+        copy(healthAchingThreshold = value.coerceIn(healthWornThreshold + 1, 100))
+
+    fun withHealthWornThreshold(value: Int): BodyRuleConfig =
+        copy(healthWornThreshold = value.coerceIn(healthSoreThreshold + 1, healthAchingThreshold - 1))
+
+    fun withHealthSoreThreshold(value: Int): BodyRuleConfig =
+        copy(healthSoreThreshold = value.coerceIn(0, healthWornThreshold - 1))
+
+    fun withHungerHighThreshold(value: Int): BodyRuleConfig =
+        copy(hungerHighThreshold = value.coerceIn(0, 100))
+
+    fun withRestRefusalAboveEnergy(value: Int): BodyRuleConfig =
+        copy(restRefusalAboveEnergy = value.coerceIn(0, 100))
+
+    fun withSpentEnergyThreshold(value: Int): BodyRuleConfig =
+        copy(spentEnergyThreshold = value.coerceIn(1, 100))
+
+    fun withCollapseWakeEnergy(value: Int): BodyRuleConfig =
+        copy(collapseWakeEnergy = value.coerceIn(1, 100))
+
     init {
         require(healthFloor in 0..99) { "Health floor must be below 100." }
         require(startEnergy in 0..100) { "Start energy must be 0..100." }
@@ -152,13 +192,13 @@ data class BodyRuleConfig(
         require(walkTilesPerTurn > 0) { "Walk speed must be positive." }
         require(takeDurationTurns > 0 && eatDurationTurns > 0) { "Take and eat durations must be positive." }
         require(combineDurationTurns > 0 && placeDurationTurns > 0) { "Later durations must be positive." }
-        require(napTurns > 0 && longRestTurns > 0) { "Sleep durations must be positive." }
-        require(maxNapsBetweenLongRests >= 0) { "Nap cap must not be negative." }
+        require(longRestTurns > 0) { "Sleep duration must be positive." }
         require(doNothingEnergyCost >= 0) { "do_nothing cost must not be negative." }
         require(maxConsecutiveFreeInfoReplies >= 1) { "At least one free information reply must be allowed." }
         require(maxConsecutiveFreeRefusals >= 1) { "At least one free refusal reply must be allowed." }
         require(collapseWakeEnergy in 1..100) { "Collapse wake energy must be 1..100." }
         require(spentEnergyThreshold in 1..100) { "Spent energy threshold must be 1..100." }
+        require(restRefusalAboveEnergy in 0..100) { "Rest refusal threshold must be 0..100." }
         require(compressionIntervalTurns > 0) { "Compression interval must be positive." }
         require(compressionBeforeSleepTurns in 0..compressionIntervalTurns) {
             "Pre-sleep compression threshold must be within the compression interval."

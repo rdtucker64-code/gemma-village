@@ -169,6 +169,9 @@ data class ResourceNode(
     val pos: TilePos get() = TilePos(x, y)
 }
 
+/**
+ * Sleep kinds. NAP is a legacy value kept only so old snapshots decode; no new nap starts.
+ */
 @Serializable
 enum class SleepKind { NAP, LONG_REST, COLLAPSE }
 
@@ -221,7 +224,7 @@ data class ResidentState(
     val health: Int = 90,
     val inventory: Map<String, Int> = emptyMap(),
     val activity: Activity? = null,
-    /** True while sleeping (nap, long rest, or forced collapse sleep). */
+    /** True while sleeping (long rest or forced collapse sleep). */
     val asleep: Boolean = false,
     /** Known tile indices, sorted. */
     val known: List<Int> = emptyList(),
@@ -243,8 +246,6 @@ data class ResidentState(
     val pendingCompression: Boolean = false,
     /** Sleep requested after the pre-sleep compression round. */
     val pendingSleep: SleepKind? = null,
-    /** Naps taken since the last completed long rest. */
-    val napsSinceLongRest: Int = 0,
     /** Plain-rest energy already restored in this awake period. */
     val restGainUsed: Int = 0,
     /** Journal entries written by this resident, used for unique ids. */

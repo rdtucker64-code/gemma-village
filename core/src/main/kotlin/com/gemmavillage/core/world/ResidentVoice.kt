@@ -100,9 +100,11 @@ object ResidentVoice {
     fun namePrefix(residentName: String, text: String): String {
         val n = name(residentName)
         if (n.isEmpty() || text.isEmpty()) return text
-        val firstWord = text.takeWhile { !it.isWhitespace() }
+        val firstLine = text.substringBefore('\n').trim()
+        val firstWord = firstLine.takeWhile { !it.isWhitespace() }
         val allCapsHeader = firstWord.length > 1 && firstWord.all { it.isUpperCase() || !it.isLetter() }
-        val body = if (allCapsHeader) {
+        val knownHeader = firstLine in setOf("Where you are", "What you see", "Body", "In your pack")
+        val body = if (allCapsHeader || knownHeader) {
             text
         } else {
             text.replaceFirstChar { if (it.isUpperCase()) it.lowercaseChar() else it }
@@ -114,8 +116,8 @@ object ResidentVoice {
     fun toFirstPerson(text: String): String = text.lines().joinToString("\n") { line -> firstPersonLine(line) }
 
     private fun firstPersonLine(line: String): String {
-        if (line.trim() == "WHERE YOU ARE") return line.replace("WHERE YOU ARE", "WHERE I AM")
-        if (line.trim() == "WHAT YOU SEE") return line.replace("WHAT YOU SEE", "WHAT I SEE")
+        if (line.trim() == "Where you are") return line.replace("Where you are", "Where I am")
+        if (line.trim() == "What you see") return line.replace("What you see", "What I see")
         if (line.trim() == "- Nothing comes into view.") return line.replace("Nothing comes into view.", "I see nothing.")
         if (line.trim() == "Nothing comes into view.") return "I see nothing."
         var out = line

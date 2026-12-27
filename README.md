@@ -102,5 +102,17 @@ JAVA_HOME=/path/to/jdk17 ANDROID_HOME=/path/to/android-sdk ./gradlew :core:test 
 - `dist/phase2a-roundtrip.txt`: Phase 2A creation values, save/reopen/lock check, seed frame, and compression frame.
 - `dist/phase2a-ui-fix-first-person-sample.txt`: UI fix round scripted first-person TEST-world run, updates, and post-journal seed/compression frames with `Earlier you wrote:`.
 - `dist/phase2a-ui-fix-report.md`: UI fix round notes, test arithmetic, and APK metadata.
+- `dist/phase2a-round-sample.txt`: follow-up fix round scripted first-person TEST-world run showing rest refusal above energy 50, first-person updates, and `Earlier you wrote:` journal framing.
+- `dist/phase2a-round-report.md`: follow-up fix round notes (crash cause, threshold table, test arithmetic and failure classification, APK metadata).
+
+Phase 2A follow-up fix round (before 2B):
+
+- Body parameter editing crash fixed: threshold edits now use safe clamped setters in `BodyRuleConfig`, and the UI builds edited copies inside `runCatching`. Changing threshold fields (for example backspacing `70` to `7`) no longer crashes.
+- Energy thresholds recalibrated: tired `<= 50` (was 70), heavy `<= 28`, very heavy `<= 10`, spent `0`, rested `51..100`. All defaults stay editable, `configVersion = 4`.
+- Rest and sleep are refused while energy is above the editable threshold (default 50) with the plain sensation `Your body will not settle.` (`My body will not settle.` in first person). The refusal has no effort cost and counts as a physics refusal for time: first refusal free, the next consecutive refusal advances 15 minutes.
+- Nap verb removed from the stable action set, fuzzy synonyms and prompt verb list, rules, and body parameters; `rest` and `sleep` remain, a spent rest becomes a long rest, and `nap` is an excluded legacy verb.
+- Resident-facing wording: `strength` becomes `energy`; ALL-CAPS headers become title case (`Right now`, `You wrote down`, `How things work`, `How you act`, `Result`, `Alerts`, `Since you last remembered`, `Where you are`, `What you see`, and first-person variants).
+- Prompt builder previews, compact toggles/sliders, all three update voices, and the `Earlier you wrote:` journal framing are kept from the previous fix rounds.
+- Version `0.2.8-phase2a-fix` (`versionCode = 11`).
 
 APK builds are not committed to this repository (about 77 MB each). Build with `:app:assembleDebug`.

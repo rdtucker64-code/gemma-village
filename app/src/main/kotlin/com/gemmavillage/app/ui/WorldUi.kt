@@ -21,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -713,14 +712,22 @@ private fun SettingSlider(
     enabled: Boolean,
     onChange: (Float) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Text("$label: $valueText", style = MaterialTheme.typography.bodySmall)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text(valueText, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+        }
         if (min < max) {
-            Slider(
-                value = value.coerceIn(min, max),
-                onValueChange = onChange,
-                valueRange = min..max,
+            CompactSlider(
+                value = value,
+                min = min,
+                max = max,
                 enabled = enabled,
+                onChange = onChange,
             )
         }
     }

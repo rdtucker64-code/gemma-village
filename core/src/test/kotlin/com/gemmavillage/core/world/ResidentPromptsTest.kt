@@ -70,11 +70,11 @@ class ResidentPromptsTest {
         val frame = ResidentPrompts.buildSeedFrame(base, own)
         assertEquals(FrameKind.SEED, frame.kind)
         assertEquals(PromptBudget.VERSION, frame.version)
-        assertTrue(frame.text.startsWith("Your name is ${base.resident.name}.\n\nHOW THINGS WORK\n"))
+        assertTrue(frame.text.startsWith("Your name is ${base.resident.name}.\n\nHow things work\n"))
         assertEquals("Name is stated once in the seed frame", 1, Regex("Your name is ").findAll(frame.text).count())
         assertTrue(frame.text.contains("Other residents cannot read your journal. Someone outside this place can."))
         assertTrue(frame.text.contains("You are not in the middle of anything."))
-        assertTrue(frame.text.contains("ALERTS\n- Your stomach feels hollow."))
+        assertTrue(frame.text.contains("Alerts\n- Your stomach feels hollow."))
         assertTrue(frame.text.contains("- An older entry from the shelter."))
         assertTrue(frame.text.contains("- A recent entry."))
         assertTrue(frame.text.endsWith("Choose a tool to use."))
@@ -97,9 +97,9 @@ class ResidentPromptsTest {
         val native = ResidentPrompts.buildSeedFrame(state, emptyList())
         val fuzzy = ResidentPrompts.buildSeedFrame(state, emptyList(), ResidentActionFormat.FUZZY_TEXT)
         assertTrue(native.text.endsWith("Choose a tool to use."))
-        assertFalse(native.text.contains("HOW YOU ACT"))
-        assertTrue(fuzzy.text.contains("HOW YOU ACT"))
-        assertTrue(fuzzy.text.contains("You can write: look, check body, check pack, walk, take, eat, rest, nap, sleep, do nothing."))
+        assertFalse(native.text.contains("How you act"))
+        assertTrue(fuzzy.text.contains("How you act"))
+        assertTrue(fuzzy.text.contains("You can write: look, check body, check pack, walk, take, eat, rest, sleep, do nothing."))
         assertTrue(fuzzy.text.contains("On a journal turn, write journal: your reply is your journal entry, in plain words."))
         assertTrue(fuzzy.text.contains("If you write something that cannot be done here, nothing happens."))
         assertTrue("Fuzzy action layer is counted in layer tokens", fuzzy.layerTokens.containsKey("action"))
@@ -115,7 +115,7 @@ class ResidentPromptsTest {
         var common = 0
         while (common < normalizedNative.length && common < fuzzy.text.length && normalizedNative[common] == fuzzy.text[common]) common++
         assertEquals("Choose a tool to use.", normalizedNative.substring(common))
-        assertTrue(fuzzy.text.substring(common).startsWith("HOW YOU ACT"))
+        assertTrue(fuzzy.text.substring(common).startsWith("How you act"))
     }
 
     @Test
@@ -168,13 +168,13 @@ class ResidentPromptsTest {
         val update = ResidentPrompts.buildEnvironmentUpdate(state)
         assertEquals(result, update.result)
         assertEquals(listOf("Your stomach feels hollow."), update.alerts)
-        assertEquals("RESULT\n$result\n\nALERTS\n- Your stomach feels hollow.", update.text)
+        assertEquals("Result\n$result\n\nAlerts\n- Your stomach feels hollow.", update.text)
         assertEquals(setOf("result", "alerts"), update.layerTokens.keys)
-        for (forbidden in listOf("HOW THINGS WORK", "OWN JOURNAL", "A remembered line.", "NOW", "You are not in the middle", "berry_bush_1")) {
+        for (forbidden in listOf("How things work", "You wrote down", "A remembered line.", "Right now", "You are not in the middle", "berry_bush_1")) {
             assertFalse("Update must not repeat seed content: $forbidden", update.text.contains(forbidden))
         }
         val quiet = ResidentPrompts.buildEnvironmentUpdate(base.copy(resident = base.resident.copy(pendingResult = "You rest a while.")))
-        assertEquals("RESULT\nYou rest a while.", quiet.text)
+        assertEquals("Result\nYou rest a while.", quiet.text)
         assertTrue(quiet.layerTokens["alerts"] == 0)
     }
 
@@ -187,20 +187,20 @@ class ResidentPromptsTest {
         val own = listOf(entry(base, "j1", 1L, "Earlier memory kept."))
         val history = listOf(
             historyEntry(2L, "take", "You take 2 berries from the berry bush.", energy = 90, hunger = 35),
-            historyEntry(4L, "rest", "You rest a while. A little strength returns.", energy = 91, hunger = 36),
+            historyEntry(4L, "rest", "You rest a while. A little energy returns.", energy = 91, hunger = 36),
         )
         val frame = ResidentPrompts.buildCompressionFrame(base, own, history)
         assertEquals(FrameKind.COMPRESSION, frame.kind)
-        assertTrue(frame.text.contains("HOW THINGS WORK"))
+        assertTrue(frame.text.contains("How things work"))
         assertTrue(
             frame.text.contains(
-                "OWN JOURNAL (other residents cannot read this)\nEarlier you wrote:\n- Earlier memory kept.",
+                "You wrote down (other residents cannot read this)\nEarlier you wrote:\n- Earlier memory kept.",
             ),
         )
-        assertTrue(frame.text.contains("SINCE YOU LAST REMEMBERED"))
+        assertTrue(frame.text.contains("Since you last remembered"))
         assertTrue(frame.text.contains("You take 2 berries from the berry bush."))
         assertTrue(frame.text.contains("You rest a while."))
-        assertTrue(frame.text.contains("NOW\n- You are not in the middle of anything."))
+        assertTrue(frame.text.contains("Right now\n- You are not in the middle of anything."))
         assertTrue(frame.text.contains("What happened, and what do you want to remember?"))
         assertTrue(frame.text.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
         assertFalse(frame.text.contains("Call exactly one tool now."))
@@ -229,10 +229,10 @@ class ResidentPromptsTest {
         )
         val seed = ResidentPrompts.buildSeedFrame(post, listOf(journal))
         assertTrue(seed.text.contains(kept))
-        assertTrue(seed.text.contains("HOW THINGS WORK"))
-        assertTrue(seed.text.contains("NOW\n- You are not in the middle of anything."))
+        assertTrue(seed.text.contains("How things work"))
+        assertTrue(seed.text.contains("Right now\n- You are not in the middle of anything."))
         assertFalse("Pre-compression detail is gone except through the entry", seed.text.contains(oldDetail))
-        assertFalse(seed.text.contains("SINCE YOU LAST REMEMBERED"))
+        assertFalse(seed.text.contains("Since you last remembered"))
         val beforeCompression = base.copy(
             slot = 10L,
             resident = base.resident.copy(lastCompressionSlot = -1L, pendingCompression = true),
@@ -323,7 +323,8 @@ class ResidentPromptsTest {
             assertFalse("Compression must not steer or order her: \"$forbidden\"", compression.contains(forbidden, ignoreCase = true))
         }
         assertTrue("General repeat-verb rule stays", seed.contains("Calling the same verb again continues an activity. Any other action ends it."))
-        assertTrue("Sleep rule no longer hands her shelter or weather", seed.contains("Sleeping restores strength."))
+        assertTrue("Sleep rule no longer hands her shelter or weather", seed.contains("Sleeping restores energy."))
+        assertFalse("Strength wording is gone from resident-facing rules", seed.contains("strength", ignoreCase = true))
         for (badRole in listOf("keeper", "guardian", "helper", "assistant", "worker", "maker", "guard")) {
             assertFalse("Name must not imply a role", state.resident.name.lowercase().contains(badRole))
         }

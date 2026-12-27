@@ -89,17 +89,12 @@ object V1Tools {
         V1Tool(
             "rest",
             ToolPhase.PHASE_1,
-            "Sit and rest a while. Restores a little strength.",
-        ),
-        V1Tool(
-            "nap",
-            ToolPhase.PHASE_1,
-            "Take a short sleep (a nap). Restores a little strength.",
+            "Sit and rest a while. Restores a little energy. Works only when energy is low; when energy is high the body will not settle.",
         ),
         V1Tool(
             "sleep",
             ToolPhase.PHASE_1,
-            "Sleep for a long rest until you wake.",
+            "Sleep for a long rest until you wake. Restores energy. Works only when energy is low; when energy is high the body will not settle.",
         ),
         V1Tool(
             "do_nothing",
@@ -269,7 +264,7 @@ object V1Tools {
      * situation: take/eat/walk_to are always present and refuse with physics when impossible.
      */
     val PHASE_5_ACTION_VERBS: Set<String> = setOf(
-        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "nap", "sleep",
+        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep",
         "do_nothing",
     )
 
@@ -279,7 +274,7 @@ object V1Tools {
     /** Stable verb set for the current phase, including the journal verb. */
     val PHASE_5_STABLE_VERBS: Set<String> = PHASE_5_ACTION_VERBS + JOURNAL_VERBS
 
-    /** Action verbs kept for body-rule internals but not offered to the model. Nap is offered now. */
+    /** Action verbs kept for body-rule internals but not offered to the model. */
     val LEGACY_INTERNAL_VERBS: Set<String> = emptySet()
 
     /** Verbs that act during a normal awake turn in the Phase 1 slice. */
@@ -290,7 +285,7 @@ object V1Tools {
 
     /** Free information verbs and body actions always offered in an action turn. */
     val PHASE_1_ALWAYS_OFFERED_ACTION_VERBS: Set<String> =
-        setOf("look_around", "check_body", "check_pack", "rest", "nap", "sleep", "do_nothing")
+        setOf("look_around", "check_body", "check_pack", "rest", "sleep", "do_nothing")
 
     /** Every verb offered in a Phase 1 action turn (stable, situation-free). */
     val PHASE_1_OFFERED_ACTION_VERBS: Set<String> = PHASE_5_ACTION_VERBS
@@ -300,14 +295,14 @@ object V1Tools {
 
     /** Verbs that always work, even at zero energy. */
     val ALWAYS_WORK_VERBS: Set<String> = setOf(
-        "rest", "nap", "sleep", "do_nothing", "talk_to", "write_journal", "look_around", "check_body", "check_pack",
+        "rest", "sleep", "do_nothing", "talk_to", "write_journal", "look_around", "check_body", "check_pack",
     )
 
     /** Verbs excluded from v1. Adding any of them back needs a new ruling. */
     val EXCLUDED: Set<String> = setOf(
         "set_goal", "review_goals", "plan_tomorrow", "ask_for_help", "teach", "drink",
         "build", "repair", "decorate", "gather", "collect_water", "chop", "mine", "fish",
-        "craft", "cook", "till", "plant", "water", "harvest", "save_seeds",
+        "craft", "cook", "till", "plant", "water", "harvest", "save_seeds", "nap",
     )
 
     fun activeIn(turnKind: TurnKind): Set<String> =

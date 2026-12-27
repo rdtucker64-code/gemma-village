@@ -1,5 +1,7 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.BodyRuleConfig
+
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.ConversationFrame
 import com.gemmavillage.core.prompt.EnvironmentUpdate
@@ -46,7 +48,7 @@ class ResidentVoiceTurnLoopTest {
         override fun retry(options: RoundOptions): ModelTurnReply = reply
     }
 
-    private fun state() = WorldGenerator.create("test_village", WorldKind.TEST, 7L)
+    private fun state() = WorldGenerator.create("test_village", WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
 
     private fun settings() = ModelRunSettings(
         thinkingBudgetTokens = 512,
@@ -136,23 +138,23 @@ class ResidentVoiceTurnLoopTest {
                 firstUpdateTexts[voice] = update
                 when (voice) {
                     SECOND_PERSON -> {
-                        assertTrue(update.startsWith("RESULT\nWHERE YOU ARE\nYou are in a dry shelter in a meadow."))
-                        assertTrue(update.contains("WHAT YOU SEE"))
+                        assertTrue(update.startsWith("Result\nWhere you are\nYou are in a dry shelter in a meadow."))
+                        assertTrue(update.contains("What you see"))
                         assertTrue(update.contains("- A berry bush is "))
                     }
                     NAME_ADDRESSED -> {
-                        assertTrue("Look update is name-prefixed: $update", update.startsWith("RESULT\nCalla — WHERE YOU ARE\nYou are in a dry shelter in a meadow."))
+                        assertTrue("Look update is name-prefixed: $update", update.startsWith("Result\nCalla — Where you are\nYou are in a dry shelter in a meadow."))
                         assertTrue(update.contains("- A berry bush is "))
                     }
                     FIRST_PERSON -> {
-                        assertTrue("First-person look update: $update", update.startsWith("RESULT\nWHERE I AM\nI am in a dry shelter in a meadow."))
-                        assertTrue(update.contains("WHAT I SEE"))
+                        assertTrue("First-person look update: $update", update.startsWith("Result\nWhere I am\nI am in a dry shelter in a meadow."))
+                        assertTrue(update.contains("What I see"))
                         assertTrue(update.contains("- I see a berry bush "))
                         assertTrue(ResidentVoice.leftoverSecondPerson(update).isEmpty())
                     }
                 }
             }
-            assertEquals("Name-addressed first update keeps second-person wording", firstUpdateTexts[SECOND_PERSON]?.replaceFirst("RESULT\n", "RESULT\nCalla — "), firstUpdateTexts[NAME_ADDRESSED])
+            assertEquals("Name-addressed first update keeps second-person wording", firstUpdateTexts[SECOND_PERSON]?.replaceFirst("Result\n", "Result\nCalla — "), firstUpdateTexts[NAME_ADDRESSED])
         }
     }
 
@@ -176,9 +178,9 @@ class ResidentVoiceTurnLoopTest {
                 assertFalse(alertRun.failed)
                 val alertText = alertSession.updates.single().text
                 val expectedAlert = when (voice) {
-                    SECOND_PERSON -> "RESULT\nYou stay still. Nothing happens.\n\nALERTS\n- Your stomach feels hollow."
-                    NAME_ADDRESSED -> "RESULT\nCalla — you stay still. Nothing happens.\n\nALERTS\n- Calla — your stomach feels hollow."
-                    FIRST_PERSON -> "RESULT\nI stay still. Nothing happens.\n\nALERTS\n- My stomach feels hollow."
+                    SECOND_PERSON -> "Result\nYou stay still. Nothing happens.\n\nAlerts\n- Your stomach feels hollow."
+                    NAME_ADDRESSED -> "Result\nCalla — you stay still. Nothing happens.\n\nAlerts\n- Calla — your stomach feels hollow."
+                    FIRST_PERSON -> "Result\nI stay still. Nothing happens.\n\nAlerts\n- My stomach feels hollow."
                 }
                 assertEquals("Alert update ($format $voice)", expectedAlert, alertText)
 
@@ -206,32 +208,32 @@ class ResidentVoiceTurnLoopTest {
                 val refusalUpdate = refusalSession.updates.last().text
                 val expectedRefusal = if (format == NATIVE_TOOL_CALLS) {
                     when (voice) {
-                        SECOND_PERSON -> "RESULT\nThere is no place called \"moon\" that you know."
-                        NAME_ADDRESSED -> "RESULT\nCalla — there is no place called \"moon\" that you know."
-                        FIRST_PERSON -> "RESULT\nThere is no place called \"moon\" that I know."
+                        SECOND_PERSON -> "Result\nThere is no place called \"moon\" that you know."
+                        NAME_ADDRESSED -> "Result\nCalla — there is no place called \"moon\" that you know."
+                        FIRST_PERSON -> "Result\nThere is no place called \"moon\" that I know."
                     }
                 } else {
                     when (voice) {
-                        SECOND_PERSON -> "RESULT\nNothing is within reach to take."
-                        NAME_ADDRESSED -> "RESULT\nCalla — nothing is within reach to take."
-                        FIRST_PERSON -> "RESULT\nNothing is within reach to take."
+                        SECOND_PERSON -> "Result\nNothing is within reach to take."
+                        NAME_ADDRESSED -> "Result\nCalla — nothing is within reach to take."
+                        FIRST_PERSON -> "Result\nNothing is within reach to take."
                     }
                 }
                 assertEquals("Refusal update ($format $voice)", expectedRefusal, refusalUpdate)
 
                 // Wake result stored canonically, delivered voiced on the next update.
                 val wakeSession = VoiceSession()
-                wakeSession.reply = callReply(ActionCall("nap", emptyMap()), "I take a nap.")
-                val nap = run(state().copy(resident = state().resident.copy(conversationSeeded = true)), TurnKind.ACTION, wakeSession, format, voice, 4)
-                assertFalse(nap.failed)
-                assertTrue("Nap wakes in one reply: ${nap.state.resident.pendingResult}", nap.state.resident.pendingResult.startsWith("You wake from your nap."))
+                wakeSession.reply = callReply(ActionCall("sleep", emptyMap()), "I sleep.")
+                val slept = run(state().copy(resident = state().resident.copy(energy = 20, conversationSeeded = true)), TurnKind.ACTION, wakeSession, format, voice, 4)
+                assertFalse(slept.failed)
+                assertTrue("Sleep wakes in one reply: ${slept.state.resident.pendingResult}", slept.state.resident.pendingResult.startsWith("You wake from your sleep."))
                 wakeSession.reply = callReply(ActionCall("do_nothing", emptyMap()), "I stay still.")
-                run(nap.state, TurnKind.ACTION, wakeSession, format, voice, 5)
+                run(slept.state, TurnKind.ACTION, wakeSession, format, voice, 5)
                 val wakeUpdate = wakeSession.updates.last().text
                 val expectedWakePrefix = when (voice) {
-                    SECOND_PERSON -> "RESULT\nYou wake from your nap."
-                    NAME_ADDRESSED -> "RESULT\nCalla — you wake from your nap."
-                    FIRST_PERSON -> "RESULT\nI wake from my nap."
+                    SECOND_PERSON -> "Result\nYou wake from your sleep."
+                    NAME_ADDRESSED -> "Result\nCalla — you wake from your sleep."
+                    FIRST_PERSON -> "Result\nI wake from my sleep."
                 }
                 assertTrue("Wake update ($format $voice): $wakeUpdate", wakeUpdate.startsWith(expectedWakePrefix))
                 if (voice == FIRST_PERSON) assertTrue(ResidentVoice.leftoverSecondPerson(wakeUpdate).isEmpty())
@@ -277,7 +279,7 @@ class ResidentVoiceTurnLoopTest {
                     FIRST_PERSON -> {
                         assertTrue(comp.text.contains("What happened, and what do I want to remember?"))
                         assertFalse(comp.text.contains("What happened, and what do you want to remember?"))
-                        assertTrue(comp.text.startsWith("HOW THINGS WORK\nTime passes because I act."))
+                        assertTrue(comp.text.startsWith("How things work\nTime passes because I act."))
                         assertFalse(comp.text.contains("Other residents cannot read my journal"))
                     }
                 }

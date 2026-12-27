@@ -57,7 +57,7 @@ data class EnvironmentUpdate(
 
 /** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "phase8-diagnostic-2026-12-27.1"
+    const val VERSION = "phase2a-round-2026-12-27.1"
     const val RULES_TOKENS = 560
     const val JOURNAL_TOKENS = 760
     const val EVENTS_TOKENS = 760
@@ -91,10 +91,10 @@ object ResidentPrompts {
     const val ENVIRONMENT_TRIGGER_TEXT = "You are awake."
     const val JOURNAL_QUESTION = "What happened, and what do you want to remember?"
     const val JOURNAL_HEADER = PromptComposer.JOURNAL_HEADER
-    const val RULES_HEADER = "HOW THINGS WORK"
-    const val ACTION_HEADER = "HOW YOU ACT"
+    const val RULES_HEADER = "How things work"
+    const val ACTION_HEADER = "How you act"
     const val FUZZY_JOURNAL_LINE = "Write your journal entry in plain words in your reply."
-    const val FUZZY_VERBS_LINE = "look, check body, check pack, walk, take, eat, rest, nap, sleep, do nothing"
+    const val FUZZY_VERBS_LINE = "look, check body, check pack, walk, take, eat, rest, sleep, do nothing"
 
     /**
      * Plain-words action frame for fuzzy mode. No schemas, no JSON, no function language, and no
@@ -113,11 +113,11 @@ object ResidentPrompts {
     }
     /** Marks each returned journal entry as something written in the past, never a goal or task. */
     const val EARLIER_WROTE_MARKER = "Earlier you wrote:"
-    const val NOW_HEADER = "NOW"
-    const val ALERTS_HEADER = "ALERTS"
-    const val EVENTS_HEADER = "SINCE YOU LAST REMEMBERED"
-    const val RESULT_HEADER = "RESULT"
-    const val SENSATION_HEADER = "SENSATION"
+    const val NOW_HEADER = "Right now"
+    const val ALERTS_HEADER = "Alerts"
+    const val EVENTS_HEADER = "Since you last remembered"
+    const val RESULT_HEADER = "Result"
+    const val SENSATION_HEADER = "Sensation"
 
     /** Seed frame: name + rules + own journal + current activity + any active threshold alerts. */
     fun buildSeedFrame(
@@ -150,7 +150,7 @@ object ResidentPrompts {
             "rules",
             overflows,
         )
-        val journal = selectJournalLayer(state, ownJournal, overflows)
+        val journal = selectJournalLayer(state, ownJournal, overflows, voice)
         val stateText = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
         val alerts = alertsLayer(state, voice)
         val layers = LinkedHashMap<String, String>()
@@ -219,10 +219,11 @@ object ResidentPrompts {
             "rules",
             overflows,
         )
-        val journal = selectJournalLayer(state, ownJournal, overflows)
+        val journal = selectJournalLayer(state, ownJournal, overflows, voice)
         val eventLines = eventsLines(state, history, voice)
-        val keptEvents = fitOptionalLines(EVENTS_HEADER, eventLines, PromptBudget.EVENTS_TOKENS)
-        val events = if (keptEvents.isEmpty()) "" else (listOf(EVENTS_HEADER) + keptEvents).joinToString("\n")
+        val eventsHeader = ResidentVoice.frameText(EVENTS_HEADER, voice)
+        val keptEvents = fitOptionalLines(eventsHeader, eventLines, PromptBudget.EVENTS_TOKENS)
+        val events = if (keptEvents.isEmpty()) "" else (listOf(eventsHeader) + keptEvents).joinToString("\n")
         val stateText = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
         val alerts = alertsLayer(state, voice)
         val layers = LinkedHashMap<String, String>()
@@ -277,10 +278,10 @@ object ResidentPrompts {
         rules += "Time passes because you act. Each action takes a while."
         rules += "Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back."
         if (toggles.energyEnabled) {
-            rules += "Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail."
-            rules += "Rest restores a little and then no more until you sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength."
+            rules += "Effort uses energy. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero energy, walking, taking, and eating fail."
+            rules += "Rest restores a little and then no more until you sleep. Rest and sleep work only when energy is low; when energy is high the body will not settle. Sleep is a long rest, and a rest when energy is spent becomes a long rest. Sleeping restores energy."
         } else {
-            rules += "Strength does not change here."
+            rules += "Energy does not change here."
         }
         if (toggles.hungerEnabled) {
             rules += "Hunger grows while you are awake. Eating food eases it."
@@ -462,14 +463,21 @@ object ResidentPrompts {
         state: WorldState,
         ownJournal: List<JournalEntry>,
         overflows: MutableList<String>,
+        voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ): String {
         val map = WorldRules.mapOf(state)
         val selection = selectJournal(state, ownJournal, map, PromptBudget.JOURNAL_TOKENS, overflows)
-        return renderJournal(selection.entries)
+        return renderJournal(selection.entries, voice)
     }
 
-    private fun renderJournal(entries: List<JournalEntry>): String {
-        val builder = StringBuilder(JOURNAL_HEADER)
+    private fun renderJournal(
+        entries: List<JournalEntry>,
+        voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
+    ): String {
+        // Only the header follows the voice. The past marker is a fixed literal and entry text
+        // is never transformed.
+        val header = ResidentVoice.frameText(JOURNAL_HEADER, voice)
+        val builder = StringBuilder(header)
         if (entries.isEmpty()) {
             builder.append("\n(none)")
             return builder.toString()
