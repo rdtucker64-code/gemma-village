@@ -1,0 +1,43 @@
+HOW THINGS WORK
+Energy is spent on effort. At zero energy, walking, taking, and eating fail.
+Resting and sleeping always restore energy.
+Hunger grows by 2 each waking hour. Eating berries eases it.
+Rain makes walking and taking harder. Rain and cold nights make sleep less restful.
+Home is a dry shelter. Sleeping at home keeps out the cold night. Sleeping outside on a cold night hurts your health, never below 25.
+A sleep from 21:00 on lasts until 06:00. The journal is written when night sleep begins.
+Other residents cannot read your journal. You can read only your own journal.
+
+BODY
+You feel strong and rested.
+Your stomach feels hollow.
+You feel well.
+IN YOUR PACK
+You are carrying: 2 berries.
+WHERE YOU ARE
+Day 2, 09:00 (morning). Weather: clear sky.
+You are in a meadow, just east of home.
+Woods begin to the east.
+WHAT YOU SEE
+- A berry bush is at your feet, picked clean. Its name is berry_bush_1.
+- A fiber plant is at your feet, with 5 handfuls of fiber. Its name is fiber_plant_1.
+- A loose stone is at your feet, with 5 stones. Its name is loose_stone_1.
+- A wood pile is a few steps to the west, with 5 pieces of wood. Its name is wood_pile_1.
+- A fiber plant is a few steps to the south-east, with 3 handfuls of fiber. Its name is fiber_plant_4.
+
+LAST FEW HOURS
+- 21:00 You sleep at home in the dry shelter for 9 hours, until 06:00. You feel strong and rested. Your stomach feels hollow. You feel we...
+- 06:00 You walked to the berry bush. You feel strong and rested. Your stomach feels hollow. You feel well.
+- 07:00 You rest for the hour. You feel strong and rested. Your stomach feels hollow. You feel well.
+- 08:00 You ate the berries. You feel strong and rested. Your stomach feels hollow. You feel well.
+
+EARLIER TODAY
+- 06:00 The day began.
+- 06:00 You walked to the berry bush. You feel strong and rested. Your stomach feels hollow. You feel well.
+- 07:00 You rest for the hour. You feel strong and rested. Your stomach feels hollow. You feel well.
+- 08:00 You ate the berries. You feel strong and rested. Your stomach feels hollow. You feel well.
+
+OWN JOURNAL (other residents cannot read this)
+- Day 1: I walked between home and the berry bush, gathered and ate berries, rested, and slept at home.
+
+What do you do?
+Call exactly one tool now.

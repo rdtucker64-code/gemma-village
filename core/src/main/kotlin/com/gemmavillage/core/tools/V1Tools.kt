@@ -1,0 +1,314 @@
+package com.gemmavillage.core.tools
+
+import com.gemmavillage.core.world.TurnKind
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+enum class ToolPhase(val number: Int) {
+    PHASE_1(1),
+    PHASE_4(4),
+    PHASE_5(5),
+    PHASE_6(6),
+    PHASE_7(7),
+    PHASE_8(8),
+}
+
+data class ToolParam(
+    val name: String,
+    val type: String,
+    val description: String,
+    val required: Boolean = true,
+)
+
+data class V1Tool(
+    val name: String,
+    val phase: ToolPhase,
+    val description: String,
+    val params: List<ToolParam> = emptyList(),
+) {
+    val usage: String
+        get() = if (params.isEmpty()) name else name + " " + params.joinToString(" ") { "${it.name}=<${it.type}>" }
+
+    fun param(name: String): ToolParam? = params.firstOrNull { it.name == name }
+}
+
+/**
+ * The single source of truth for the v1 verb list, used by prompts, native tool schemas, the
+ * text action parser, and validation. There are no goal, help, teach, drink, build, repair,
+ * decorate, or purpose-specific verbs here.
+ */
+object V1Tools {
+    val ALL: List<V1Tool> = listOf(
+        // Phase 1
+        V1Tool(
+            "look_around",
+            ToolPhase.PHASE_1,
+            "Report the visible tiles, nearby things, weather, and recent public events. Describes only.",
+        ),
+        V1Tool(
+            "check_self",
+            ToolPhase.PHASE_1,
+            "Report own energy, hunger, health, and body facts. Describes only.",
+        ),
+        V1Tool(
+            "check_inventory",
+            ToolPhase.PHASE_1,
+            "List carried items and their properties. Describes only.",
+        ),
+        V1Tool(
+            "walk_to",
+            ToolPhase.PHASE_1,
+            "Walk toward a place by name. Moves up to 8 tiles per hour and costs energy.",
+            listOf(
+                ToolParam("target", "string", "Place name: home, or a nearby thing name such as berry_bush_1."),
+            ),
+        ),
+        V1Tool(
+            "take",
+            ToolPhase.PHASE_1,
+            "Take from a thing within reach. The thing decides what comes free.",
+            listOf(
+                ToolParam("target", "string", "Name of a thing within reach, such as berry_bush_1."),
+                ToolParam("count", "integer", "How many to take. Default 1.", required = false),
+            ),
+        ),
+        V1Tool(
+            "eat",
+            ToolPhase.PHASE_1,
+            "Try to eat one carried item. The item's properties decide the mild result.",
+            listOf(ToolParam("item", "string", "Name of a carried item, such as berries.")),
+        ),
+        V1Tool(
+            "rest",
+            ToolPhase.PHASE_1,
+            "Rest for the hour and restore a little energy. Call rest again to keep resting.",
+        ),
+        V1Tool(
+            "sleep",
+            ToolPhase.PHASE_1,
+            "Sleep. By day this is a one-hour nap; from 21:00 it sleeps through to 06:00. Restores energy, more when warm and dry.",
+        ),
+        V1Tool(
+            "write_journal",
+            ToolPhase.PHASE_1,
+            "Write one journal entry. Other residents cannot read your journal. Used when night sleep starts.",
+            listOf(ToolParam("entry", "string", "The journal text.")),
+        ),
+        // Phase 4
+        V1Tool(
+            "examine",
+            ToolPhase.PHASE_4,
+            "Report the properties of one visible thing by id. Describes only.",
+            listOf(ToolParam("target", "string", "Id of a visible thing, such as berry_bush_1.")),
+        ),
+        V1Tool(
+            "read",
+            ToolPhase.PHASE_4,
+            "Read your own journal, a visible note, the notice board, or a book. Described content only.",
+            listOf(ToolParam("target", "string", "own_journal, or the id of a note, book, or the notice board.")),
+        ),
+        V1Tool(
+            "make_camp",
+            ToolPhase.PHASE_4,
+            "Set up a simple camp at the current tile.",
+        ),
+        V1Tool(
+            "mark_place",
+            ToolPhase.PHASE_4,
+            "Give a personal name to a tile on your own map.",
+            listOf(
+                ToolParam("name", "string", "The place name."),
+                ToolParam("x", "integer", "Tile x from 0 to 63."),
+                ToolParam("y", "integer", "Tile y from 0 to 63."),
+            ),
+        ),
+        V1Tool(
+            "choose_name",
+            ToolPhase.PHASE_4,
+            "Set your own name. The name persists.",
+            listOf(ToolParam("name", "string", "The name to use.")),
+        ),
+        // Phase 5
+        V1Tool(
+            "place",
+            ToolPhase.PHASE_5,
+            "Put a carried item on a tile, on a surface, or into a container; assemble a structure from carried materials; repair a damaged structure or the bridge.",
+            listOf(
+                ToolParam("item", "string", "Carried item name."),
+                ToolParam("x", "integer", "Tile x from 0 to 63."),
+                ToolParam("y", "integer", "Tile y from 0 to 63."),
+                ToolParam("onto", "string", "Surface, container, or structure id, if any.", required = false),
+            ),
+        ),
+        V1Tool(
+            "put_in_ground",
+            ToolPhase.PHASE_5,
+            "Put a carried thing into soil or earth (a seed, a post, a stone).",
+            listOf(
+                ToolParam("item", "string", "Carried item name."),
+                ToolParam("x", "integer", "Tile x from 0 to 63."),
+                ToolParam("y", "integer", "Tile y from 0 to 63."),
+            ),
+        ),
+        V1Tool(
+            "combine",
+            ToolPhase.PHASE_5,
+            "Combine carried things with each other or with a reachable thing or tile; properties decide the result, including surface changes such as carving or pigment. Failure gives a physics fact.",
+            listOf(
+                ToolParam("a", "string", "First carried thing or reachable thing id."),
+                ToolParam("b", "string", "Second carried thing or reachable thing id."),
+            ),
+        ),
+        // Phase 6
+        V1Tool(
+            "talk_to",
+            ToolPhase.PHASE_6,
+            "Speak to a resident or animal. Public in the village log.",
+            listOf(
+                ToolParam("target", "string", "Resident or animal id."),
+                ToolParam("text", "string", "What you say."),
+            ),
+        ),
+        V1Tool(
+            "leave_note",
+            ToolPhase.PHASE_6,
+            "Leave a physical note at a board, a door, or a sign.",
+            listOf(
+                ToolParam("text", "string", "Note text."),
+                ToolParam("at", "string", "Board, door, or sign id. Defaults to the nearest one at this tile.", required = false),
+            ),
+        ),
+        V1Tool(
+            "give",
+            ToolPhase.PHASE_6,
+            "Offer a carried item to a resident. It is a request until accepted.",
+            listOf(
+                ToolParam("item", "string", "Carried item name."),
+                ToolParam("to", "string", "Resident id."),
+                ToolParam("count", "integer", "How many. Default 1.", required = false),
+            ),
+        ),
+        V1Tool(
+            "invite",
+            ToolPhase.PHASE_6,
+            "Ask a resident to come or join. It is a request until accepted.",
+            listOf(
+                ToolParam("to", "string", "Resident id."),
+                ToolParam("text", "string", "What you ask."),
+            ),
+        ),
+        V1Tool(
+            "decline",
+            ToolPhase.PHASE_6,
+            "Refuse a pending request from another resident. Blocks it.",
+            listOf(ToolParam("from", "string", "Resident id whose request you decline.")),
+        ),
+        V1Tool(
+            "share_journal",
+            ToolPhase.PHASE_6,
+            "Copy one own journal entry as a fixed snapshot to a named resident or the public board. The original stays private from other residents.",
+            listOf(
+                ToolParam("entry", "string", "Journal entry id or day."),
+                ToolParam("to", "string", "Resident id or public."),
+            ),
+        ),
+        // Phase 7
+        V1Tool(
+            "write_book",
+            ToolPhase.PHASE_7,
+            "Publish a book from your own knowledge. Journal text enters only through a public share_journal copy.",
+            listOf(
+                ToolParam("title", "string", "Book title."),
+                ToolParam("text", "string", "Book text."),
+            ),
+        ),
+        // Phase 8
+        V1Tool(
+            "name_animal",
+            ToolPhase.PHASE_8,
+            "Name the dog or another animal. The name persists.",
+            listOf(
+                ToolParam("animal", "string", "Animal id."),
+                ToolParam("name", "string", "The name."),
+            ),
+        ),
+        V1Tool(
+            "compose",
+            ToolPhase.PHASE_8,
+            "Make a short melody that can play in the observer window.",
+            listOf(ToolParam("melody", "string", "Short melody in note names, such as C4 D4 E4.")),
+        ),
+    )
+
+    val NAMES: Set<String> = ALL.map { it.name }.toSet()
+    val BY_NAME: Map<String, V1Tool> = ALL.associateBy { it.name }
+
+    /** Verbs that act during a normal awake turn in the Phase 1 slice. */
+    val PHASE_1_ACTION_VERBS: Set<String> = setOf(
+        "look_around", "check_self", "check_inventory", "walk_to", "take", "eat", "rest", "sleep",
+    )
+
+    /** All nine Phase 1 verbs, including write_journal. */
+    val PHASE_1_LIVE_VERBS: Set<String> = PHASE_1_ACTION_VERBS + "write_journal"
+
+    /**
+     * Verbs offered in a Phase 1 action turn. Only verbs that act on the world are offered.
+     * look_around, check_self, and check_inventory repeat facts already in the prompt, so WorldRules
+     * still accepts them, but they do not go into the prompt or the native tool schema.
+     */
+    val PHASE_1_OFFERED_ACTION_VERBS: Set<String> = setOf("walk_to", "take", "eat", "rest", "sleep")
+
+    /** Verbs that fail at zero energy: the body will not do the work. */
+    val EFFORT_VERBS: Set<String> = setOf("take", "combine", "place", "put_in_ground", "walk_to", "eat")
+
+    /** Verbs that always work, even at zero energy. */
+    val ALWAYS_WORK_VERBS: Set<String> = setOf("rest", "sleep", "talk_to", "write_journal", "look_around", "check_self", "check_inventory")
+
+    /** Verbs excluded from v1. Adding any of them back needs a new ruling. */
+    val EXCLUDED: Set<String> = setOf(
+        "set_goal", "review_goals", "plan_tomorrow", "ask_for_help", "teach", "drink",
+        "build", "repair", "decorate", "gather", "collect_water", "chop", "mine", "fish",
+        "craft", "cook", "till", "plant", "water", "harvest", "save_seeds",
+    )
+
+    fun activeIn(turnKind: TurnKind): Set<String> =
+        if (turnKind == TurnKind.JOURNAL) setOf("write_journal") else PHASE_1_ACTION_VERBS
+
+    /** Verbs offered to the model in this turn. These alone enter the prompt and tool schema. */
+    fun offeredIn(turnKind: TurnKind): Set<String> =
+        if (turnKind == TurnKind.JOURNAL) setOf("write_journal") else PHASE_1_OFFERED_ACTION_VERBS
+
+    /** Tools offered for this turn, in v1 catalog order. */
+    fun offeredTools(turnKind: TurnKind): List<V1Tool> {
+        val offered = offeredIn(turnKind)
+        return ALL.filter { it.name in offered }
+    }
+
+    /** OpenAPI-style tool description JSON for LiteRT-LM native tool calling. */
+    fun schemaJson(tool: V1Tool): String = buildJsonObject {
+        put("name", tool.name)
+        put("description", tool.description)
+        if (tool.params.isNotEmpty()) {
+            putJsonObject("parameters") {
+                put("type", "object")
+                putJsonObject("properties") {
+                    for (param in tool.params) {
+                        putJsonObject(param.name) {
+                            put("type", param.type)
+                            put("description", param.description)
+                        }
+                    }
+                }
+                putJsonArray("required") {
+                    for (param in tool.params) if (param.required) add(JsonPrimitive(param.name))
+                }
+            }
+        }
+    }.toString()
+
+    /** Native tool schemas for exactly the tools offered in this turn. */
+    fun schemaJsonFor(turnKind: TurnKind): List<String> = offeredTools(turnKind).map { schemaJson(it) }
+}

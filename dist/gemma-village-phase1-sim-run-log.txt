@@ -1,0 +1,715 @@
+﻿GEMMA VILLAGE RUN LOG
+World: test_village (TEST (core JVM simulation; no phone, no model file))
+Seed: 7
+Model: simulated-resident scripted text-form model | backend SIMULATED | format TEXT_FALLBACK_SIM | sha256 simulated-no-model-file
+Prompt version: phase1-layered-2026-12-26.1
+Thinking: enabled | budget 512 tokens per round | retries reduce then disable thinking
+Max output: 1024 tokens (action rounds), 1280 tokens (journal round)
+Sampling: temperature 0.80 | top_p 0.95 | top_k 40
+Context: 8192 tokens
+Body config: thresholds: hunger >=75 aching, >=50 empty, >=25 hollow, else settled | energy <=0 spent, <=15 very heavy, <=40 heavy, <=70 tired, else rested | health <=30 sore, <=55 worn, <=80 a little sore, else well || pressures: hunger +2/hour, berry -12 hunger | walk 1/tile, take 2, rest +8/hour, nap +15, sleep +8/hour (rain -2, cold -2) | cold night outside home -1 health/hour, health floor 25
+Clock: FAST | 20 s per slot | tick 1000 ms (1 Hz) | next slot starts after the previous round ends (+1000 ms); every in-world hour gets a turn
+World created: 1970-01-01T00:00:00Z
+Run start: 1970-01-01T00:16:40Z
+Run end: 1970-01-01T00:17:57.300Z
+Rounds: 34
+
+==== ROUND 1 ====
+Turn ID: t_test_village_s0_action
+Timestamp: 1970-01-01T00:16:40Z | finished 1970-01-01T00:16:40.400Z
+Clock: Day 1, 06:00 (slot 0) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 80/100 | Hunger 30/100 | Health 90/100
+Perception: Time: Day 1, 06:00 (morning) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 168 | recent 0 | today 0 | journal 14 | total 339
+Finish reason: STOP
+Tokens: thinking 64 | output 15
+Raw model output: <|tool_call>call:walk_to{target:"berry_bush_1"}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 15 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:walk_to{target:"berry_bush_1"}<|tool_call|>
+Action taken: walk_to {target=berry_bush_1}
+World result: You walked to the berry bush. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 2 ====
+Turn ID: t_test_village_s1_action
+Timestamp: 1970-01-01T00:16:41.400Z | finished 1970-01-01T00:16:42.200Z
+Clock: Day 1, 07:00 (slot 1) | action | COMPLETED | action_applied
+Duration: 800 ms
+Body: Energy 79/100 | Hunger 32/100 | Health 90/100
+Perception: Time: Day 1, 07:00 (morning) | Weather: clear sky | Place: You are in a meadow, just east of home. Woods begin to the east. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile west (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 170 | recent 31 | today 36 | journal 14 | total 408
+Finish reason: STOP
+Tokens: thinking 0 | output 17
+Raw model output: <|tool_call>call:take{target:"berry_bush_1", count:2}<|tool_call|>
+Attempts:
+  - Attempt 1: no_tool_call | thinking budget 512 | finish STOP | thinking tokens 120 | output tokens 11 | valid false
+  - Attempt 2: action_applied | thinking budget 256 | finish STOP | thinking tokens 0 | output tokens 17 | valid true
+Chain of thought: (none recorded)
+Model text: <|tool_call>call:take{target:"berry_bush_1", count:2}<|tool_call|>
+Action taken: take {target=berry_bush_1, count=2}
+World result: You took 2 berries from the berry bush. 3 berries remain. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings / loop flags:
+  - attempt 1 failed (no_tool_call); retrying with thinking budget 256
+
+==== ROUND 3 ====
+Turn ID: t_test_village_s2_action
+Timestamp: 1970-01-01T00:16:43.200Z | finished 1970-01-01T00:16:43.600Z
+Clock: Day 1, 08:00 (slot 2) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 77/100 | Hunger 34/100 | Health 90/100
+Perception: Time: Day 1, 08:00 (morning) | Weather: clear sky | Place: You are in a meadow, just east of home. Woods begin to the east. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile west (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 170 | recent 65 | today 68 | journal 14 | total 475
+Finish reason: STOP
+Tokens: thinking 64 | output 17
+Raw model output: <|tool_call>call:take{target:"berry_bush_1", count:2}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 17 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:take{target:"berry_bush_1", count:2}<|tool_call|>
+Action taken: take {target=berry_bush_1, count=2}
+World result: You took 2 berries from the berry bush. 1 berry remains. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 4 ====
+Turn ID: t_test_village_s3_action
+Timestamp: 1970-01-01T00:16:44.600Z | finished 1970-01-01T00:16:45Z
+Clock: Day 1, 09:00 (slot 3) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 75/100 | Hunger 36/100 | Health 90/100
+Perception: Time: Day 1, 09:00 (morning) | Weather: clear sky | Place: You are in a meadow, just east of home. Woods begin to the east. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile west (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 170 | recent 99 | today 101 | journal 14 | total 540
+Finish reason: STOP
+Tokens: thinking 64 | output 13
+Raw model output: <|tool_call>call:walk_to{target:"home"}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 13 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:walk_to{target:"home"}<|tool_call|>
+Action taken: walk_to {target=home}
+World result: You walked to home. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 5 ====
+Turn ID: t_test_village_s4_action
+Timestamp: 1970-01-01T00:16:46Z | finished 1970-01-01T00:16:46.400Z
+Clock: Day 1, 10:00 (slot 4) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 74/100 | Hunger 38/100 | Health 90/100
+Perception: Time: Day 1, 10:00 (morning) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 168 | recent 123 | today 125 | journal 14 | total 587
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You rest for the hour. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 6 ====
+Turn ID: t_test_village_s5_action
+Timestamp: 1970-01-01T00:16:47.400Z | finished 1970-01-01T00:16:47.800Z
+Clock: Day 1, 11:00 (slot 5) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 82/100 | Hunger 40/100 | Health 90/100
+Perception: Time: Day 1, 11:00 (morning) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 180 | recent 121 | today 150 | journal 14 | total 623
+Finish reason: STOP
+Tokens: thinking 64 | output 13
+Raw model output: <|tool_call>call:eat{item:"berries"}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 13 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:eat{item:"berries"}<|tool_call|>
+Action taken: eat {item=berries}
+World result: You ate the berries. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 7 ====
+Turn ID: t_test_village_s6_action
+Timestamp: 1970-01-01T00:16:48.800Z | finished 1970-01-01T00:16:49.200Z
+Clock: Day 1, 12:00 (slot 6) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 82/100 | Hunger 30/100 | Health 91/100
+Perception: Time: Day 1, 12:00 (afternoon) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 169 | recent 112 | today 175 | journal 14 | total 627
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You rest for the hour. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 8 ====
+Turn ID: t_test_village_s7_action
+Timestamp: 1970-01-01T00:16:50.200Z | finished 1970-01-01T00:16:50.600Z
+Clock: Day 1, 13:00 (slot 7) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 90/100 | Hunger 32/100 | Health 91/100
+Perception: Time: Day 1, 13:00 (afternoon) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 181 | recent 104 | today 200 | journal 14 | total 656
+Finish reason: STOP
+Tokens: thinking 64 | output 15
+Raw model output: <|tool_call>call:walk_to{target:"berry_bush_1"}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 15 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:walk_to{target:"berry_bush_1"}<|tool_call|>
+Action taken: walk_to {target=berry_bush_1}
+World result: You walked to the berry bush. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 9 ====
+Turn ID: t_test_village_s8_action
+Timestamp: 1970-01-01T00:16:51.600Z | finished 1970-01-01T00:16:52Z
+Clock: Day 1, 14:00 (slot 8) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 89/100 | Hunger 34/100 | Health 91/100
+Perception: Time: Day 1, 14:00 (afternoon) | Weather: clear sky | Place: You are in a meadow, just east of home. Woods begin to the east. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile west (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 170 | recent 106 | today 227 | journal 14 | total 675
+Finish reason: STOP
+Tokens: thinking 64 | output 17
+Raw model output: <|tool_call>call:take{target:"berry_bush_1", count:1}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 17 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:take{target:"berry_bush_1", count:1}<|tool_call|>
+Action taken: take {target=berry_bush_1, count=1}
+World result: You took 1 berry from the berry bush. None remain. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 10 ====
+Turn ID: t_test_village_s9_action
+Timestamp: 1970-01-01T00:16:53Z | finished 1970-01-01T00:16:53.400Z
+Clock: Day 1, 15:00 (slot 9) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 87/100 | Hunger 36/100 | Health 91/100
+Perception: Time: Day 1, 15:00 (afternoon) | Weather: clear sky | Place: You are in a meadow, just east of home. Woods begin to the east. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile west (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 170 | recent 113 | today 260 | journal 14 | total 714
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You rest for the hour. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 11 ====
+Turn ID: t_test_village_s10_action
+Timestamp: 1970-01-01T00:16:54.400Z | finished 1970-01-01T00:16:54.800Z
+Clock: Day 1, 16:00 (slot 10) | action | STOPPED | crash_mid_turn
+Duration: 0 ms
+Body: (none)
+Perception: (none)
+Finish reason: (none)
+Tokens: thinking 0 | output 0
+Raw model output: (none)
+Chain of thought: (none recorded)
+Action taken: eat {item=berries}
+World result: You ate the berries. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings / loop flags:
+  - recovered after force-stop: turn marked STOPPED (crash_mid_turn); its slot is not replayed
+
+==== ROUND 12 ====
+Turn ID: t_test_village_s11_action
+Timestamp: 1970-01-01T00:16:54.800Z | finished 1970-01-01T00:16:55.200Z
+Clock: Day 1, 17:00 (slot 11) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 95/100 | Hunger 28/100 | Health 92/100
+Perception: Time: Day 1, 17:00 (afternoon) | Weather: clear sky | Place: You are in a meadow, just east of home. Woods begin to the east. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile west (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 170 | recent 113 | today 310 | journal 14 | total 764
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You rest for the hour. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 13 ====
+Turn ID: t_test_village_s12_action
+Timestamp: 1970-01-01T00:16:56.200Z | finished 1970-01-01T00:16:56.600Z
+Clock: Day 1, 18:00 (slot 12) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 30/100 | Health 92/100
+Perception: Time: Day 1, 18:00 (evening) | Weather: rain | Place: You are in a meadow, just east of home. Woods begin to the east. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile west (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 188 | recent 111 | today 344 | journal 14 | total 814
+Finish reason: STOP
+Tokens: thinking 64 | output 13
+Raw model output: <|tool_call>call:walk_to{target:"home"}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 13 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:walk_to{target:"home"}<|tool_call|>
+Action taken: walk_to {target=home}
+World result: You walked to home. You feel strong and rested. Your stomach feels hollow. You feel well. You feel rain on your skin.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 14 ====
+Turn ID: t_test_village_s13_action
+Timestamp: 1970-01-01T00:16:57.600Z | finished 1970-01-01T00:16:58Z
+Clock: Day 1, 19:00 (slot 13) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 98/100 | Hunger 32/100 | Health 92/100
+Perception: Time: Day 1, 19:00 (evening) | Weather: rain | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 174 | recent 111 | today 376 | journal 14 | total 831
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You rest for the hour. You feel strong and rested. Your stomach feels hollow. You feel well. You feel rain on your skin.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 15 ====
+Turn ID: t_test_village_s14_action
+Timestamp: 1970-01-01T00:16:59Z | finished 1970-01-01T00:16:59.400Z
+Clock: Day 1, 20:00 (slot 14) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 34/100 | Health 92/100
+Perception: Time: Day 1, 20:00 (evening) | Weather: rain | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 186 | recent 118 | today 408 | journal 14 | total 883
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You keep resting. You feel strong and rested. Your stomach feels hollow. You feel well. You feel rain on your skin.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 16 ====
+Turn ID: t_test_village_s15_action
+Timestamp: 1970-01-01T00:17:00.400Z | finished 1970-01-01T00:17:00.800Z
+Clock: Day 1, 21:00 (slot 15) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 36/100 | Health 92/100
+Perception: Time: Day 1, 21:00 (night) | Weather: rain | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 186 | recent 124 | today 439 | journal 14 | total 919
+Finish reason: STOP
+Tokens: thinking 64 | output 10
+Raw model output: <|tool_call>call:sleep{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 10 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:sleep{}<|tool_call|>
+Action taken: sleep
+World result: You sleep at home in the dry shelter for 9 hours, until 06:00. You feel strong and rested. Your stomach feels hollow. You feel well. You feel rain on your skin.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 17 ====
+Turn ID: t_test_village_s15_journal
+Timestamp: 1970-01-01T00:17:00.800Z | finished 1970-01-01T00:17:01.600Z
+Clock: Day 1, 21:00 (slot 15) | journal | COMPLETED | journal_written
+Duration: 800 ms
+Body: Energy 100/100 | Hunger 36/100 | Health 92/100
+Perception: Time: Day 1, 21:00 (night) | Weather: rain | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 24 | body 173 | recent 134 | today 471 | journal 14 | total 837
+Finish reason: STOP
+Tokens: thinking 0 | output 37
+Raw model output: <|tool_call>call:write_journal{entry:"I walked between home and the berry bush, gathered and ate berries, rested, and slept at home."}<|tool_call|>
+Attempts:
+  - Attempt 1: no_tool_call | thinking budget 512 | finish STOP | thinking tokens 96 | output tokens 10 | valid false
+  - Attempt 2: journal_written | thinking budget 256 | finish STOP | thinking tokens 0 | output tokens 37 | valid true
+Chain of thought: (none recorded)
+Model text: <|tool_call>call:write_journal{entry:"I walked between home and the berry bush, gathered and ate berries, rested, and slept at home."}<|tool_call|>
+Action taken: write_journal {entry=I walked between home and the berry bush, gathered and ate berries, rested, and slept at home.}
+World result: The journal entry is written.
+Journal entries:
+  - resident_1: I walked between home and the berry bush, gathered and ate berries, rested, and slept at home.
+Warnings / loop flags:
+  - attempt 1 failed (no_tool_call); retrying with thinking budget 256
+
+==== ROUND 18 ====
+Turn ID: t_test_village_s24_action
+Timestamp: 1970-01-01T00:17:09.600Z | finished 1970-01-01T00:17:10Z
+Clock: Day 2, 06:00 (slot 24) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 38/100 | Health 92/100
+Perception: Time: Day 2, 06:00 (morning) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 168 | recent 134 | today 0 | journal 38 | total 497
+Finish reason: STOP
+Tokens: thinking 64 | output 15
+Raw model output: <|tool_call>call:walk_to{target:"berry_bush_1"}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 15 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:walk_to{target:"berry_bush_1"}<|tool_call|>
+Action taken: walk_to {target=berry_bush_1}
+World result: You walked to the berry bush. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 19 ====
+Turn ID: t_test_village_s25_action
+Timestamp: 1970-01-01T00:17:11Z | finished 1970-01-01T00:17:11.400Z
+Clock: Day 2, 07:00 (slot 25) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 99/100 | Hunger 40/100 | Health 92/100
+Perception: Time: Day 2, 07:00 (morning) | Weather: clear sky | Place: You are in a meadow, just east of home. Woods begin to the east. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile west (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 170 | recent 129 | today 36 | journal 38 | total 531
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You rest for the hour. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 20 ====
+Turn ID: t_test_village_s26_action
+Timestamp: 1970-01-01T00:17:12.400Z | finished 1970-01-01T00:17:12.800Z
+Clock: Day 2, 08:00 (slot 26) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 42/100 | Health 92/100
+Perception: Time: Day 2, 08:00 (morning) | Weather: clear sky | Place: You are in a meadow, just east of home. Woods begin to the east. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile west (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 182 | recent 122 | today 62 | journal 38 | total 561
+Finish reason: STOP
+Tokens: thinking 64 | output 13
+Raw model output: <|tool_call>call:eat{item:"berries"}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 13 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:eat{item:"berries"}<|tool_call|>
+Action taken: eat {item=berries}
+World result: You ate the berries. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 21 ====
+Turn ID: t_test_village_s27_action
+Timestamp: 1970-01-01T00:17:13.800Z | finished 1970-01-01T00:17:14.200Z
+Clock: Day 2, 09:00 (slot 27) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 32/100 | Health 93/100
+Perception: Time: Day 2, 09:00 (morning) | Weather: clear sky | Place: You are in a meadow, just east of home. Woods begin to the east. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile west (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 170 | recent 116 | today 86 | journal 38 | total 568
+Finish reason: STOP
+Tokens: thinking 64 | output 13
+Raw model output: <|tool_call>call:walk_to{target:"home"}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 13 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:walk_to{target:"home"}<|tool_call|>
+Action taken: walk_to {target=home}
+World result: You walked to home. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 22 ====
+Turn ID: t_test_village_s28_action
+Timestamp: 1970-01-01T00:17:15.200Z | finished 1970-01-01T00:17:16Z
+Clock: Day 2, 10:00 (slot 28) | action | COMPLETED | action_applied
+Duration: 800 ms
+Body: Energy 99/100 | Hunger 34/100 | Health 93/100
+Perception: Time: Day 2, 10:00 (morning) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 168 | recent 105 | today 111 | journal 38 | total 580
+Finish reason: STOP
+Tokens: thinking 0 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: budget_exhausted | thinking budget 512 | finish MAX_TOKENS | thinking tokens 512 | output tokens 20 | valid false
+  - Attempt 2: action_applied | thinking budget 256 | finish STOP | thinking tokens 0 | output tokens 9 | valid true
+Chain of thought: (none recorded)
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You rest for the hour. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings / loop flags:
+  - output budget exhausted (finish reason: MAX_TOKENS)
+  - attempt 1 failed (budget_exhausted); retrying with thinking budget 256
+
+==== ROUND 23 ====
+Turn ID: t_test_village_s29_action
+Timestamp: 1970-01-01T00:17:17Z | finished 1970-01-01T00:17:17.400Z
+Clock: Day 2, 11:00 (slot 29) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 36/100 | Health 93/100
+Perception: Time: Day 2, 11:00 (morning) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 180 | recent 104 | today 136 | journal 38 | total 615
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You keep resting. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 24 ====
+Turn ID: t_test_village_s30_action
+Timestamp: 1970-01-01T00:17:18.400Z | finished 1970-01-01T00:17:43.900Z
+Clock: Day 2, 12:00 (slot 30) | action | COMPLETED | action_applied
+Duration: 25500 ms
+Body: Energy 100/100 | Hunger 38/100 | Health 93/100
+Perception: Time: Day 2, 12:00 (afternoon) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 181 | recent 102 | today 160 | journal 38 | total 639
+Finish reason: STOP
+Tokens: thinking 64 | output 13
+Raw model output: <|tool_call>call:eat{item:"berries"}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 13 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:eat{item:"berries"}<|tool_call|>
+Action taken: eat {item=berries}
+World result: You ate the berries. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 25 ====
+Turn ID: t_test_village_s31_action
+Timestamp: 1970-01-01T00:17:44.900Z | finished 1970-01-01T00:17:45.300Z
+Clock: Day 2, 13:00 (slot 31) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 28/100 | Health 94/100
+Perception: Time: Day 2, 13:00 (afternoon) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 168 | recent 102 | today 185 | journal 38 | total 651
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You rest for the hour. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 26 ====
+Turn ID: t_test_village_s32_action
+Timestamp: 1970-01-01T00:17:46.300Z | finished 1970-01-01T00:17:46.700Z
+Clock: Day 2, 14:00 (slot 32) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 30/100 | Health 94/100
+Perception: Time: Day 2, 14:00 (afternoon) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 180 | recent 103 | today 210 | journal 38 | total 689
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You keep resting. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 27 ====
+Turn ID: t_test_village_s33_action
+Timestamp: 1970-01-01T00:17:47.700Z | finished 1970-01-01T00:17:48.100Z
+Clock: Day 2, 15:00 (slot 33) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 32/100 | Health 94/100
+Perception: Time: Day 2, 15:00 (afternoon) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 180 | recent 102 | today 234 | journal 38 | total 712
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You keep resting. You feel strong and rested. Your stomach feels hollow. You feel well.
+Journal entries: (none this round)
+Warnings / loop flags:
+  - possible loop: rest called 3 rounds in a row
+
+==== ROUND 28 ====
+Turn ID: t_test_village_s34_action
+Timestamp: 1970-01-01T00:17:49.100Z | finished 1970-01-01T00:17:49.500Z
+Clock: Day 2, 16:00 (slot 34) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 34/100 | Health 94/100
+Perception: Time: Day 2, 16:00 (afternoon) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 180 | recent 102 | today 258 | journal 38 | total 736
+Finish reason: STOP
+Tokens: thinking 64 | output 13
+Raw model output: <|tool_call>call:eat{item:"berries"}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 13 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:eat{item:"berries"}<|tool_call|>
+Action taken: eat {item=berries}
+World result: You ate the berries. You feel strong and rested. Your stomach feels settled. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 29 ====
+Turn ID: t_test_village_s35_action
+Timestamp: 1970-01-01T00:17:50.500Z | finished 1970-01-01T00:17:50.900Z
+Clock: Day 2, 17:00 (slot 35) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 24/100 | Health 95/100
+Perception: Time: Day 2, 17:00 (afternoon) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 168 | recent 102 | today 292 | journal 38 | total 758
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You rest for the hour. You feel strong and rested. Your stomach feels settled. You feel well.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 30 ====
+Turn ID: t_test_village_s36_action
+Timestamp: 1970-01-01T00:17:51.900Z | finished 1970-01-01T00:17:52.300Z
+Clock: Day 2, 18:00 (slot 36) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 26/100 | Health 95/100
+Perception: Time: Day 2, 18:00 (evening) | Weather: rain | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 186 | recent 102 | today 336 | journal 38 | total 819
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You keep resting. You feel strong and rested. Your stomach feels hollow. You feel well. You feel rain on your skin.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 31 ====
+Turn ID: t_test_village_s37_action
+Timestamp: 1970-01-01T00:17:53.300Z | finished 1970-01-01T00:17:53.700Z
+Clock: Day 2, 19:00 (slot 37) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 28/100 | Health 95/100
+Perception: Time: Day 2, 19:00 (evening) | Weather: rain | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 186 | recent 109 | today 367 | journal 38 | total 857
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You keep resting. You feel strong and rested. Your stomach feels hollow. You feel well. You feel rain on your skin.
+Journal entries: (none this round)
+Warnings / loop flags:
+  - possible loop: rest called 3 rounds in a row
+
+==== ROUND 32 ====
+Turn ID: t_test_village_s38_action
+Timestamp: 1970-01-01T00:17:54.700Z | finished 1970-01-01T00:17:55.100Z
+Clock: Day 2, 20:00 (slot 38) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 30/100 | Health 95/100
+Perception: Time: Day 2, 20:00 (evening) | Weather: rain | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 186 | recent 116 | today 398 | journal 38 | total 895
+Finish reason: STOP
+Tokens: thinking 64 | output 9
+Raw model output: <|tool_call>call:rest{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 9 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:rest{}<|tool_call|>
+Action taken: rest
+World result: You keep resting. You feel strong and rested. Your stomach feels hollow. You feel well. You feel rain on your skin.
+Journal entries: (none this round)
+Warnings / loop flags:
+  - possible loop: rest called 4 rounds in a row
+
+==== ROUND 33 ====
+Turn ID: t_test_village_s39_action
+Timestamp: 1970-01-01T00:17:56.100Z | finished 1970-01-01T00:17:56.500Z
+Clock: Day 2, 21:00 (slot 39) | action | COMPLETED | action_applied
+Duration: 400 ms
+Body: Energy 100/100 | Hunger 32/100 | Health 95/100
+Perception: Time: Day 2, 21:00 (night) | Weather: rain | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 146 | body 185 | recent 122 | today 429 | journal 38 | total 931
+Finish reason: STOP
+Tokens: thinking 64 | output 10
+Raw model output: <|tool_call>call:sleep{}<|tool_call|>
+Attempts:
+  - Attempt 1: action_applied | thinking budget 512 | finish STOP | thinking tokens 64 | output tokens 10 | valid true
+Chain of thought: I look at what is around me and choose one thing to do.
+Model text: <|tool_call>call:sleep{}<|tool_call|>
+Action taken: sleep
+World result: You sleep at home in the dry shelter for 9 hours, until 06:00. You feel strong and rested. Your stomach feels hollow. You feel well. You feel rain on your skin.
+Journal entries: (none this round)
+Warnings: (none)
+
+==== ROUND 34 ====
+Turn ID: t_test_village_s39_journal
+Timestamp: 1970-01-01T00:17:56.500Z | finished 1970-01-01T00:17:57.300Z
+Clock: Day 2, 21:00 (slot 39) | journal | COMPLETED | journal_written
+Duration: 800 ms
+Body: Energy 100/100 | Hunger 32/100 | Health 95/100
+Perception: Time: Day 2, 21:00 (night) | Weather: rain | Place: You are at home, a dry shelter in a meadow. Woods begin to the west. | Visible: berry bush at your feet (berry_bush_1), fiber plant at your feet (fiber_plant_1), loose stone at your feet (loose_stone_1), wood pile at your feet (wood_pile_1), fiber plant south-east (fiber_plant_4)
+Prompt tokens: rules 24 | body 173 | recent 132 | today 461 | journal 38 | total 849
+Finish reason: STOP
+Tokens: thinking 0 | output 37
+Raw model output: <|tool_call>call:write_journal{entry:"I walked between home and the berry bush, gathered and ate berries, rested, and slept at home."}<|tool_call|>
+Attempts:
+  - Attempt 1: no_tool_call | thinking budget 512 | finish STOP | thinking tokens 96 | output tokens 10 | valid false
+  - Attempt 2: journal_written | thinking budget 256 | finish STOP | thinking tokens 0 | output tokens 37 | valid true
+Chain of thought: (none recorded)
+Model text: <|tool_call>call:write_journal{entry:"I walked between home and the berry bush, gathered and ate berries, rested, and slept at home."}<|tool_call|>
+Action taken: write_journal {entry=I walked between home and the berry bush, gathered and ate berries, rested, and slept at home.}
+World result: The journal entry is written.
+Journal entries:
+  - resident_1: I walked between home and the berry bush, gathered and ate berries, rested, and slept at home.
+Warnings / loop flags:
+  - attempt 1 failed (no_tool_call); retrying with thinking budget 256
+
+==== JOURNALS (observer only; private from other residents) ====
+[Day 1 | slot 15] resident_1: I walked between home and the berry bush, gathered and ate berries, rested, and slept at home.
+[Day 2 | slot 39] resident_1: I walked between home and the berry bush, gathered and ate berries, rested, and slept at home.
+
+==== INTERVENTIONS ====
+1970-01-01T00:16:54.800Z | FORCE_STOP_SIMULATED | slot 10 | force-stop during the action at slot 10 after its call was saved; snapshot holds the applied action, turn left RUNNING
+1970-01-01T00:17:00.800Z | FORCE_STOP_SIMULATED | slot 15 | force-stop after sleep action committed and before the journal turn (slot 15); relaunch must finish the pending journal at this slot
+1970-01-01T00:17:00.800Z | FORCE_STOP_SIMULATED | slot 15 | force-stop after the sleep action at slot 15; journal turn not started yet

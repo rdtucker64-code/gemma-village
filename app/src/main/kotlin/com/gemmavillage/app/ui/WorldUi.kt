@@ -1,0 +1,965 @@
+package com.gemmavillage.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.gemmavillage.app.AppContainer
+import com.gemmavillage.app.shelf.EntryStatus
+import com.gemmavillage.app.world.RunLogShare
+import com.gemmavillage.app.world.TurnRecord
+import com.gemmavillage.app.world.WorldCoordinator
+import com.gemmavillage.app.world.WorldUiState
+import com.gemmavillage.core.model.BackendKind
+import com.gemmavillage.core.model.ModelCatalog
+import com.gemmavillage.core.model.ModelEntry
+import com.gemmavillage.core.model.ModelRunSettings
+import com.gemmavillage.core.turn.RoundCardText
+import com.gemmavillage.core.turn.TurnPolicy
+import com.gemmavillage.core.world.InterventionKind
+import com.gemmavillage.core.world.InterventionRecord
+import com.gemmavillage.core.world.JournalEntry
+import com.gemmavillage.core.world.WORLD_SIZE
+import com.gemmavillage.core.world.WorldClock
+import com.gemmavillage.core.world.WorldGenerator
+import com.gemmavillage.core.world.WorldKind
+import com.gemmavillage.core.world.WorldRecord
+import com.gemmavillage.core.world.WorldRules
+import com.gemmavillage.core.world.WorldSpeed
+import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.WorldTickScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+// ---------------------------------------------------------------------------------------------
+// Watch screen
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+fun WorldScreen(
+    container: AppContainer,
+    coordinator: WorldCoordinator,
+    testMode: Boolean,
+    onTestModeChange: (Boolean) -> Unit,
+) {
+    val ui by coordinator.ui.collectAsState()
+    val shelfState by container.shelf.state.collectAsState()
+    val installedModels = shelfState.entries
+        .filter { it.status == EntryStatus.INSTALLED }
+        .map { it.entry }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (container.testWorld != null) {
+            item { TestWorldSwitch(testMode, onTestModeChange) }
+        }
+        item { WorldSetupCard(coordinator, ui, testMode, installedModels) }
+        ui.error?.let { message -> item { MessageCard(message, isError = true) } }
+        ui.notice?.let { message -> item { MessageCard(message, isError = false) } }
+        val rec = ui.record
+        if (rec != null) {
+            item { WatchSummaryCard(rec, ui) }
+            item { WorldMapCard(rec.state) }
+            item {
+                SectionCard(
+                    "Public log",
+                    rec.state.events.reversed().take(80).map { "${WorldClock.clockLabel(it.slot)} · ${it.text}" },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TestWorldSwitch(testMode: Boolean, onChange: (Boolean) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Debug: test world", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Separate database (village_test.db) with the 20 s/slot fast clock and 1 s tick. It cannot touch the living world.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = testMode, onCheckedChange = onChange)
+        }
+    }
+}
+
+@Composable
+private fun WorldSetupCard(
+    coordinator: WorldCoordinator,
+    ui: WorldUiState,
+    testMode: Boolean,
+    installed: List<ModelEntry>,
+) {
+    var seedText by rememberSaveable { mutableStateOf("1") }
+    var selectedModelId by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(installed) {
+        if (installed.none { it.id == selectedModelId }) {
+            // Never preselect a model when several are installed. Auto-pick only the single option.
+            selectedModelId = if (installed.size == 1) installed.first().id else ""
+        }
+    }
+    val selected = installed.firstOrNull { it.id == selectedModelId }
+
+    var backendName by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(selected?.id) {
+        val entry = selected ?: return@LaunchedEffect
+        val preferred = entry.backends.firstOrNull { it == BackendKind.GPU } ?: entry.backends.first()
+        if (entry.backends.none { it.name == backendName }) backendName = preferred.name
+    }
+    val backend = selected?.backends?.firstOrNull { it.name == backendName }
+        ?: selected?.backends?.firstOrNull { it == BackendKind.GPU }
+        ?: selected?.backends?.firstOrNull()
+
+    var temperature by rememberSaveable { mutableFloatStateOf(ModelRunSettings.DEFAULT_TEMPERATURE.toFloat()) }
+    var topP by rememberSaveable { mutableFloatStateOf(ModelRunSettings.DEFAULT_TOP_P.toFloat()) }
+    var topK by rememberSaveable { mutableIntStateOf(ModelRunSettings.DEFAULT_TOP_K) }
+    var contextTokens by rememberSaveable { mutableIntStateOf(ModelRunSettings.DEFAULT_CONTEXT_TOKENS) }
+    var thinkingBudget by rememberSaveable { mutableIntStateOf(TurnPolicy.LIVE_THINKING_BUDGET_TOKENS) }
+    var actionOutput by rememberSaveable { mutableIntStateOf(TurnPolicy.MAX_OUTPUT_TOKENS) }
+    var journalOutput by rememberSaveable { mutableIntStateOf(TurnPolicy.MAX_OUTPUT_TOKENS_JOURNAL) }
+    var showModelPicker by remember { mutableStateOf(false) }
+
+    val modelContext = selected?.contextTokens ?: ModelRunSettings.DEFAULT_CONTEXT_TOKENS
+    val minContext = ModelRunSettings.MIN_CONTEXT_TOKENS
+    val context = contextTokens.coerceIn(minContext, modelContext.coerceAtLeast(minContext))
+    LaunchedEffect(modelContext) {
+        if (contextTokens > modelContext) contextTokens = modelContext
+    }
+    val maxOutput = (context - ModelRunSettings.PROMPT_RESERVE_TOKENS)
+        .coerceIn(ModelRunSettings.MIN_OUTPUT_CAP, ModelRunSettings.MAX_OUTPUT_CAP)
+    val thinkingAllowed = selected?.liveThinking == true
+    val thinkingMax = if (thinkingAllowed) {
+        minOf(ModelRunSettings.MAX_THINKING_BUDGET, maxOutput - TurnPolicy.MIN_TOOL_CALL_TOKENS).coerceAtLeast(0)
+    } else {
+        0
+    }
+    val thinkingNow = if (thinkingAllowed) thinkingBudget.coerceIn(0, thinkingMax) else 0
+    val minOutput = thinkingNow + TurnPolicy.MIN_TOOL_CALL_TOKENS
+    val actionNow = actionOutput.coerceIn(minOutput, maxOutput.coerceAtLeast(minOutput))
+    val journalNow = journalOutput.coerceIn(minOutput, maxOutput.coerceAtLeast(minOutput))
+    val temperatureNow = temperature.coerceIn(
+        ModelRunSettings.MIN_TEMPERATURE.toFloat(), ModelRunSettings.MAX_TEMPERATURE.toFloat(),
+    )
+    val topPNow = topP.coerceIn(ModelRunSettings.MIN_TOP_P.toFloat(), ModelRunSettings.MAX_TOP_P.toFloat())
+    val topKNow = topK.coerceIn(ModelRunSettings.MIN_TOP_K, ModelRunSettings.MAX_TOP_K)
+    val settings = ModelRunSettings(
+        temperature = temperatureNow.toDouble(),
+        topP = topPNow.toDouble(),
+        topK = topKNow,
+        contextTokens = context,
+        thinkingBudgetTokens = thinkingNow,
+        actionMaxOutputTokens = actionNow,
+        journalMaxOutputTokens = journalNow,
+    ).let { raw -> if (selected != null) raw.effective(selected) else raw }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (testMode) "Debug test world" else "Living world",
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                "Action format: LiteRT native tool calls. Clock: " +
+                    (if (testMode) "20 seconds per slot with a 1-second tick (test only), 8 minutes per day." else "30 seconds per slot with a 1-second tick, 12 minutes per day."),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val canCreate = (!ui.hasWorld || testMode) && installed.isNotEmpty()
+            if (installed.isEmpty()) {
+                Text(
+                    "No model is installed. Download one on the Model Shelf tab, then pick it here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            OutlinedButton(
+                onClick = { showModelPicker = true },
+                enabled = installed.isNotEmpty() && canCreate,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Model: ${selected?.displayName ?: if (installed.isEmpty()) "none installed" else "choose an installed model"}")
+            }
+            if (selected != null) {
+                Text(
+                    "${selected.family.label} · ${selected.variant.label} · context limit ${selected.contextTokens} tokens · " +
+                        (if (selected.liveThinking) "thinking supported" else "thinking not supported"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text("Backend", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (option in selected.backends) {
+                        if (option == backend) {
+                            Button(onClick = { backendName = option.name }, enabled = canCreate) { Text(option.label) }
+                        } else {
+                            OutlinedButton(onClick = { backendName = option.name }, enabled = canCreate) { Text(option.label) }
+                        }
+                    }
+                }
+            }
+            Text("Generation settings (saved with this world)", style = MaterialTheme.typography.labelLarge)
+            SettingSlider(
+                label = "Temperature",
+                valueText = String.format(Locale.US, "%.2f", temperatureNow),
+                value = temperatureNow,
+                min = ModelRunSettings.MIN_TEMPERATURE.toFloat(),
+                max = ModelRunSettings.MAX_TEMPERATURE.toFloat(),
+                enabled = canCreate,
+            ) { raw ->
+                temperature = ((raw * 10f).roundToInt() / 10f)
+                    .coerceIn(ModelRunSettings.MIN_TEMPERATURE.toFloat(), ModelRunSettings.MAX_TEMPERATURE.toFloat())
+            }
+            SettingSlider(
+                label = "Top P",
+                valueText = String.format(Locale.US, "%.2f", topPNow),
+                value = topPNow,
+                min = ModelRunSettings.MIN_TOP_P.toFloat(),
+                max = ModelRunSettings.MAX_TOP_P.toFloat(),
+                enabled = canCreate,
+            ) { raw ->
+                topP = ((raw * 20f).roundToInt() / 20f)
+                    .coerceIn(ModelRunSettings.MIN_TOP_P.toFloat(), ModelRunSettings.MAX_TOP_P.toFloat())
+            }
+            SettingSlider(
+                label = "Top K",
+                valueText = "$topKNow",
+                value = topKNow.toFloat(),
+                min = ModelRunSettings.MIN_TOP_K.toFloat(),
+                max = ModelRunSettings.MAX_TOP_K.toFloat(),
+                enabled = canCreate,
+            ) { raw -> topK = raw.roundToInt().coerceIn(ModelRunSettings.MIN_TOP_K, ModelRunSettings.MAX_TOP_K) }
+            if (modelContext > minContext) {
+                SettingSlider(
+                    label = "Context window",
+                    valueText = "$context tokens",
+                    value = context.toFloat(),
+                    min = minContext.toFloat(),
+                    max = modelContext.toFloat(),
+                    enabled = canCreate,
+                ) { raw ->
+                    contextTokens = ((raw / 1024f).roundToInt() * 1024).coerceIn(minContext, modelContext)
+                }
+            } else {
+                Text("Context window: $context tokens (model limit)", style = MaterialTheme.typography.bodySmall)
+            }
+            if (thinkingAllowed && thinkingMax > 0) {
+                SettingSlider(
+                    label = "Thinking budget",
+                    valueText = "$thinkingNow tokens",
+                    value = thinkingNow.toFloat(),
+                    min = 0f,
+                    max = thinkingMax.toFloat(),
+                    enabled = canCreate,
+                ) { raw ->
+                    val next = ((raw / 64f).roundToInt() * 64).coerceIn(0, thinkingMax)
+                    thinkingBudget = next
+                    val minReply = next + TurnPolicy.MIN_TOOL_CALL_TOKENS
+                    if (actionOutput < minReply) actionOutput = minReply.coerceAtMost(maxOutput)
+                    if (journalOutput < minReply) journalOutput = minReply.coerceAtMost(maxOutput)
+                }
+            } else {
+                Text("Thinking budget: 0 tokens (thinking off for this model)", style = MaterialTheme.typography.bodySmall)
+            }
+            SettingSlider(
+                label = "Action output budget (thinking + reply)",
+                valueText = "$actionNow tokens · reply room ${(actionNow - thinkingNow).coerceAtLeast(0)}",
+                value = actionNow.toFloat(),
+                min = minOutput.toFloat(),
+                max = maxOutput.toFloat(),
+                enabled = canCreate,
+            ) { raw ->
+                actionOutput = ((raw / 64f).roundToInt() * 64).coerceIn(minOutput, maxOutput)
+            }
+            SettingSlider(
+                label = "Journal output budget (thinking + reply)",
+                valueText = "$journalNow tokens · reply room ${(journalNow - thinkingNow).coerceAtLeast(0)}",
+                value = journalNow.toFloat(),
+                min = minOutput.toFloat(),
+                max = maxOutput.toFloat(),
+                enabled = canCreate,
+            ) { raw ->
+                journalOutput = ((raw / 64f).roundToInt() * 64).coerceIn(minOutput, maxOutput)
+            }
+            Text(
+                "These values load into LiteRT-LM: sampler, context size, thinking budget, and max output tokens. " +
+                    "Thinking tokens count against the output budget.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = seedText,
+                onValueChange = { seedText = it.filter { ch -> ch.isDigit() || ch == '-' }.take(12) },
+                label = { Text("Seed") },
+                singleLine = true,
+                enabled = canCreate,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = {
+                    val model = selected
+                    val chosen = backend
+                    if (model != null && chosen != null) {
+                        seedText.toLongOrNull()?.let { coordinator.createWorld(it, model.id, chosen, settings) }
+                    }
+                },
+                enabled = canCreate && selected != null && backend != null && seedText.toLongOrNull() != null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    when {
+                        testMode && ui.hasWorld -> "Recreate test world (test database only)"
+                        testMode -> "Create test world"
+                        else -> "Create living world"
+                    },
+                )
+            }
+            val rec = ui.record
+            if (rec != null) {
+                val fresh = rec.meta.stopped && rec.meta.lastProcessedSlot < 0L
+                val worldModelInstalled = installed.any { it.id == rec.meta.modelId }
+                when {
+                    ui.paused -> Text("Status: paused. Resume from the Observer tab with a reason.", style = MaterialTheme.typography.bodyMedium)
+                    ui.running -> Text("Status: running at ${WorldClock.shortLabel(rec.state.slot)}.", style = MaterialTheme.typography.bodyMedium)
+                    fresh -> {
+                        Button(
+                            onClick = { coordinator.startFresh() },
+                            enabled = worldModelInstalled,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Start simulation") }
+                        Text(
+                            "The first round runs now, then one round per sandbox hour while awake. " +
+                                "The clock ticks every second so thinking and action time count; sleep skips night turns.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    else -> Text("Status: stopped. Resume from the Observer tab with a reason.", style = MaterialTheme.typography.bodyMedium)
+                }
+                val worldSettings = if (ModelCatalog.byId(rec.meta.modelId) != null) {
+                    rec.meta.settings.effective(ModelCatalog.require(rec.meta.modelId))
+                } else {
+                    rec.meta.settings
+                }
+                Text(
+                    "World ${rec.meta.worldId} · model ${rec.meta.modelId} · backend ${rec.meta.backend} · " +
+                        "format ${rec.meta.actionFormat} · seed ${rec.state.seed}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Sampling temp ${String.format(Locale.US, "%.2f", worldSettings.temperature)} · " +
+                        "top_p ${String.format(Locale.US, "%.2f", worldSettings.topP)} · top_k ${worldSettings.topK} · " +
+                        "context ${worldSettings.contextTokens} · thinking ${worldSettings.thinkingBudgetTokens} · " +
+                        "output ${worldSettings.actionMaxOutputTokens}/${worldSettings.journalMaxOutputTokens}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "State hash ${rec.stateHash.take(16)}…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    if (showModelPicker) {
+        AlertDialog(
+            onDismissRequest = { showModelPicker = false },
+            title = { Text("Choose installed model") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for (candidate in installed) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedModelId = candidate.id
+                                    showModelPicker = false
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = candidate.id == selectedModelId,
+                                onClick = {
+                                    selectedModelId = candidate.id
+                                    showModelPicker = false
+                                },
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(candidate.displayName, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "${candidate.family.label} · ${candidate.variant.label} · " +
+                                        "${candidate.backends.joinToString("/") { it.label }} · context ${candidate.contextTokens}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showModelPicker = false }) { Text("Close") } },
+        )
+    }
+}
+
+@Composable
+private fun SettingSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    min: Float,
+    max: Float,
+    enabled: Boolean,
+    onChange: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text("$label: $valueText", style = MaterialTheme.typography.bodySmall)
+        if (min < max) {
+            Slider(
+                value = value.coerceIn(min, max),
+                onValueChange = onChange,
+                valueRange = min..max,
+                enabled = enabled,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
+    val state = record.state
+    val hour = WorldClock.hourOf(state.slot)
+    val weather = state.config.phenomena.labelFor(WorldClock.weatherFor(hour))
+    val map = remember(state.seed) { WorldGenerator.map(state.seed) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "${WorldClock.clockLabel(state.slot)} · ${WorldClock.periodLabel(hour)} · $weather",
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            val status = when {
+                ui.paused -> "paused"
+                ui.stopped -> "stopped"
+                else -> "running"
+            }
+            Text(
+                "Status: $status" + (ui.activeTurnId?.let { " · active turn $it" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "${state.resident.name} at (${state.resident.x}, ${state.resident.y})" +
+                    (if (state.isAtHome()) ", at home" else "") +
+                    " on ${map.terrainAt(state.resident.x, state.resident.y).label}.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            val stats = ArrayList<String>()
+            if (state.config.body.energyEnabled) stats += "Energy ${state.resident.energy}/100"
+            if (state.config.body.hungerEnabled) stats += "Hunger ${state.resident.hunger}/100"
+            stats += "Health ${state.resident.health}/100"
+            Text(stats.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+            WorldRules.activityLine(state, map)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Text("Carrying: ${WorldRules.inventorySummary(state)}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "Clock: ${if (record.meta.speed == WorldSpeed.FAST) "20 s" else "30 s"} per slot · tick 1 s · " +
+                    "one prompt per sandbox hour · one tool call per round",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            ClockTickText(record, ui)
+            Text(
+                "Model text and chain of thought are stored for the observer only.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClockTickText(record: WorldRecord, ui: WorldUiState) {
+    val meta = record.meta
+    val fastTest = meta.kind == WorldKind.TEST && meta.speed == WorldSpeed.FAST
+    val duration = WorldClock.slotDurationRealMs(meta.kind, meta.speed == WorldSpeed.FAST)
+    val now by produceState(initialValue = System.currentTimeMillis()) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    val text = when {
+        ui.paused -> "World clock paused at ${WorldClock.clockLabel(record.state.slot)}."
+        ui.stopped -> "World clock stopped at ${WorldClock.clockLabel(record.state.slot)}."
+        now >= meta.nextSlotDueMs -> "World clock ${WorldClock.clockLabel(record.state.slot)} · round due now"
+        fastTest -> {
+            val remain = (meta.nextSlotDueMs - now + 999L) / 1000L
+            "World clock ${WorldClock.clockLabel(record.state.slot)} · next hour starts after the round ends · next round in $remain s"
+        }
+        else -> {
+            val start = meta.nextSlotDueMs - duration
+            val secs = WorldTickScheduler.worldSecondInSlot(start, now, duration)
+            val remain = (meta.nextSlotDueMs - now + 999L) / 1000L
+            "World clock ${WorldClock.clockLabelWithSeconds(record.state.slot, secs)} · next round in $remain sec"
+        }
+    }
+    Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+}
+
+@Composable
+fun WorldMapCard(state: WorldState) {
+    val cells = remember(state.seed) { WorldGenerator.terrain(state.seed) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Map (64×64)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            Canvas(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                val cell = size.width / WORLD_SIZE
+                for (y in 0 until WORLD_SIZE) {
+                    for (x in 0 until WORLD_SIZE) {
+                        val color = when (cells[y * WORLD_SIZE + x]) {
+                            'W' -> Color(0xFF5B8FB9)
+                            'S' -> Color(0xFFD9C79A)
+                            'M' -> Color(0xFF9DC183)
+                            'O' -> Color(0xFF4E7A51)
+                            'B' -> Color(0xFF8B5A2B)
+                            else -> Color.Gray
+                        }
+                        drawRect(color, topLeft = Offset(x * cell, y * cell), size = Size(cell + 0.5f, cell + 0.5f))
+                    }
+                }
+                for (node in state.nodes) {
+                    val color = when (node.kind.name) {
+                        "BERRY_BUSH" -> Color(0xFFB3261E)
+                        "DEAD_BRANCH" -> Color(0xFF6D4C2F)
+                        "FIBER_PLANT" -> Color(0xFFD4C84A)
+                        else -> Color(0xFF7D7D7D)
+                    }
+                    if (node.amount > 0) {
+                        drawCircle(color, radius = cell * 0.32f, center = Offset((node.x + 0.5f) * cell, (node.y + 0.5f) * cell))
+                    }
+                }
+                drawRect(
+                    Color(0xFF1F3A93),
+                    topLeft = Offset(state.homeX * cell, state.homeY * cell),
+                    size = Size(cell, cell),
+                    style = Stroke(width = 1.6f),
+                )
+                val center = Offset((state.resident.x + 0.5f) * cell, (state.resident.y + 0.5f) * cell)
+                drawCircle(Color.White, radius = cell * 0.55f, center = center)
+                drawCircle(Color.Black, radius = cell * 0.3f, center = center)
+            }
+            Text(
+                "Green meadow · dark green woods · sand shore · blue water · brown broken bridge (not passable) · " +
+                    "dots: berries, wood, fiber, stone · blue square: home · black dot: resident",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(title: String, lines: List<String>) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            if (lines.isEmpty()) {
+                Text("(none)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                lines.forEach { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageCard(message: String, isError: Boolean) {
+    Card(Modifier.fillMaxWidth()) {
+        Text(
+            message,
+            modifier = Modifier.padding(12.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Observer window
+// ---------------------------------------------------------------------------------------------
+
+private enum class ObserverAction(val label: String) {
+    PAUSE("Pause world"),
+    STOP_TURN("Stop turn"),
+    STOP_SIMULATION("Stop simulation"),
+    RESUME("Resume"),
+}
+
+@Composable
+fun ObserverScreen(
+    container: AppContainer,
+    coordinator: WorldCoordinator,
+    testMode: Boolean,
+    onTestModeChange: (Boolean) -> Unit,
+) {
+    val ui by coordinator.ui.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<ObserverAction?>(null) }
+    var reason by remember { mutableStateOf("") }
+    var exportMessage by remember { mutableStateOf<String?>(null) }
+    var backupMessage by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (container.testWorld != null) {
+            item { TestWorldSwitch(testMode, onTestModeChange) }
+        }
+        item { ObserverControlsCard(ui) { action -> pending = action; reason = "" } }
+        item {
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        val text = withContext(Dispatchers.IO) { coordinator.exportRunLog() }
+                        val file = withContext(Dispatchers.IO) {
+                            RunLogShare.writeExport(context, coordinator.repo.worldId, text)
+                        }
+                        val shared = runCatching { RunLogShare.share(context, file) }.isSuccess
+                        exportMessage = if (shared) {
+                            "Run log ready to share: ${file.name}"
+                        } else {
+                            "Run log saved: ${file.absolutePath}"
+                        }
+                    }
+                },
+                enabled = ui.hasWorld,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Export run log (.txt)") }
+        }
+        item {
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        val json = withContext(Dispatchers.IO) { coordinator.exportBackup() }
+                        val file = withContext(Dispatchers.IO) {
+                            RunLogShare.writeBackup(context, coordinator.repo.worldId, json)
+                        }
+                        val shared = runCatching { RunLogShare.shareBackup(context, file) }.isSuccess
+                        backupMessage = if (shared) {
+                            "World backup ready to share: ${file.name}"
+                        } else {
+                            "World backup saved: ${file.absolutePath}"
+                        }
+                    }
+                },
+                enabled = ui.hasWorld,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Export world backup (.json, off-device)") }
+        }
+        exportMessage?.let { message -> item { MessageCard(message, isError = false) } }
+        backupMessage?.let { message -> item { MessageCard(message, isError = false) } }
+        ui.error?.let { message -> item { MessageCard(message, isError = true) } }
+        ui.notice?.let { message -> item { MessageCard(message, isError = false) } }
+        val rec = ui.record
+        if (rec != null) {
+            item {
+                Text(
+                    "Read-only observer window. Reading anything here changes no state and enters no prompt or public log.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            item { WatchSummaryCard(rec, ui) }
+            item { WorldMapCard(rec.state) }
+            item { JournalsCard(ui.journals) }
+            item {
+                Text(
+                    "Turn records (observer only): chain of thought, tool call, and world result per round.",
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            if (ui.turns.isEmpty()) {
+                item { SectionCard("Turns", listOf("(none yet)")) }
+            } else {
+                items(ui.turns.reversed()) { turn -> TurnCard(turn) }
+            }
+            item { InterventionsCard(ui.interventions) }
+            item {
+                SectionCard(
+                    "Public log",
+                    rec.state.events.reversed().take(80).map { "${WorldClock.clockLabel(it.slot)} · ${it.text}" },
+                )
+            }
+        }
+    }
+
+    val action = pending
+    if (action != null) {
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text(action.label) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "A reason is required. It is stored with the intervention.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it },
+                        label = { Text("Reason") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = reason.isNotBlank(),
+                    onClick = {
+                        val r = reason
+                        pending = null
+                        when (action) {
+                            ObserverAction.PAUSE -> coordinator.pause(r)
+                            ObserverAction.STOP_TURN -> coordinator.stopTurn(r)
+                            ObserverAction.STOP_SIMULATION -> coordinator.stopSimulation(r)
+                            ObserverAction.RESUME -> coordinator.resume(r)
+                        }
+                    },
+                ) { Text("Confirm") }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun ObserverControlsCard(ui: WorldUiState, onAction: (ObserverAction) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Welfare controls", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+            val rec = ui.record
+            if (rec == null) {
+                Text("No world exists yet. Create one on the World tab.", style = MaterialTheme.typography.bodySmall)
+                return@Column
+            }
+            val canResume = ui.paused || (ui.stopped && rec.meta.lastProcessedSlot >= 0L)
+            Text(
+                "Status: " + when {
+                    ui.paused -> "paused"
+                    ui.stopped -> "stopped"
+                    else -> "running"
+                } + (ui.activeTurnId?.let { " · active turn $it" } ?: " · no active turn"),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { onAction(ObserverAction.PAUSE) },
+                    enabled = !ui.stopped && !ui.paused,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Pause") }
+                OutlinedButton(
+                    onClick = { onAction(ObserverAction.STOP_TURN) },
+                    enabled = !ui.stopped,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Stop turn") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { onAction(ObserverAction.STOP_SIMULATION) },
+                    enabled = !ui.stopped,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Stop simulation") }
+                Button(
+                    onClick = { onAction(ObserverAction.RESUME) },
+                    enabled = canResume,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Resume") }
+            }
+            Text(
+                "Each control needs a reason and is logged with time, turn ID, and reason. " +
+                    "Pause blocks the next turn; stop turn ends at the last valid action; stop simulation halts the clock and queue.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun JournalsCard(entries: List<JournalEntry>) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Journals (observer only; private from other residents)",
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            if (entries.isEmpty()) {
+                Text("(none yet)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                entries.reversed().forEach { entry ->
+                    Text(
+                        "${entry.residentId} · Day ${entry.day} · ${WorldClock.clockLabel(entry.slot)}",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text(entry.text, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TurnCard(turn: TurnRecord) {
+    val timeFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                "${WorldClock.clockLabel(turn.slot)} · ${turn.kind.lowercase(Locale.US)} · ${turn.status}" +
+                    (turn.endReason?.let { " ($it)" } ?: ""),
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                "${timeFormat.format(Date(turn.createdAtMs))} · ${turn.turnId}" +
+                    (if (turn.durationMs > 0L) " · ${turn.durationMs} ms" else ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (turn.bodyStats.isNotBlank()) {
+                Text("Body: ${turn.bodyStats}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (turn.perceptionSummary.isNotBlank()) {
+                Text("Perception: ${turn.perceptionSummary}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (turn.promptTotalTokens > 0) {
+                val layers = listOf("rules", "body", "recent", "today", "journal")
+                    .joinToString(" | ") { key -> "$key ${turn.promptLayerTokens[key] ?: 0}" }
+                Text(
+                    "Prompt tokens: $layers | total ${turn.promptTotalTokens} | thinking ${turn.thinkingTokens} | output ${turn.outputTokens}" +
+                        (turn.finishReason?.let { " | finish $it" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val lines = RoundCardText.cardLines(
+                thought = turn.thought,
+                modelText = turn.modelText,
+                calls = turn.calls.map { RoundCardText.CallView(it.tool, it.argsJson, it.applied, it.resultText) },
+                endReason = turn.endReason,
+                noActionReason = turn.noActionReason,
+                warnings = turn.warnings,
+            )
+            if (lines.isEmpty()) {
+                Text(
+                    "(no model text recorded)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                lines.forEach { line ->
+                    val heading = line == RoundCardText.THOUGHT_HEADING || line == RoundCardText.MODEL_TEXT_HEADING
+                    Text(
+                        line,
+                        style = if (heading) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodySmall,
+                        fontWeight = if (line.startsWith("Action taken") || line.startsWith("No action")) FontWeight.Medium else null,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InterventionsCard(records: List<InterventionRecord>) {
+    val timeFormat = remember { SimpleDateFormat("MMM d HH:mm", Locale.US) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Intervention log", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            if (records.isEmpty()) {
+                Text("(none)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                records.reversed().forEach { record ->
+                    val label = when (record.kind) {
+                        InterventionKind.PAUSE -> "PAUSE"
+                        InterventionKind.RESUME -> "RESUME"
+                        InterventionKind.STOP_TURN -> "STOP TURN"
+                        InterventionKind.STOP_SIMULATION -> "STOP SIMULATION"
+                        InterventionKind.CLOCK_RESUMED_AFTER_GAP -> "CLOCK RESUME AFTER GAP"
+                        InterventionKind.SLOT_OVERRUN -> "SLOT OVERRUN"
+                        InterventionKind.TURN_FAILED -> "TURN FAILED"
+                    }
+                    Text(
+                        "${timeFormat.format(Date(record.atEpochMs))} · $label" +
+                            " · Day ${record.day} ${String.format(Locale.US, "%02d:00", record.hour)}" +
+                            (record.turnId?.let { " · turn $it" } ?: " · no turn"),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text("Reason: ${record.reason}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,216 @@
+package com.gemmavillage.core.turn
+
+import com.gemmavillage.core.world.WorldSpeed
+import com.gemmavillage.core.world.WorldTickScheduler
+import java.time.Instant
+import java.util.Locale
+
+/** Run metadata for the single-file plain-text run log. */
+data class RunLogMeta(
+    val worldId: String,
+    val worldKind: String,
+    val seed: Long,
+    val modelId: String,
+    val backend: String,
+    val actionFormat: String,
+    val thinkingEnabled: Boolean,
+    val thinkingBudgetTokens: Int,
+    val actionMaxOutputTokens: Int,
+    val journalMaxOutputTokens: Int,
+    val temperature: Double = 0.8,
+    val topP: Double = 0.95,
+    val topK: Int = 40,
+    val contextTokens: Int = 8192,
+    val clockSpeed: String,
+    val slotDurationMs: Long,
+    val tickMs: Long,
+    val worldCreatedAtMs: Long,
+    val runStartedAtMs: Long?,
+    val runEndedAtMs: Long?,
+    val modelSha256: String = "",
+    val promptVersion: String = "",
+    val bodyConfig: String = "",
+    val nextSlotRule: String = "",
+)
+
+data class RunLogCall(
+    val tool: String,
+    val argsJson: String,
+    val applied: Boolean,
+    val resultText: String,
+)
+
+data class RunLogRound(
+    val order: Int,
+    val turnId: String,
+    val createdAtMs: Long,
+    val completedAtMs: Long?,
+    val slot: Long,
+    val day: Int,
+    val hour: Int,
+    val kind: String,
+    val status: String,
+    val endReason: String?,
+    val bodyStats: String,
+    val perceptionSummary: String,
+    val thought: String?,
+    val modelText: String,
+    val calls: List<RunLogCall>,
+    val noActionReason: String?,
+    val warnings: List<String>,
+    val journalEntries: List<String>,
+    val durationMs: Long,
+    val promptLayerTokens: Map<String, Int> = emptyMap(),
+    val promptTotalTokens: Int = 0,
+    val attempts: List<String> = emptyList(),
+    val rawOutput: String = "",
+    val finishReason: String? = null,
+    val thinkingTokens: Int = 0,
+    val outputTokens: Int = 0,
+)
+
+data class RunLogJournal(
+    val residentId: String,
+    val day: Int,
+    val slot: Long,
+    val text: String,
+)
+
+data class RunLogIntervention(
+    val atMs: Long,
+    val kind: String,
+    val slot: Long,
+    val text: String,
+)
+
+/**
+ * Builds the plain-text test run log. One file, chronological rounds, metadata first, then every
+ * round with timestamp, body stats, perception summary, prompt token counts by layer, raw model
+ * output, finish reason, thinking/output token counts, attempts, chain of thought, tool call,
+ * world result, journal entries, and warnings/loop flags. Journals and interventions follow.
+ * The file starts with a UTF-8 byte order mark and uses ASCII "|" separators.
+ */
+object RunLogExporter {
+    const val BOM = "\uFEFF"
+
+    fun build(
+        meta: RunLogMeta,
+        rounds: List<RunLogRound>,
+        journals: List<RunLogJournal>,
+        interventions: List<RunLogIntervention>,
+    ): String = buildString {
+        append(BOM)
+        appendLine("GEMMA VILLAGE RUN LOG")
+        appendLine("World: ${meta.worldId} (${meta.worldKind})")
+        appendLine("Seed: ${meta.seed}")
+        appendLine("Model: ${meta.modelId} | backend ${meta.backend} | format ${meta.actionFormat} | sha256 ${meta.modelSha256.ifBlank { "(none)" }}")
+        appendLine("Prompt version: ${meta.promptVersion.ifBlank { "(none)" }}")
+        appendLine(
+            "Thinking: " + (if (meta.thinkingEnabled) "enabled" else "disabled") +
+                " | budget ${meta.thinkingBudgetTokens} tokens per round | retries reduce then disable thinking",
+        )
+        appendLine("Max output: ${meta.actionMaxOutputTokens} tokens (action rounds), ${meta.journalMaxOutputTokens} tokens (journal round)")
+        appendLine(
+            "Sampling: temperature ${twoDecimals(meta.temperature)} | top_p ${twoDecimals(meta.topP)} | top_k ${meta.topK}",
+        )
+        appendLine("Context: ${meta.contextTokens} tokens")
+        if (meta.bodyConfig.isNotBlank()) appendLine("Body config: ${meta.bodyConfig}")
+        val speed = runCatching { WorldSpeed.valueOf(meta.clockSpeed) }.getOrNull()
+        val policy = if (meta.nextSlotRule.isNotBlank()) {
+            meta.nextSlotRule
+        } else if (speed == WorldSpeed.FAST) {
+            "next slot starts after the previous round ends (+${WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS} ms); no hour is skipped"
+        } else {
+            "missed slot starts are not replayed"
+        }
+        appendLine(
+            "Clock: ${meta.clockSpeed} | ${meta.slotDurationMs / 1000L} s per slot | tick ${meta.tickMs} ms " +
+                "(${meta.tickMs / 1000L} Hz) | $policy",
+        )
+        appendLine("World created: ${time(meta.worldCreatedAtMs)}")
+        appendLine("Run start: ${meta.runStartedAtMs?.let { time(it) } ?: "(no rounds yet)"}")
+        appendLine("Run end: ${meta.runEndedAtMs?.let { time(it) } ?: "(running or no rounds yet)"}")
+        appendLine("Rounds: ${rounds.size}")
+        appendLine()
+
+        if (rounds.isEmpty()) {
+            appendLine("(no rounds)")
+        } else {
+            for (round in rounds.sortedBy { it.order }) {
+                appendLine("==== ROUND ${round.order} ====")
+                appendLine("Turn ID: ${round.turnId}")
+                appendLine("Timestamp: ${time(round.createdAtMs)}" + (round.completedAtMs?.let { " | finished ${time(it)}" } ?: ""))
+                appendLine(
+                    "Clock: Day ${round.day}, ${String.format(Locale.US, "%02d:00", round.hour)} (slot ${round.slot})" +
+                        " | ${round.kind.lowercase()} | ${round.status}" +
+                        (round.endReason?.let { " | $it" } ?: ""),
+                )
+                appendLine("Duration: ${round.durationMs} ms")
+                appendLine("Body: ${round.bodyStats.ifBlank { "(none)" }}")
+                appendLine("Perception: ${round.perceptionSummary.ifBlank { "(none)" }}")
+                if (round.promptLayerTokens.isNotEmpty() || round.promptTotalTokens > 0) {
+                    val layerText = listOf("rules", "body", "recent", "today", "journal")
+                        .joinToString(" | ") { key -> "$key ${round.promptLayerTokens[key] ?: 0}" }
+                    appendLine("Prompt tokens: $layerText | total ${round.promptTotalTokens}")
+                }
+                appendLine("Finish reason: ${round.finishReason ?: "(none)"}")
+                appendLine("Tokens: thinking ${round.thinkingTokens} | output ${round.outputTokens}")
+                appendLine("Raw model output: ${round.rawOutput.takeIf { it.isNotBlank() }?.let { oneLine(it) } ?: "(none)"}")
+                if (round.attempts.isNotEmpty()) {
+                    appendLine("Attempts:")
+                    for (attempt in round.attempts) appendLine("  - $attempt")
+                }
+                appendLine("Chain of thought: ${round.thought?.takeIf { it.isNotBlank() }?.let { oneLine(it) } ?: "(none recorded)"}")
+                if (round.modelText.isNotBlank()) appendLine("Model text: ${oneLine(round.modelText)}")
+                if (round.calls.isEmpty()) {
+                    appendLine(RoundCardText.noActionLine(round.endReason, round.noActionReason))
+                } else {
+                    for (call in round.calls) {
+                        appendLine(RoundCardText.actionHeading(call.tool, call.argsJson))
+                        appendLine(RoundCardText.resultLine(call.resultText))
+                        if (!call.applied) appendLine(RoundCardText.refusedLine())
+                    }
+                }
+                if (round.journalEntries.isEmpty()) {
+                    appendLine("Journal entries: (none this round)")
+                } else {
+                    appendLine("Journal entries:")
+                    for (entry in round.journalEntries) appendLine("  - ${oneLine(entry)}")
+                }
+                if (round.warnings.isEmpty()) {
+                    appendLine("Warnings: (none)")
+                } else {
+                    appendLine("Warnings / loop flags:")
+                    for (warning in round.warnings) appendLine("  - ${oneLine(warning)}")
+                }
+                appendLine()
+            }
+        }
+
+        appendLine("==== JOURNALS (observer only; private from other residents) ====")
+        if (journals.isEmpty()) {
+            appendLine("(none)")
+        } else {
+            for (entry in journals.sortedWith(compareBy({ it.day }, { it.slot }, { it.residentId }))) {
+                appendLine("[Day ${entry.day} | slot ${entry.slot}] ${entry.residentId}: ${oneLine(entry.text)}")
+            }
+        }
+        appendLine()
+
+        appendLine("==== INTERVENTIONS ====")
+        if (interventions.isEmpty()) {
+            appendLine("(none)")
+        } else {
+            for (item in interventions.sortedBy { it.atMs }) {
+                appendLine("${time(item.atMs)} | ${item.kind} | slot ${item.slot} | ${oneLine(item.text)}")
+            }
+        }
+    }
+
+    private fun twoDecimals(value: Double): String = String.format(Locale.US, "%.2f", value)
+
+    private fun time(ms: Long): String = Instant.ofEpochMilli(ms).toString()
+
+    private fun oneLine(text: String): String =
+        text.replace('\n', ' ').replace('\r', ' ').replace('·', '|')
+}

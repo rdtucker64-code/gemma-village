@@ -1,0 +1,170 @@
+package com.gemmavillage.core.world
+
+import com.gemmavillage.core.config.Phenomenon
+import kotlin.math.abs
+import kotlin.math.max
+
+/**
+ * Plain-words place, direction, and perception text for the resident. No raw coordinates and
+ * no tile counts in resident-facing lines. Internal node ids appear only as tool argument names
+ * ("its name is berry_bush_1").
+ */
+object PlaceText {
+    /** Eight-way compass direction from a tile offset. North is -y. */
+    fun direction(dx: Int, dy: Int): String {
+        if (dx == 0 && dy == 0) return "here"
+        val ns = when {
+            dy <= -2 -> "north"
+            dy >= 2 -> "south"
+            else -> ""
+        }
+        val ew = when {
+            dx >= 2 -> "east"
+            dx <= -2 -> "west"
+            else -> ""
+        }
+        if (ns.isEmpty() && ew.isEmpty()) {
+            // Close diagonal or straight one-step offset keeps its main axis.
+            return when {
+                abs(dx) > abs(dy) -> if (dx > 0) "east" else "west"
+                abs(dy) > abs(dx) -> if (dy > 0) "south" else "north"
+                dx > 0 && dy < 0 -> "north-east"
+                dx > 0 && dy > 0 -> "south-east"
+                dx < 0 && dy < 0 -> "north-west"
+                else -> "south-west"
+            }
+        }
+        return when {
+            ns.isNotEmpty() && ew.isNotEmpty() -> "$ns-$ew"
+            ns.isNotEmpty() -> ns
+            else -> ew
+        }
+    }
+
+    /** Short direction word for a tile offset. */
+    fun directionWord(dx: Int, dy: Int): String {
+        if (dx == 0 && dy == 0) return "here"
+        val ns = when {
+            dy < 0 -> "north"
+            dy > 0 -> "south"
+            else -> ""
+        }
+        val ew = when {
+            dx < 0 -> "west"
+            dx > 0 -> "east"
+            else -> ""
+        }
+        return when {
+            ns.isNotEmpty() && ew.isNotEmpty() -> "$ns-$ew"
+            ns.isNotEmpty() -> ns
+            else -> ew
+        }
+    }
+
+    private fun band(distance: Int): String = when {
+        distance <= 0 -> "right here"
+        distance == 1 -> "at your feet"
+        distance <= 3 -> "a few steps"
+        distance <= 8 -> "a short walk"
+        distance <= 16 -> "a walk"
+        else -> "a long walk"
+    }
+
+    fun terrainPhrase(terrain: Terrain): String = when (terrain) {
+        Terrain.MEADOW -> "in a meadow"
+        Terrain.WOODS -> "in the woods"
+        Terrain.SHORE -> "on the shore"
+        Terrain.WATER -> "on the water"
+        Terrain.BROKEN_BRIDGE -> "on the broken bridge"
+    }
+
+    /** Relation to a tile in plain words, such as "a short walk east". */
+    fun relativeTo(from: TilePos, to: TilePos): String {
+        val dx = to.x - from.x
+        val dy = to.y - from.y
+        val distance = max(abs(dx), abs(dy))
+        if (distance == 0) return "right here"
+        return "${band(distance)} ${directionWord(dx, dy)}"
+    }
+
+    /** Relation of the resident to home in plain words, such as "a short walk east of home". */
+    fun homeRelation(state: WorldState): String {
+        val dx = state.resident.x - state.homeX
+        val dy = state.resident.y - state.homeY
+        val distance = max(abs(dx), abs(dy))
+        if (distance == 0) return "at home"
+        val dir = directionWord(dx, dy)
+        val size = when {
+            distance <= 2 -> "just"
+            distance <= 3 -> "a few steps"
+            distance <= 8 -> "a short walk"
+            distance <= 16 -> "a walk"
+            else -> "a long walk"
+        }
+        return "$size $dir of home"
+    }
+
+    /** One-line statement of where the resident is: place type, home relation, direction. */
+    fun whereYouAre(state: WorldState, map: WorldMap): List<String> {
+        val resident = state.resident
+        val terrain = map.terrainAt(resident.x, resident.y)
+        val lines = ArrayList<String>()
+        if (state.isAtHome()) {
+            lines += "You are at home, a dry shelter ${terrainPhrase(terrain)}."
+        } else {
+            lines += "You are ${terrainPhrase(terrain)}, ${homeRelation(state)}."
+        }
+        // Nearby terrain landmarks within sight.
+        val radius = state.body.sightRadius
+        val nearest = LinkedHashMap<Terrain, Pair<Int, TilePos>>()
+        for (dy in -radius..radius) {
+            for (dx in -radius..radius) {
+                if (dx * dx + dy * dy > radius * radius) continue
+                val nx = resident.x + dx
+                val ny = resident.y + dy
+                if (nx !in 0 until WORLD_SIZE || ny !in 0 until WORLD_SIZE) continue
+                val t = map.terrainAt(nx, ny)
+                if (t == terrain) continue
+                val dist = dx * dx + dy * dy
+                val previous = nearest[t]
+                if (previous == null || dist < previous.first) nearest[t] = dist to TilePos(nx, ny)
+            }
+        }
+        nearest[Terrain.WOODS]?.let { (_, pos) ->
+            val dir = direction(pos.x - resident.x, pos.y - resident.y)
+            if (terrain == Terrain.WOODS) lines += "The woods open out to the $dir."
+            else lines += "Woods begin to the $dir."
+        }
+        nearest[Terrain.SHORE]?.let { (_, pos) ->
+            if (terrain != Terrain.SHORE) lines += "The shore lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
+        }
+        nearest[Terrain.WATER]?.let { (_, pos) ->
+            if (terrain != Terrain.SHORE && terrain != Terrain.WATER) {
+                lines += "Water lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
+            }
+        }
+        nearest[Terrain.BROKEN_BRIDGE]?.let { (_, pos) ->
+            lines += "The broken bridge lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
+        }
+        return lines
+    }
+
+    /** Plain-words line for one visible resource node. The name is the tool argument. */
+    fun nodeLine(state: WorldState, node: ResourceNode): String {
+        val dx = node.x - state.resident.x
+        val dy = node.y - state.resident.y
+        val distance = max(abs(dx), abs(dy))
+        val where = when {
+            distance <= 1 -> "at your feet"
+            else -> "${band(distance)} to the ${directionWord(dx, dy)}"
+        }
+        val article = if (node.kind.label.firstOrNull()?.lowercaseChar() in setOf('a', 'e', 'i', 'o', 'u')) "An" else "A"
+        return "$article ${node.kind.label} is $where, ${node.kind.amountWords(node.amount)}. Its name is ${node.id}."
+    }
+
+    fun weatherLabel(state: WorldState): String =
+        state.config.phenomena.labelFor(WorldClock.weatherFor(WorldClock.hourOf(state.slot)))
+
+    fun placeForJournal(state: WorldState, map: WorldMap): String =
+        terrainPhrase(map.terrainAt(state.resident.x, state.resident.y))
+}
