@@ -47,6 +47,8 @@ data class TurnRecord(
     val windowReplies: Int = 0,
     val timeAdvancedMinutes: Int = 0,
     val wakeReason: String? = null,
+    val promptSentText: String = "",
+    val triggerText: String = "",
 )
 
 /** What the foreground service shows. Only the world clock; never journal, thought, or reasons. */
@@ -259,7 +261,9 @@ class WorldDb(context: Context, name: String) : SQLiteOpenHelper(context.applica
                     context_total INTEGER NOT NULL DEFAULT 0,
                     window_replies INTEGER NOT NULL DEFAULT 0,
                     time_advanced INTEGER NOT NULL DEFAULT 0,
-                    wake_reason TEXT
+                    wake_reason TEXT,
+                    prompt_text TEXT NOT NULL DEFAULT '',
+                    trigger_text TEXT NOT NULL DEFAULT ''
                 )
                 """.trimIndent(),
             )
@@ -276,6 +280,8 @@ class WorldDb(context: Context, name: String) : SQLiteOpenHelper(context.applica
                 "window_replies INTEGER NOT NULL DEFAULT 0",
                 "time_advanced INTEGER NOT NULL DEFAULT 0",
                 "wake_reason TEXT",
+                "prompt_text TEXT NOT NULL DEFAULT ''",
+                "trigger_text TEXT NOT NULL DEFAULT ''",
             )
             for (definition in additions) {
                 val name = definition.substringBefore(' ')

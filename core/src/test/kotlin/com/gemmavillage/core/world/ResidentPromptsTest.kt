@@ -69,14 +69,16 @@ class ResidentPromptsTest {
         val frame = ResidentPrompts.buildSeedFrame(base, own)
         assertEquals(FrameKind.SEED, frame.kind)
         assertEquals(PromptBudget.VERSION, frame.version)
-        assertTrue(frame.text.startsWith("HOW THINGS WORK\n"))
+        assertTrue(frame.text.startsWith("Your name is ${base.resident.name}.\n\nHOW THINGS WORK\n"))
+        assertEquals("Name is stated once in the seed frame", 1, Regex("Your name is ").findAll(frame.text).count())
         assertTrue(frame.text.contains("Other residents cannot read your journal. Someone outside this place can."))
         assertTrue(frame.text.contains("You are not in the middle of anything."))
         assertTrue(frame.text.contains("ALERTS\n- Your stomach feels hollow."))
         assertTrue(frame.text.contains("- An older entry from the shelter."))
         assertTrue(frame.text.contains("- A recent entry."))
-        assertTrue(frame.text.endsWith("Call exactly one tool now."))
-        assertEquals(setOf("rules", "journal", "state", "alerts"), frame.layerTokens.keys)
+        assertTrue(frame.text.endsWith("Choose a tool to use."))
+        assertFalse(frame.text.contains("Call exactly one tool now."))
+        assertEquals(setOf("identity", "rules", "journal", "state", "alerts"), frame.layerTokens.keys)
         assertTrue(frame.totalTokens > 0)
         assertTrue(frame.budgetOverflows.isEmpty())
         for (forbidden in listOf(
@@ -156,7 +158,8 @@ class ResidentPromptsTest {
         assertTrue(frame.text.contains("You rest a while."))
         assertTrue(frame.text.contains("NOW\n- You are not in the middle of anything."))
         assertTrue(frame.text.contains("What happened, and what do you want to remember?"))
-        assertTrue(frame.text.endsWith("What happened, and what do you want to remember?\nCall exactly one tool now."))
+        assertTrue(frame.text.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
+        assertFalse(frame.text.contains("Call exactly one tool now."))
         assertFalse("No user speech wrapper", frame.text.contains("USER") || frame.text.contains("user:"))
         assertFalse(frame.text.contains("home", ignoreCase = true))
         assertFalse("Compression has no numeric body stats", frame.text.contains("/100"))
@@ -254,6 +257,31 @@ class ResidentPromptsTest {
             }
             assertFalse("Resident-facing template says home: $text", text.contains("home", ignoreCase = true))
             assertFalse("Resident-facing template shows numeric body stats: $text", text.contains("/100"))
+        }
+    }
+
+    @Test
+    fun seedNameComesFromWorldSeedAndDeSteeredFactLinesAreGone() {
+        val state = world()
+        val seed = ResidentPrompts.buildSeedFrame(state, emptyList()).text
+        val compression = ResidentPrompts.buildCompressionFrame(state, emptyList()).text
+        val namesAcrossSeeds = (1L..200L).map { WorldGenerator.residentNameFor(it) }.toSet()
+        assertTrue("Name is drawn randomly per world", namesAcrossSeeds.size > 10)
+        assertTrue("Recorded name matches the seed generator", state.resident.name == WorldGenerator.residentNameFor(7L))
+        assertTrue("Name is an English-sounding plain name", state.resident.name.matches(Regex("[A-Z][a-z]+")))
+        assertEquals("Seed frame states the name once", 1, Regex("Your name is ").findAll(seed).count())
+        assertTrue(seed.contains("Your name is ${state.resident.name}."))
+        for (forbidden in listOf(
+            "shelter is dry", "warm, dry", "At most two naps", "Call rest again", "keep walking",
+            "Call exactly one tool now", "there is no user",
+        )) {
+            assertFalse("Seed must not steer or order her: \"$forbidden\"", seed.contains(forbidden, ignoreCase = true))
+            assertFalse("Compression must not steer or order her: \"$forbidden\"", compression.contains(forbidden, ignoreCase = true))
+        }
+        assertTrue("General repeat-verb rule stays", seed.contains("Calling the same verb again continues an activity. Any other action ends it."))
+        assertTrue("Sleep rule no longer hands her shelter or weather", seed.contains("Sleeping restores strength."))
+        for (badRole in listOf("keeper", "guardian", "helper", "assistant", "worker", "maker", "guard")) {
+            assertFalse("Name must not imply a role", state.resident.name.lowercase().contains(badRole))
         }
     }
 

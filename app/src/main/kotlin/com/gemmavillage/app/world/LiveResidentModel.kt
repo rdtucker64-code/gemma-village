@@ -51,10 +51,11 @@ private class LiveOpenApiTool(private val tool: V1Tool) : OpenApiTool {
  * - retry(): discards the last invalid exchange and reopens from the clean transcript, resending
  *   only the same environment update.
  *
- * The first generation after a system-only seed uses one minimal Role.TOOL neutral trigger
- * (Content.ToolResponse("environment", {"value": " "})) because LiteRT-LM rejects empty message
- * content. Gemma 4's canonical template renders a tool message as a tool_response and continues
- * generation without a user turn.
+ * The first generation after a system-only seed uses one Role.TOOL environment message carrying
+ * real awake text (Content.ToolResponse("environment", {"value": "You are awake."})) because
+ * LiteRT-LM rejects empty message content and a blank snapshot showed her empty plumbing. Gemma
+ * 4's canonical template renders a tool message as a tool_response and continues generation
+ * without a user turn.
  *
  * Text-form tool call syntax (for example <|tool_call>call:write_journal{...}) is parsed as a
  * fallback when the native tool-call list is empty.
@@ -205,7 +206,7 @@ class LiveResidentModel(
             transcriptBeforeLast = emptyList()
             lastEnvironment = null
             openFresh(options, frame.text)
-            val trigger = environmentMessage(" ")
+            val trigger = environmentMessage(ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT)
             val reply = runMessage(conversation!!, trigger, options)
             if (reply.calls.isNotEmpty() && reply.error == null) {
                 transcript += trigger
@@ -313,9 +314,9 @@ class LiveResidentModel(
                 val k = key.lowercase(Locale.US)
                 value.isNotBlank() && ("think" in k || "thought" in k || "reason" in k) && k != "content" && k != "text"
             }
-            .map { it.value.trim() }
+            .map { it.value }
         if (parts.isEmpty()) return null
-        return parts.joinToString("\n").take(TurnPolicy.THOUGHT_MAX_CHARS)
+        return parts.joinToString("\n")
     }
 
     private fun statsFrom(message: Message): Map<String, String> {

@@ -91,6 +91,11 @@ data class BodyRuleConfig(
     val sleepExposedHealthLossPerHour: Int = 1,
     /** Energy threshold that ends forced collapse sleep. */
     val collapseWakeEnergy: Int = 30,
+    /**
+     * Below this energy, a called nap or rest becomes the long sleep instead: the body takes
+     * the same long rest as sleep, waking by interruption or completion.
+     */
+    val spentEnergyThreshold: Int = 20,
     /** Uncompressed awake turns that trigger a compression round (24 turns = 6 hours). */
     val compressionIntervalTurns: Int = 24,
     /** Uncompressed awake turns that ask for compression before a nap or long rest. */
@@ -128,6 +133,7 @@ data class BodyRuleConfig(
         require(doNothingEnergyCost >= 0) { "do_nothing cost must not be negative." }
         require(maxConsecutiveFreeInfoReplies >= 1) { "At least one free information reply must be allowed." }
         require(collapseWakeEnergy in 1..100) { "Collapse wake energy must be 1..100." }
+        require(spentEnergyThreshold in 1..100) { "Spent energy threshold must be 1..100." }
         require(compressionIntervalTurns > 0) { "Compression interval must be positive." }
         require(compressionBeforeSleepTurns in 0..compressionIntervalTurns) {
             "Pre-sleep compression threshold must be within the compression interval."

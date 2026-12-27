@@ -15,6 +15,27 @@ object WorldGenerator {
     const val HOME_X = 28
     const val HOME_Y = 32
 
+    /** Legacy default name in old snapshots; new worlds always get a generated name. */
+    const val LEGACY_RESIDENT_NAME = "Resident 1"
+
+    /** Plain English-sounding names: no role, job, or goal. */
+    private val RESIDENT_NAMES = listOf(
+        "Ada", "Alma", "Bea", "Calla", "Claire", "Cora", "Dawn", "Della", "Edie", "Elsie",
+        "Faye", "Flora", "Greta", "Gwen", "Hattie", "Hazel", "Ida", "Iris", "Josie", "June",
+        "Kate", "Lila", "Mabel", "Mara", "Nell", "Opal", "Pearl", "Rosa", "Ruth", "Sadie",
+        "Tessa", "Vera", "Wren",
+    )
+
+    /** Deterministic random English-sounding name for a world seed. */
+    fun residentNameFor(seed: Long): String =
+        RESIDENT_NAMES[Random(seed xor 0x4E414D45L).nextInt(RESIDENT_NAMES.size)]
+
+    /** The recorded resident name; old snapshots with the legacy placeholder get the seed name. */
+    fun residentName(state: WorldState): String {
+        val recorded = state.resident.name.trim()
+        return if (recorded.isNotEmpty() && recorded != LEGACY_RESIDENT_NAME) recorded else residentNameFor(state.seed)
+    }
+
     fun terrain(seed: Long): String {
         val cells = StringBuilder(WORLD_SIZE * WORLD_SIZE)
         for (y in 0 until WORLD_SIZE) {
@@ -76,6 +97,7 @@ object WorldGenerator {
         check(map.terrainAt(HOME_X, HOME_Y) == Terrain.MEADOW) { "Home must be on the meadow clearing." }
 
         val resident = ResidentState(
+            name = residentNameFor(seed),
             x = HOME_X,
             y = HOME_Y,
             energy = body.startEnergy.coerceIn(0, 100),

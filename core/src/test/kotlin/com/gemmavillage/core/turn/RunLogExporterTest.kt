@@ -73,6 +73,8 @@ class RunLogExporterTest {
         contextTotalTokens = 392,
         windowReplies = 1,
         timeAdvancedMinutes = 15,
+        promptText = "HOW THINGS WORK\n- A rule.\n\nChoose a tool to use.",
+        triggerText = "You are awake.",
     )
 
     private fun noActionRound() = RunLogRound(
@@ -109,6 +111,7 @@ class RunLogExporterTest {
         contextTotalTokens = 713,
         windowReplies = 2,
         timeAdvancedMinutes = 15,
+        promptText = "RESULT\nYou rest a while.",
     )
 
     @Test
@@ -117,7 +120,7 @@ class RunLogExporterTest {
         assertTrue("Log starts with the UTF-8 BOM", text.startsWith("\uFEFF"))
         assertTrue(text.contains("GEMMA VILLAGE RUN LOG"))
         assertFalse("No middle dot survives", text.contains("·"))
-        assertTrue("Middle dots in raw output become ASCII pipes", text.contains("line one line two | with dot"))
+        assertTrue("Raw output keeps its lines whole and middle dots become ASCII pipes", text.contains("Raw model output: line one\nline two | with dot"))
     }
 
     @Test
@@ -163,6 +166,9 @@ class RunLogExporterTest {
         assertTrue(r1.contains("World result: You took 2 berries."))
         assertTrue(r1.contains("Warnings / loop flags:"))
         assertTrue(r1.contains("Chain of thought: I look first and then choose."))
+        assertTrue(r1.contains("Prompt sent (seed system frame):\nHOW THINGS WORK\n- A rule.\n\nChoose a tool to use."))
+        assertTrue(r1.contains("First tool message (role tool): environment {\"value\":\"You are awake.\"}"))
+        assertTrue(r1.contains("Raw model output: line one\nline two | with dot"))
 
         val r2 = text.substringAfter("==== ROUND 2 ====").substringBefore("==== JOURNALS")
         assertTrue(r2.contains("Clock: Day 1, 06:15 (slot 1) | action | FAILED | no_tool_call"))
@@ -171,6 +177,8 @@ class RunLogExporterTest {
         assertTrue(r2.contains("Message tokens: result 48 | alerts 12 | total 60"))
         assertTrue(r2.contains("No action: model replied without a tool call"))
         assertTrue(r2.contains("Chain of thought: (none recorded)"))
+        assertTrue(r2.contains("Prompt sent (environment update):\nRESULT\nYou rest a while."))
+        assertFalse("Update rounds have no first tool trigger", r2.contains("First tool message"))
     }
 
     @Test
@@ -250,6 +258,49 @@ class RunLogExporterTest {
         assertTrue(text.contains("Wake reason: nap complete"))
         assertTrue(text.contains("Conversation: compression | context seed 230 | updates 0 | replies 162 | context total 520 | window replies 1"))
         assertTrue(text.contains("Chain of thought: I choose what to remember."))
+    }
+
+    @Test
+    fun savedReplyRecordLogsExactPromptTriggerWholeReplyAndExplicitEmptyAdapters() {
+        val longThought = "T".repeat(5000)
+        val longText = "P".repeat(5000)
+        val longRaw = "R".repeat(9000)
+        val attemptBlock = "Attempt 1: no_tool_call\nRaw output:\n$longRaw\nChain of thought:\n$longThought"
+        val round = appliedRound().copy(
+            promptText = "Your name is Mara.\n\nHOW THINGS WORK\n- A rule.\n\nChoose a tool to use.",
+            triggerText = "You are awake.",
+            rawOutput = longRaw,
+            thought = longThought,
+            modelText = longText,
+            attempts = listOf(attemptBlock),
+        )
+        val text = RunLogExporter.build(meta.copy(residentName = "Mara"), listOf(round), emptyList(), emptyList())
+        assertTrue(text.contains("Resident: Mara"))
+        assertTrue(text.contains("Prompt sent (seed system frame):\nYour name is Mara."))
+        assertTrue(text.contains("First tool message (role tool): environment {\"value\":\"You are awake.\"}"))
+        assertTrue(text.contains("Raw model output: $longRaw"))
+        assertTrue(text.contains("Chain of thought: $longThought"))
+        assertTrue(text.contains("Model text: $longText"))
+        assertTrue("Attempt block keeps the whole raw reply", text.contains(longRaw))
+        assertTrue(text.contains("Attempt 1: no_tool_call"))
+
+        val emptyAdapter = appliedRound().copy(
+            order = 2,
+            rawOutput = "",
+            thought = null,
+            modelText = "",
+            attempts = listOf("Attempt 1: no_tool_call | finish STOP | error none"),
+        )
+        val emptyText = RunLogExporter.build(meta, listOf(emptyAdapter), emptyList(), emptyList())
+        assertFalse("A reply that existed never logs as (none)", emptyText.contains("Raw model output: (none)"))
+        assertTrue(
+            emptyText.contains("Raw model output: (adapter returned no raw output; see Attempts for finish reason, tokens, and errors)"),
+        )
+        assertTrue(emptyText.contains("Attempt 1: no_tool_call | finish STOP | error none"))
+
+        val noReply = appliedRound().copy(order = 3, rawOutput = "", thought = null, modelText = "", attempts = emptyList())
+        val noReplyText = RunLogExporter.build(meta, listOf(noReply), emptyList(), emptyList())
+        assertTrue(noReplyText.contains("Raw model output: (no model reply generated)"))
     }
 
     @Test

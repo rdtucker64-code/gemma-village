@@ -147,6 +147,7 @@ object BodySensations {
                 "cold -${body.sleepColdPenaltyPerTurn}, wet -${body.sleepWetPenaltyPerTurn}, hungry >=${body.hungerHighThreshold} halves, " +
                 "exposed health -${body.sleepExposedHealthLossPerHour}/hour, health floor ${body.healthFloor} | " +
                 "collapse wake at energy ${body.collapseWakeEnergy} | " +
+                "spent nap/rest (energy <${body.spentEnergyThreshold}) becomes long rest | " +
                 "compression every ${body.compressionIntervalTurns} awake action replies, before sleep after ${body.compressionBeforeSleepTurns} replies"
         return "thresholds: $thresholds || pressures: $pressures"
     }

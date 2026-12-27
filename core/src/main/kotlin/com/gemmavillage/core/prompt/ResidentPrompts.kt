@@ -6,6 +6,7 @@ import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.PlaceText
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldClock
+import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldMap
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
@@ -49,7 +50,7 @@ data class EnvironmentUpdate(
 
 /** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "phase6-pacing-nap-2026-12-27.1"
+    const val VERSION = "phase7-framing-desteer-2026-12-27.1"
     const val RULES_TOKENS = 560
     const val JOURNAL_TOKENS = 760
     const val EVENTS_TOKENS = 760
@@ -73,7 +74,14 @@ object PromptBudget {
  * All text is descriptive. No goals, no advice, no numbers, no engine-written summaries.
  */
 object ResidentPrompts {
-    const val CALL_TOOL_LINE = "Call exactly one tool now."
+    const val CALL_TOOL_LINE = "Choose a tool to use."
+
+    /**
+     * First tool-role environment payload after a seed or compression system frame. The runtime
+     * rejects an empty message, so this gives a real, non-empty awake state instead of a blank
+     * snapshot with an empty value.
+     */
+    const val ENVIRONMENT_TRIGGER_TEXT = "You are awake."
     const val JOURNAL_QUESTION = "What happened, and what do you want to remember?"
     const val JOURNAL_HEADER = PromptComposer.JOURNAL_HEADER
     const val RULES_HEADER = "HOW THINGS WORK"
@@ -83,14 +91,16 @@ object ResidentPrompts {
     const val RESULT_HEADER = "RESULT"
     const val SENSATION_HEADER = "SENSATION"
 
-    /** Seed frame: rules + own journal + current activity + any active threshold alerts. */
+    /** Seed frame: name + rules + own journal + current activity + any active threshold alerts. */
     fun buildSeedFrame(state: WorldState, ownJournal: List<JournalEntry>): ConversationFrame {
         val overflows = ArrayList<String>()
+        val identity = "Your name is ${WorldGenerator.residentName(state)}."
         val rules = mandatoryLayer(RULES_HEADER, ruleLines(state), PromptBudget.RULES_TOKENS, "rules", overflows)
         val journal = selectJournalLayer(state, ownJournal, overflows)
         val stateText = mandatoryLayer(NOW_HEADER, nowLines(state), PromptBudget.STATE_TOKENS, "state", overflows)
         val alerts = alertsLayer(state)
         val layers = LinkedHashMap<String, String>()
+        layers["identity"] = identity
         layers["rules"] = rules
         layers["journal"] = journal
         layers["state"] = stateText
@@ -180,7 +190,7 @@ object ResidentPrompts {
         rules += "Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back."
         if (toggles.energyEnabled) {
             rules += "Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail."
-            rules += "Rest restores a little and then no more until you sleep. A nap is a short sleep. Sleep is a long rest. At most two naps between long rests. Sleeping restores strength, more when warm, dry, and sheltered. Cold, wet, exposure, and hunger make sleep less restful. Exposed cold or wet sleep can hurt your health."
+            rules += "Rest restores a little and then no more until you sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength."
         } else {
             rules += "Strength does not change here."
         }
@@ -189,7 +199,7 @@ object ResidentPrompts {
         } else {
             rules += "Hunger stays fixed here."
         }
-        rules += "Rain makes walking and taking harder. The shelter is dry."
+        rules += "Rain makes walking and taking harder."
         rules += "Calling the same verb again continues an activity. Any other action ends it."
         rules += "Other residents cannot read your journal. Someone outside this place can."
         return rules

@@ -10,6 +10,7 @@ import com.gemmavillage.core.model.ModelEntry
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.PromptHistoryEntry
 import com.gemmavillage.core.turn.AppliedCall
+import com.gemmavillage.core.turn.AttemptLogText
 import com.gemmavillage.core.turn.TurnOutcome
 import com.gemmavillage.core.turn.TurnPolicy
 import com.gemmavillage.core.turn.TurnSpec
@@ -339,12 +340,8 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                 SQLiteDatabase.CONFLICT_REPLACE,
             )
             val layers = outcome.promptLayerTokens.entries.joinToString(";") { "${it.key}=${it.value}" }
-            val attemptsText = outcome.attempts.joinToString("\n") { attempt ->
-                val raw = attempt.rawOutput.replace('\n', ' ').replace('\r', ' ').take(300)
-                "Attempt ${attempt.attempt}: ${attempt.endReason} | thinking budget ${attempt.options.thinkingBudgetTokens ?: -1} | " +
-                    "finish ${attempt.finishReason ?: "(none)"} | thinking tokens ${attempt.thinkingTokens} | " +
-                    "output tokens ${attempt.outputTokens} | valid ${attempt.validCall} | raw: $raw"
-            }
+            // Whole reply blocks, verbatim and untruncated, stored as a JSON string array.
+            val attemptsText = AttemptLogText.encode(outcome.attempts.map { AttemptLogText.block(it) })
             db.insertWithOnConflict(
                 "round_logs",
                 null,
@@ -368,6 +365,8 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                     put("window_replies", outcome.windowReplies)
                     put("time_advanced", outcome.timeAdvancedMinutes)
                     put("wake_reason", outcome.wakeReason)
+                    put("prompt_text", outcome.promptSentText)
+                    put("trigger_text", outcome.triggerText)
                 },
                 SQLiteDatabase.CONFLICT_REPLACE,
             )
@@ -597,9 +596,9 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         if (hasLogs) {
             sql.append(", l.prompt_layers, l.prompt_total, l.attempts, l.raw_output, l.thinking_tokens, l.output_tokens, " +
                 "l.conversation_mode, l.context_seed, l.context_update, l.context_reply, l.context_total, " +
-                "l.window_replies, l.time_advanced, l.wake_reason")
+                "l.window_replies, l.time_advanced, l.wake_reason, l.prompt_text, l.trigger_text")
         } else {
-            sql.append(", '', 0, '', '', 0, 0, '', 0, 0, 0, 0, 0, 0, NULL")
+            sql.append(", '', 0, '', '', 0, 0, '', 0, 0, 0, 0, 0, 0, NULL, '', ''")
         }
         sql.append(
             " FROM turns t LEFT JOIN chain_of_thought c ON c.turn_id = t.turn_id" +
@@ -633,7 +632,7 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                     calls = callsByTurn[turnId] ?: emptyList(),
                     promptLayerTokens = layers,
                     promptTotalTokens = if (c.isNull(19)) 0 else c.getInt(19),
-                    attempts = if (c.isNull(20)) emptyList() else c.getString(20).lines().filter { it.isNotBlank() },
+                    attempts = if (c.isNull(20)) emptyList() else AttemptLogText.decode(c.getString(20)),
                     rawOutput = if (c.isNull(21)) "" else c.getString(21),
                     thinkingTokens = if (c.isNull(22)) 0 else c.getInt(22),
                     outputTokens = if (c.isNull(23)) 0 else c.getInt(23),
@@ -645,6 +644,8 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                     windowReplies = if (c.isNull(29)) 0 else c.getInt(29),
                     timeAdvancedMinutes = if (c.isNull(30)) 0 else c.getInt(30),
                     wakeReason = if (c.isNull(31)) null else c.getString(31),
+                    promptSentText = if (c.isNull(32)) "" else c.getString(32),
+                    triggerText = if (c.isNull(33)) "" else c.getString(33),
                 )
             }
         }

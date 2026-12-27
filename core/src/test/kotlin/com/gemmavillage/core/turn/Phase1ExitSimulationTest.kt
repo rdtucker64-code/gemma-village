@@ -28,14 +28,14 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * Round 5 exit test on a TEST world only (in-memory store, no phone, no model file).
+ * Round 7 exit test on a TEST world only (in-memory store, no phone, no model file).
  *
  * It runs at least two full in-world days under the persistent-conversation architecture: one
  * seed system frame per resident window, environment/tool updates only (last result + new
  * alerts), compressions every 24 awake action replies (and before sleep when due), nap/long
  * rest resolved in one reply, flat 15-minute action replies, free first info replies, and zero
  * skipped replies. Writes the run log plus seed, mid-window, and compression prompts to
- * core/build/reports/round5-exit-sim/.
+ * core/build/reports/round7-exit-sim/.
  */
 class Phase1ExitSimulationTest {
     private class SimTurn(
@@ -354,10 +354,16 @@ class Phase1ExitSimulationTest {
         val seedPrompt = capture.seedPrompt!!
         val midWindow = capture.midWindowPrompt!!
         val compressionPrompt = capture.compressionPrompt!!
-        assertTrue(seedPrompt.startsWith("HOW THINGS WORK\n"))
+        val residentName = store.state.resident.name
+        assertTrue(seedPrompt.startsWith("Your name is $residentName.\n\nHOW THINGS WORK\n"))
+        assertEquals("Name is stated once in the seed frame", 1, Regex("Your name is ").findAll(seedPrompt).count())
         assertTrue(seedPrompt.contains("Other residents cannot read your journal. Someone outside this place can."))
+        assertTrue(seedPrompt.endsWith("Choose a tool to use."))
+        assertFalse(seedPrompt.contains("Call exactly one tool now."))
         assertFalse(seedPrompt.contains("USER"))
         assertFalse(seedPrompt.contains("home", ignoreCase = true))
+        assertFalse(seedPrompt.contains("shelter is dry", ignoreCase = true))
+        assertFalse(seedPrompt.contains("warm, dry", ignoreCase = true))
         assertFalse(seedPrompt.any { it.isDigit() })
         assertTrue(midWindow.contains("ADDED ROLE.TOOL ENVIRONMENT MESSAGE"))
         val added = midWindow.substringAfter("--- ADDED ROLE.TOOL ENVIRONMENT MESSAGE (only added tokens for this turn) ---\n")
@@ -365,7 +371,10 @@ class Phase1ExitSimulationTest {
         assertFalse(added.contains("HOW THINGS WORK"))
         assertFalse(added.contains("OWN JOURNAL"))
         assertTrue(compressionPrompt.contains("SINCE YOU LAST REMEMBERED"))
-        assertTrue(compressionPrompt.endsWith("What happened, and what do you want to remember?\nCall exactly one tool now."))
+        assertTrue(compressionPrompt.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
+        assertFalse(compressionPrompt.contains("Call exactly one tool now."))
+        assertFalse(compressionPrompt.contains("shelter is dry", ignoreCase = true))
+        assertFalse(compressionPrompt.contains("two naps", ignoreCase = true))
         assertFalse(compressionPrompt.contains("home", ignoreCase = true))
         assertFalse("Compression prompt has no numeric body stats", compressionPrompt.contains("/100"))
         assertFalse("Compression prompt has no clock labels", Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(compressionPrompt))
@@ -398,7 +407,18 @@ class Phase1ExitSimulationTest {
                 perceptionSummary = turn.perceptionSummary,
                 thought = outcome?.thought,
                 modelText = outcome?.modelText.orEmpty(),
-                calls = turn.calls.map { RunLogCall(it.call.tool, it.call.arguments.toString(), it.result.applied, it.result.resultText) },
+                calls = turn.calls.map { applied ->
+                    val argsJson = kotlinx.serialization.json.buildJsonObject {
+                        for ((key, value) in applied.call.arguments) {
+                            put(
+                                key,
+                                if (value == null) kotlinx.serialization.json.JsonNull
+                                else kotlinx.serialization.json.JsonPrimitive(value),
+                            )
+                        }
+                    }.toString()
+                    RunLogCall(applied.call.tool, argsJson, applied.result.applied, applied.result.resultText)
+                },
                 noActionReason = outcome?.noActionReason,
                 warnings = turn.warnings,
                 journalEntries = if (turn.spec.kind == TurnKind.JOURNAL) {
@@ -409,10 +429,7 @@ class Phase1ExitSimulationTest {
                 durationMs = turn.durationMs,
                 promptLayerTokens = outcome?.promptLayerTokens ?: emptyMap(),
                 promptTotalTokens = outcome?.promptTotalTokens ?: 0,
-                attempts = outcome?.attempts.orEmpty().map { a ->
-                    "Attempt ${a.attempt}: ${a.endReason} | thinking budget ${a.options.thinkingBudgetTokens ?: -1} | " +
-                        "finish ${a.finishReason ?: "(none)"} | valid ${a.validCall}"
-                },
+                attempts = outcome?.attempts.orEmpty().map { AttemptLogText.block(it) },
                 rawOutput = outcome?.rawOutput.orEmpty(),
                 finishReason = outcome?.finishReason,
                 thinkingTokens = outcome?.thinkingTokens ?: 0,
@@ -425,6 +442,8 @@ class Phase1ExitSimulationTest {
                 windowReplies = outcome?.windowReplies ?: 0,
                 timeAdvancedMinutes = outcome?.timeAdvancedMinutes ?: 0,
                 wakeReason = outcome?.wakeReason,
+                promptText = outcome?.promptSentText.orEmpty(),
+                triggerText = outcome?.triggerText.orEmpty(),
             )
         }
         val meta = RunLogMeta(
@@ -454,6 +473,7 @@ class Phase1ExitSimulationTest {
             weatherConfig = WorldWeather.configSummary(store.state.config.weather),
             clockConfig = "in-world clock: 96 turns per day at 15 in-world minutes each; real-world prompt pacing is the locked reply delay",
             nextSlotRule = "next prompt starts 5 s after the previous reply ends; real time only; zero replies skipped",
+            residentName = residentName,
         )
         val log = RunLogExporter.build(
             meta = meta,
@@ -473,14 +493,45 @@ class Phase1ExitSimulationTest {
         assertTrue(log.contains("Thought mentions of \"the user\": 0"))
         assertTrue(log.contains("Compression entries: ${journalTurns.size} written"))
         assertTrue(log.contains("Wake reason: long rest complete"))
+        assertTrue(log.contains("Resident: $residentName"))
+        assertTrue(log.contains("Prompt sent (seed system frame):\nYour name is $residentName."))
+        assertTrue(log.contains("Prompt sent (compression system frame):"))
+        assertTrue(log.contains("Prompt sent (environment update):"))
+        assertTrue(log.contains("First tool message (role tool): environment {\"value\":\"You are awake.\"}"))
+        assertFalse("A saved reply never logs raw output as (none)", log.contains("Raw model output: (none)"))
+        assertTrue("Every round logged the exact prompt text", turnsSorted.all { !it.outcome?.promptSentText.isNullOrBlank() })
         assertTrue(log.contains("==== JOURNALS (observer only; written when prompted; private from other residents) ===="))
         assertEquals(store.journals.size, Regex("\\[Day \\d \\| slot \\d+\\] resident_1:").findAll(log).count())
+        val replyRecord = "==== ROUND 1 ====" + log.substringAfter("==== ROUND 1 ====").substringBefore("==== ROUND 2 ====")
+        assertTrue(replyRecord.contains("Prompt sent (seed system frame):"))
+        assertTrue(replyRecord.contains("Attempt 1:"))
+        assertTrue(replyRecord.contains("Raw output:"))
+        assertTrue(replyRecord.contains("Tool call:\n  look_around {}"))
+        assertTrue(replyRecord.contains("Chain of thought:\n  I look before I choose."))
+        assertTrue(replyRecord.contains("First tool message (role tool):"))
+        assertTrue(replyRecord.contains("Raw model output:"))
+        assertTrue(replyRecord.contains("Chain of thought:"))
+        assertTrue(replyRecord.contains("Action taken:"))
+        assertTrue(replyRecord.contains("Finish reason:"))
+        assertTrue(replyRecord.contains("Tokens: thinking"))
 
-        val outDir = File("build/reports/round6-exit-sim").apply { mkdirs() }
+        val outDir = File("build/reports/round7-exit-sim").apply { mkdirs() }
         File(outDir, "run-log.txt").writeText(log, Charsets.UTF_8)
         File(outDir, "prompt-seed.txt").writeText(seedPrompt, Charsets.UTF_8)
         File(outDir, "prompt-mid-window.txt").writeText(midWindow, Charsets.UTF_8)
         File(outDir, "prompt-compression.txt").writeText(compressionPrompt, Charsets.UTF_8)
+        File(outDir, "prompt-trigger.txt").writeText(
+            "System frame: seed/compression frame above.\nFirst tool message (role tool, exact payload): environment {\"value\":\"${com.gemmavillage.core.prompt.ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT}\"}\nLater action rounds: role tool environment {\"value\":\"<RESULT and ALERTS update text>\"}\nNo user role is used.\n",
+            Charsets.UTF_8,
+        )
+        File(outDir, "reply-record-round1.txt").writeText(replyRecord, Charsets.UTF_8)
+        val takeRecord = Regex("==== ROUND \\d+ ====[\\s\\S]*?(?===== ROUND \\d+ ====|==== JOURNALS)").findAll(log)
+            .map { it.value.trimEnd() }
+            .firstOrNull { "Action taken: take" in it && "Tool call:\n  take " in it }
+            .orEmpty()
+        assertTrue("At least one saved reply record shows a tool call with arguments", takeRecord.isNotEmpty())
+        assertTrue(takeRecord.contains("Action taken: take target=berry_bush_1 count=2"))
+        File(outDir, "reply-record-tool-args.txt").writeText(takeRecord + "\n", Charsets.UTF_8)
 
         // Snapshot round-trip and state hash at the end of the run.
         val encoded = WorldSnapshot.encode(store.state)
@@ -491,13 +542,15 @@ class Phase1ExitSimulationTest {
         val seedOutcome = turnsSorted.first().outcome!!
         val midOutcome = turnsSorted.first { it.outcome?.conversationMode == "update" }.outcome!!
         val preCompression = turnsSorted[firstJournalIndex - 1].outcome!!
-        println("ROUND5_EXIT_ARITHMETIC total=${runCatching { com.gemmavillage.core.world.WorldClock.TURNS_PER_DAY }.getOrDefault(96)}")
-        println("ROUND5_EXIT replies=${turnsSorted.size} journals=${journalTurns.size} finalSlot=${store.state.slot} days=${WorldClock.dayOf(store.state.slot)}")
-        println("ROUND5_TOKENS seedContext=${seedOutcome.contextTotalTokens} (prompt ${seedOutcome.promptTotalTokens}) midWindowContext=${midOutcome.contextTotalTokens} preCompressionContext=${preCompression.contextTotalTokens} compressionPrompt=${firstJournalOutcome.promptTotalTokens} postCompressionSeed=${postJournalOutcome.contextSeedTokens}")
-        println("ROUND5_CONTEXT_BOUNDARY order=${turnsSorted.indexOf(turnsSorted[firstJournalIndex]) + 1} compression=<${firstJournalOutcome.conversationMode} total ${firstJournalOutcome.contextTotalTokens}> nextSeed=<${postJournalOutcome.conversationMode} total ${postJournalOutcome.contextTotalTokens}>")
+        println("ROUND7_EXIT_ARITHMETIC total=${runCatching { com.gemmavillage.core.world.WorldClock.TURNS_PER_DAY }.getOrDefault(96)}")
+        println("ROUND7_EXIT replies=${turnsSorted.size} journals=${journalTurns.size} finalSlot=${store.state.slot} days=${WorldClock.dayOf(store.state.slot)}")
+        println("ROUND7_TOKENS seedContext=${seedOutcome.contextTotalTokens} (prompt ${seedOutcome.promptTotalTokens}) midWindowContext=${midOutcome.contextTotalTokens} preCompressionContext=${preCompression.contextTotalTokens} compressionPrompt=${firstJournalOutcome.promptTotalTokens} postCompressionSeed=${postJournalOutcome.contextSeedTokens}")
+        println("ROUND7_CONTEXT_BOUNDARY order=${turnsSorted.indexOf(turnsSorted[firstJournalIndex]) + 1} compression=<${firstJournalOutcome.conversationMode} total ${firstJournalOutcome.contextTotalTokens}> nextSeed=<${postJournalOutcome.conversationMode} total ${postJournalOutcome.contextTotalTokens}>")
         assertTrue(File(outDir, "run-log.txt").length() > 5_000L)
         assertTrue(File(outDir, "prompt-seed.txt").readText().isNotBlank())
         assertTrue(File(outDir, "prompt-mid-window.txt").readText().contains("ADDED ROLE.TOOL"))
         assertTrue(File(outDir, "prompt-compression.txt").readText().contains("What happened, and what do you want to remember?"))
+        assertTrue(File(outDir, "prompt-trigger.txt").readText().contains("You are awake."))
+        assertTrue(File(outDir, "reply-record-round1.txt").readText().contains("Prompt sent (seed system frame):"))
     }
 }

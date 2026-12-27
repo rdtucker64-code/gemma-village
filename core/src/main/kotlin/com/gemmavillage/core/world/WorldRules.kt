@@ -100,6 +100,10 @@ object WorldRules {
     private fun clearActivity(resident: ResidentState): ResidentState =
         if (resident.activity == null) resident else resident.copy(activity = null)
 
+    /** True when the body is spent enough that a called nap or rest becomes a long sleep. */
+    fun spentEnergy(state: WorldState): Boolean =
+        state.config.body.energyEnabled && state.resident.energy < state.body.spentEnergyThreshold
+
     private fun zeroEnergyRefusal(state: WorldState, tool: String): String? {
         if (!state.config.body.energyEnabled) return null
         if (state.resident.energy > 0) return null
@@ -184,9 +188,9 @@ object WorldRules {
             "walk_to" -> handleWalkTo(state, call)
             "take" -> handleTake(state, call)
             "eat" -> handleEat(state, call)
-            "rest" -> handleRest(state)
+            "rest" -> if (spentEnergy(state)) handleSleep(state, SleepKind.LONG_REST) else handleRest(state)
             "do_nothing" -> handleDoNothing(state)
-            "nap" -> handleSleep(state, SleepKind.NAP)
+            "nap" -> if (spentEnergy(state)) handleSleep(state, SleepKind.LONG_REST) else handleSleep(state, SleepKind.NAP)
             "sleep" -> handleSleep(state, SleepKind.LONG_REST)
             "write_journal" -> handleWriteJournal(state, call, nowEpochMs)
             else -> refuse(state, "Nothing happens. That act does nothing here.")
@@ -479,10 +483,7 @@ object WorldRules {
         val resident = state.resident
         val body = state.body
         if (kind == SleepKind.NAP && resident.napsSinceLongRest >= body.maxNapsBetweenLongRests) {
-            return refuse(
-                state,
-                "You have already napped twice since your last long rest. Your body will not settle for another nap.",
-            )
+            return refuse(state, "Your body will not settle for a nap.")
         }
         val needsCompression = resident.pendingCompression ||
             resident.awakeTurnsSinceCompression >= body.compressionBeforeSleepTurns
@@ -834,6 +835,7 @@ object WorldRules {
         }
         val parts = ArrayList<String>()
         parts += base
+        if (reason == "long rest complete") parts += "The light has changed."
         if (delta != null) parts += delta
         if (s.isAtHome().not() && (WorldWeather.weatherAt(s) in setOf(Phenomenon.RAIN, Phenomenon.STORM, Phenomenon.SNOW, Phenomenon.COLD_NIGHT))) {
             parts += "The air is wet and cold."

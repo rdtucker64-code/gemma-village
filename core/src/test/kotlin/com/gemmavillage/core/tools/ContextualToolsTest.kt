@@ -116,10 +116,36 @@ class ContextualToolsTest {
         assertFalse(lookAway.contains("home", ignoreCase = true))
         val prompt = com.gemmavillage.core.prompt.ResidentPrompts.buildSeedFrame(start, emptyList()).text
         assertFalse(prompt.contains("home", ignoreCase = true))
-        assertTrue(prompt.lowercase().contains("the shelter"))
+        assertFalse("Seed rules no longer hand her the shelter", prompt.contains("shelter", ignoreCase = true))
+        assertTrue("Honest perception text still names the shelter", lookAt.contains("You are in a dry shelter"))
         for (tool in V1Tools.ALL) {
             val text = tool.description + " " + tool.params.joinToString(" ") { it.description }
             assertFalse("${tool.name} description mentions home", text.contains("home", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun toolDescriptionsAreDeSteeredGenericBodyVerbsOnly() {
+        val nap = V1Tools.BY_NAME.getValue("nap").description
+        assertFalse("Nap description has no rulebook cap", nap.contains("two naps", ignoreCase = true))
+        assertFalse("Rest description does not say call again", V1Tools.BY_NAME.getValue("rest").description.contains("again", ignoreCase = true))
+        assertFalse("Walk description does not say call again", V1Tools.BY_NAME.getValue("walk_to").description.contains("again", ignoreCase = true))
+        val sleep = V1Tools.BY_NAME.getValue("sleep").description
+        assertFalse("Sleep description does not hand shelter", sleep.contains("shelter", ignoreCase = true))
+        assertFalse("Sleep description does not hand warmth or dryness", sleep.contains("warm", ignoreCase = true) || sleep.contains("dry", ignoreCase = true))
+        val place = V1Tools.BY_NAME.getValue("place").description
+        assertFalse("place does not mention repair", place.contains("repair", ignoreCase = true))
+        assertFalse("place does not mention the bridge", place.contains("bridge", ignoreCase = true))
+        val putInGround = V1Tools.BY_NAME.getValue("put_in_ground").description
+        assertFalse("put_in_ground does not suggest seed", putInGround.contains("seed", ignoreCase = true))
+        assertFalse("put_in_ground does not suggest post", putInGround.contains("post", ignoreCase = true))
+        val combine = V1Tools.BY_NAME.getValue("combine").description
+        assertFalse("combine does not mention carving", combine.contains("carving", ignoreCase = true))
+        assertFalse("combine does not mention pigment", combine.contains("pigment", ignoreCase = true))
+        for (tool in V1Tools.ALL) {
+            val text = tool.description + " " + tool.params.joinToString(" ") { it.description }
+            assertFalse("${tool.name} has no user-role wording", text.contains("the user", ignoreCase = true))
+            assertFalse("${tool.name} has no order line", text.contains("Call exactly one tool", ignoreCase = true))
         }
     }
 

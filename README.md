@@ -18,7 +18,17 @@ Phase 1 fixes are in:
 - Run logs use UTF-8 with BOM and ASCII `|` separators.
 - Paused-world JSON backup export.
 
+Round 7 framing and de-steering:
 
+- A generated English-sounding name is stored in the world record and stated once in the seed frame. No role, job, or goal is given.
+- The order line is "Choose a tool to use." in seed and compression frames.
+- The first environment trigger is `{"value":"You are awake."}` instead of a blank payload.
+- Every round saves the complete reply verbatim: full thinking, tool call and arguments, plain text, finish reason, token counts, exact prompt/update text, and every attempt.
+- A nap or rest called with energy below 20 becomes a long sleep; the wake message is sensation only.
+- A round with no tool call retries after one pacing interval; 3 consecutive failed rounds pause the world with an observer notice.
+- Removed steering facts and hints: dry shelter, sleep bonus in shelter, rest-again and walk_to repeat hints, nap rulebook line, and later-verb purpose hints.
+
+The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 
 ## Build and test
 
@@ -28,7 +38,7 @@ Requires JDK 17 and Android SDK 36.
 JAVA_HOME=/path/to/jdk17 ANDROID_HOME=/path/to/android-sdk ./gradlew :core:test :app:assembleDebug
 ```
 
-117 core JVM tests pass. The Phase 1 exit test is a core JVM simulation on a TEST world (seed 7) with a scripted resident and text-form tool calls. It was not run on a phone with a real LiteRT-LM model in this repository snapshot.
+130 core JVM tests pass. The Phase 1 exit test is a core JVM simulation on a TEST world (seed 7) with a scripted resident and text-form tool calls. It was not run on a phone with a real LiteRT-LM model in this repository snapshot.
 
 ## Documentation and artifacts
 

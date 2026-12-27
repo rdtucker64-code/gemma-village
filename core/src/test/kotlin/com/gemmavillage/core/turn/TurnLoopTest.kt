@@ -314,7 +314,8 @@ class TurnLoopTest {
         assertEquals(1, session.startCount)
         assertEquals(FrameKind.COMPRESSION, session.frames[0].kind)
         val compressionText = session.frames[0].text
-        assertTrue(compressionText.endsWith("What happened, and what do you want to remember?\nCall exactly one tool now."))
+        assertTrue(compressionText.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
+        assertFalse(compressionText.contains("Call exactly one tool now."))
         assertTrue(compressionText.contains("SINCE YOU LAST REMEMBERED"))
         assertTrue(compressionText.contains("You take 2 berries from the berry bush."))
         assertFalse(compressionText.contains("DETAIL_NOT_IN_NEW_SEED"))
@@ -537,6 +538,170 @@ class TurnLoopTest {
         assertEquals(3, failed.attempts.size)
         assertEquals(state, failed.state)
         assertTrue(failed.noActionReason.orEmpty().contains("model down"))
+    }
+
+    @Test
+    fun softenedOrderLineKeepsToolsOfferedAndWholeReplyIsSavedVerbatim() {
+        val base = world()
+        val session = PersistentTestSession()
+        val longThought = "THOUGHT-".repeat(800)
+        val longPlain = "PLAIN-".repeat(1000)
+        val longRaw = "RAW-".repeat(2500)
+        session.enqueue(
+            ModelTurnReply(
+                calls = listOf(ActionCall("rest", emptyMap())),
+                text = longPlain,
+                thought = longThought,
+                finishReason = "STOP",
+                rawText = longRaw,
+                thinkingTokens = 900,
+                outputTokens = 700,
+            ),
+        )
+        val outcome = run(base, session)
+        assertFalse(outcome.failed)
+        val frame = session.frames.single()
+        assertTrue(frame.text.endsWith("Choose a tool to use."))
+        assertFalse(frame.text.contains("Call exactly one tool now."))
+        assertEquals(
+            "Tool list stays complete so calling stays reliable",
+            setOf("look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "nap", "sleep", "do_nothing"),
+            frame.options.offeredTools,
+        )
+        assertEquals(frame.text, outcome.promptSentText)
+        assertEquals("You are awake.", outcome.triggerText)
+        assertEquals("Full thinking is kept", longThought, outcome.thought)
+        assertEquals("Full plain text is kept", longPlain, outcome.modelText)
+        assertEquals("Full raw output is kept", longRaw, outcome.rawOutput)
+        val attempt = outcome.attempts.single()
+        assertEquals(longThought, attempt.thought)
+        assertEquals(longPlain, attempt.modelText)
+        assertEquals(longRaw, attempt.rawOutput)
+        val block = AttemptLogText.block(attempt)
+        assertTrue(block.contains(longThought))
+        assertTrue(block.contains(longPlain))
+        assertTrue(block.contains(longRaw))
+        assertTrue(block.contains("rest {}"))
+        assertEquals(listOf(block), AttemptLogText.decode(AttemptLogText.encode(listOf(block))))
+    }
+
+    @Test
+    fun updateRoundLogsExactEnvironmentTextAndNoFirstTrigger() {
+        val base = world()
+        val session = PersistentTestSession()
+        session.enqueue(ActionCall("rest", emptyMap()))
+        val first = run(base, session)
+        session.enqueue(ActionCall("do_nothing", emptyMap()))
+        val second = run(first.state, session)
+        assertFalse(second.failed)
+        assertEquals("update", second.conversationMode)
+        assertEquals(session.updates.single().text, second.promptSentText)
+        assertEquals("", second.triggerText)
+        assertTrue(second.promptSentText.startsWith("RESULT\n"))
+    }
+
+    @Test
+    fun failedNoToolCallRoundKeepsWholeRepliesAndRetryCanRecover() {
+        val state = world()
+        val session = PersistentTestSession()
+        val longRaw = "RAW-FAIL-".repeat(800)
+        repeat(3) { i ->
+            session.enqueue(
+                ModelTurnReply(
+                    calls = emptyList(),
+                    text = "plain reply $i",
+                    thought = "thought $i",
+                    finishReason = "STOP",
+                    rawText = "$longRaw$i",
+                    thinkingTokens = 300,
+                    outputTokens = 12,
+                ),
+            )
+        }
+        val failed = run(state, session)
+        assertTrue(failed.failed)
+        assertFalse(failed.consumedSlot)
+        assertEquals(3, failed.attempts.size)
+        assertEquals(state, failed.state)
+        assertEquals(listOf("thought 0", "thought 1", "thought 2"), failed.attempts.map { it.thought })
+        assertTrue(failed.attempts.all { it.rawOutput.startsWith(longRaw) })
+        assertTrue("Final attempt raw output is kept whole", failed.rawOutput.startsWith(longRaw))
+        val blocks = failed.attempts.map { AttemptLogText.block(it) }
+        assertTrue(blocks[0].contains(longRaw + "0"))
+        assertTrue(blocks[0].contains("plain reply 0"))
+        assertTrue(blocks[0].contains("Tool call:\n(none)"))
+        assertEquals(failed.promptSentText, session.frames.first().text)
+        session.enqueue(ActionCall("rest", emptyMap()), thought = "try again")
+        val retried = run(failed.state, session)
+        assertFalse(retried.failed)
+        assertEquals(TurnPolicy.END_ACTION_APPLIED, retried.endReason)
+        assertTrue(retried.consumedSlot)
+    }
+
+    @Test
+    fun consecutiveFailuresRetryAfterPacingUntilCapThenPauseAndResetOnSuccess() {
+        val tracker = ConsecutiveFailureTracker()
+        assertEquals(TurnPolicy.MAX_CONSECUTIVE_FAILED_ROUNDS, tracker.cap)
+        assertEquals(3, tracker.cap)
+        assertEquals(FailureAction.RETRY_AFTER_PACING, tracker.onFailure())
+        assertEquals(FailureAction.RETRY_AFTER_PACING, tracker.onFailure())
+        assertEquals(FailureAction.PAUSE, tracker.onFailure())
+        assertEquals(3, tracker.consecutiveFailures)
+        tracker.onSuccess()
+        assertEquals(0, tracker.consecutiveFailures)
+        assertEquals(FailureAction.RETRY_AFTER_PACING, tracker.onFailure())
+        tracker.reset()
+        assertEquals(0, tracker.consecutiveFailures)
+    }
+
+    @Test
+    fun spentNapResolvesAsLongRestInOneGenerationAndInterruptsLikeSleep() {
+        val base = world()
+        val quiet = quietSlot(7L, base.body.longRestTurns) { it != Phenomenon.STORM }
+        val state = base.copy(
+            slot = quiet - 1,
+            resident = base.resident.copy(
+                energy = base.body.spentEnergyThreshold - 1,
+                hunger = 20,
+                pendingCompression = false,
+                pendingSleep = null,
+                awakeTurnsSinceCompression = 0,
+            ),
+        )
+        val session = PersistentTestSession()
+        session.enqueue(ActionCall("nap", emptyMap()), thought = "I will nap.")
+        val outcome = run(state, session)
+        assertFalse(outcome.failed)
+        assertEquals("long rest complete", outcome.wakeReason)
+        assertFalse(outcome.state.resident.asleep)
+        assertEquals(state.slot + base.body.longRestTurns, outcome.state.slot)
+        assertEquals(base.body.longRestTurns * 15, outcome.timeAdvancedMinutes)
+        assertTrue(outcome.state.resident.pendingResult.contains("You wake from your sleep."))
+        assertTrue(outcome.state.resident.pendingResult.contains("The light has changed."))
+        assertFalse(outcome.state.resident.pendingResult.contains("nap"))
+        assertEquals(0, outcome.state.resident.napsSinceLongRest)
+
+        val rainTransition = (2L until WorldClock.TURNS_PER_DAY * 60L).first { s ->
+            WorldWeather.weatherFor(7L, s) == Phenomenon.RAIN && WorldWeather.weatherFor(7L, s - 1) != Phenomenon.RAIN
+        }
+        val outside = base.copy(
+            slot = rainTransition - 1,
+            resident = base.resident.copy(
+                x = base.homeX + 1,
+                y = base.homeY,
+                energy = base.body.spentEnergyThreshold - 1,
+                pendingCompression = false,
+                pendingSleep = null,
+                awakeTurnsSinceCompression = 0,
+            ),
+        )
+        val rainSession = PersistentTestSession()
+        rainSession.enqueue(ActionCall("nap", emptyMap()))
+        val interrupted = run(outside, rainSession)
+        assertFalse(interrupted.failed)
+        assertEquals("rain touches your skin", interrupted.wakeReason)
+        assertEquals(15, interrupted.timeAdvancedMinutes)
+        assertTrue(interrupted.state.resident.pendingResult.contains("You wake as rain touches your skin."))
     }
 
     @Test

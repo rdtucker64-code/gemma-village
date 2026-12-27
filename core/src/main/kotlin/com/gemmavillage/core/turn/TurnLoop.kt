@@ -126,6 +126,10 @@ data class TurnOutcome(
     val windowReplies: Int = 0,
     val timeAdvancedMinutes: Int = 0,
     val wakeReason: String? = null,
+    /** Exact seed/compression frame or environment update text delivered to her this round. */
+    val promptSentText: String = "",
+    /** First tool-role environment payload after a seed/compression frame; empty on update rounds. */
+    val triggerText: String = "",
 )
 
 object TurnPolicy {
@@ -145,9 +149,9 @@ object TurnPolicy {
     const val MAX_TURN_ATTEMPTS = 3
 
     const val WALL_CAP_MS = 5L * 60L * 1000L
-    const val THOUGHT_MAX_CHARS = 2000
-    const val MODEL_TEXT_MAX_CHARS = 4000
-    const val RAW_OUTPUT_MAX_CHARS = 8000
+
+    /** Consecutive failed rounds (each after its own bounded retries) before the world pauses. */
+    const val MAX_CONSECUTIVE_FAILED_ROUNDS = 3
 
     /** One action tool call per reply. Extra calls in one reply are ignored. */
     const val MAX_TOOL_CALLS_PER_ROUND = 1
@@ -248,6 +252,8 @@ class TurnLoop(
         }
         val layerTokens = frame?.layerTokens ?: update?.layerTokens ?: emptyMap()
         val promptTokens = frame?.totalTokens ?: update?.totalTokens ?: 0
+        val promptSentText = frame?.text ?: update?.text ?: ""
+        val triggerText = if (frame != null) ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT else ""
         val allWarnings = ArrayList<String>()
         frame?.budgetOverflows?.forEach { allWarnings += "prompt budget: $it" }
 
@@ -305,9 +311,10 @@ class TurnLoop(
                 ModelTurnReply(error = t.message ?: t.javaClass.simpleName)
             }
             val attemptEnded = clock()
-            val rawText = (reply.rawText ?: reply.text).take(TurnPolicy.RAW_OUTPUT_MAX_CHARS)
-            val modelText = reply.text.trim().take(TurnPolicy.MODEL_TEXT_MAX_CHARS)
-            val thought = reply.thought?.trim()?.takeIf { it.isNotBlank() }?.take(TurnPolicy.THOUGHT_MAX_CHARS)
+            // Keep the whole reply verbatim: no truncation of thinking, plain text, or raw output.
+            val rawText = reply.rawText?.takeIf { it.isNotBlank() } ?: reply.text
+            val modelText = reply.text
+            val thought = reply.thought?.takeIf { it.isNotBlank() }
             val thinkingTokens = reply.thinkingTokens ?: estimateTokens(thought.orEmpty())
             val outputTokens = reply.outputTokens ?: estimateTokens(rawText)
             finalThought = thought
@@ -631,8 +638,11 @@ class TurnLoop(
             windowReplies = ctxReplies,
             timeAdvancedMinutes = timeAdvanced,
             wakeReason = wakeReason,
+            promptSentText = promptSentText,
+            triggerText = triggerText,
         )
     }
+
 
     // Unused placeholder to keep local variable scope explicit for info alert slicing if needed later.
     private var oldAlertsAtAction: Int = 0

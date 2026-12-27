@@ -392,9 +392,11 @@ class WorldRulesTest {
         assertEquals(2, state.resident.napsSinceLongRest)
         val third = act(state, "nap")
         assertFalse(third.applied)
-        assertTrue(third.resultText.contains("already napped twice"))
+        assertEquals("A capped nap fails with a plain body sensation only", "Your body will not settle for a nap.", third.resultText)
         assertTrue("Nap refusal is a descriptive body fact", third.resultText.contains("body will not settle"))
         assertFalse("Nap refusal has no numbers", third.resultText.any { it.isDigit() })
+        assertFalse("Nap refusal explains no rule cap", third.resultText.contains("twice", ignoreCase = true))
+        assertFalse("Nap refusal does not mention long rest", third.resultText.contains("long rest", ignoreCase = true))
         assertEquals(state, third.state)
         val longRest = act(state.copy(resident = state.resident.copy(energy = 50)), "sleep")
         assertTrue(longRest.applied)
@@ -402,6 +404,70 @@ class WorldRulesTest {
         assertEquals(0, woke.resident.napsSinceLongRest)
         val afterRest = act(woke.copy(resident = woke.resident.copy(energy = 50)), "nap")
         assertTrue("Nap allowed again after a long rest", afterRest.applied)
+    }
+
+    @Test
+    fun spentNapAndRestBecomeLongSleepBelowThresholdWithSensationOnlyWake() {
+        val base = world()
+        assertEquals("Chosen spent threshold", 20, base.body.spentEnergyThreshold)
+        val quiet = quietSlot(7L, base.body.longRestTurns) { it != Phenomenon.STORM }
+        val spentState = base.copy(
+            slot = quiet - 1,
+            resident = base.resident.copy(
+                energy = base.body.spentEnergyThreshold - 1,
+                hunger = 20,
+                awakeTurnsSinceCompression = 0,
+                pendingCompression = false,
+                pendingSleep = null,
+            ),
+        )
+        val nap = act(spentState, "nap")
+        assertTrue("A spent nap starts sleep", nap.applied)
+        assertTrue(nap.state.resident.asleep)
+        val napActivity = nap.state.resident.activity as Activity.Sleeping
+        assertEquals("Spent nap takes the long sleep", SleepKind.LONG_REST, napActivity.kind)
+        assertEquals(base.body.longRestTurns, napActivity.turnsRemaining)
+        assertEquals("A spent nap is not counted as a nap", 0, nap.state.resident.napsSinceLongRest)
+        val woke = WorldRules.completeSleep(nap.state)
+        assertEquals("long rest complete", woke.wakeReason)
+        assertEquals(quiet - 1 + base.body.longRestTurns, woke.state.slot)
+        assertTrue(woke.resultText.contains("You wake from your sleep."))
+        assertTrue("Wake names the changed light", woke.resultText.contains("The light has changed."))
+        assertTrue("Wake names the rested body", woke.resultText.contains("strength has returned") || woke.resultText.contains("strength returns"))
+        for (explanation in listOf("nap", "body decided", "too tired", "because", "forced")) {
+            assertFalse("Wake is sensation only, not mechanic explanation: $explanation", woke.resultText.contains(explanation, ignoreCase = true))
+        }
+        assertNoClock(woke.resultText)
+
+        val rest = act(spentState, "rest")
+        assertTrue("A spent rest starts sleep", rest.applied)
+        assertTrue(rest.state.resident.asleep)
+        assertEquals(SleepKind.LONG_REST, (rest.state.resident.activity as Activity.Sleeping).kind)
+
+        val atThreshold = spentState.copy(resident = spentState.resident.copy(energy = base.body.spentEnergyThreshold))
+        val normalNap = act(atThreshold, "nap")
+        assertEquals("At the threshold nap stays a nap", SleepKind.NAP, (normalNap.state.resident.activity as Activity.Sleeping).kind)
+        val normalRest = act(atThreshold, "rest")
+        assertEquals("At the threshold rest stays rest", Activity.Resting, normalRest.state.resident.activity)
+        assertTrue(normalRest.resultText.contains("You rest a while."))
+    }
+
+    @Test
+    fun spentNapBeforeSleepStillPausesForCompressionLikeSleep() {
+        val base = world()
+        val state = base.copy(
+            slot = 1L,
+            resident = base.resident.copy(
+                energy = base.body.spentEnergyThreshold - 1,
+                awakeTurnsSinceCompression = 4,
+                pendingCompression = false,
+            ),
+        )
+        val paused = act(state, "nap")
+        assertTrue(paused.applied)
+        assertFalse("Pre-sleep compression runs before sleep, same as sleep", paused.state.resident.asleep)
+        assertEquals(SleepKind.LONG_REST, paused.state.resident.pendingSleep)
+        assertEquals(TurnKind.JOURNAL, WorldRules.turnKindDue(paused.state))
     }
 
     @Test
@@ -554,6 +620,11 @@ class WorldRulesTest {
             assertFalse("No health floor number in rules", text.contains("floor"))
             assertFalse("No home wording", text.contains("home", ignoreCase = true))
             assertFalse("No 'there is no user' seed text", text.contains("there is no user", ignoreCase = true))
+            assertFalse("No shelter handout in rules", text.contains("shelter is dry", ignoreCase = true))
+            assertFalse("No warm/dry/sheltered sleep handout", text.contains("warm, dry", ignoreCase = true))
+            assertFalse("No nap cap rulebook line", text.contains("two naps", ignoreCase = true))
+            assertTrue("Softened order line is used", text.endsWith("Choose a tool to use."))
+            assertFalse("Old order line is gone", text.contains("Call exactly one tool now"))
             assertNoClock(text)
         }
         val settled = state.copy(resident = state.resident.copy(hunger = 10, energy = 100, health = 90))

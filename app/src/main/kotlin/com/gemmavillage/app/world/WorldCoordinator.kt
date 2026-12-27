@@ -9,6 +9,8 @@ import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.PromptBudget
 import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.turn.AppliedCall
+import com.gemmavillage.core.turn.ConsecutiveFailureTracker
+import com.gemmavillage.core.turn.FailureAction
 import com.gemmavillage.core.turn.RunLogCall
 import com.gemmavillage.core.turn.RunLogExporter
 import com.gemmavillage.core.turn.RunLogIntervention
@@ -93,6 +95,7 @@ class WorldCoordinator(
     @Volatile private var stopTurnFlag = false
     @Volatile private var stopSimFlag = false
     @Volatile private var activeTurnId: String? = null
+    private val failureTracker = ConsecutiveFailureTracker()
 
     private val turnRunner by lazy {
         WorldTurnRunner(
@@ -239,6 +242,7 @@ class WorldCoordinator(
                 stopSimFlag = false
                 stopTurnFlag = false
                 pendingSkippedSlots = 0
+                failureTracker.reset()
                 val delayText = WorldClock.replyDelayLabel(replyDelayMs)
                 setNotice(
                     if (repo.kind == WorldKind.TEST) {
@@ -265,6 +269,7 @@ class WorldCoordinator(
                 stopSimFlag = false
                 stopTurnFlag = false
                 pendingSkippedSlots = 0
+                failureTracker.reset()
                 repo.setControl(paused = false, stopped = false, nextSlotDueMs = System.currentTimeMillis())
                 setNotice("Simulation started. The first reply runs now; each action reply advances 15 in-world minutes and sleep resolves to wake in one reply.")
                 refresh()
@@ -376,6 +381,7 @@ class WorldCoordinator(
                 stopSimFlag = false
                 stopTurnFlag = false
                 pendingSkippedSlots = 0
+                failureTracker.reset()
                 repo.setControl(paused = false, stopped = false, nextSlotDueMs = now)
                 setNotice("Resumed. The next reply starts now. Missed wall-clock time is not replayed.")
                 refresh()
@@ -431,6 +437,8 @@ class WorldCoordinator(
                 windowReplies = turn.windowReplies,
                 timeAdvancedMinutes = turn.timeAdvancedMinutes,
                 wakeReason = turn.wakeReason,
+                promptText = turn.promptSentText,
+                triggerText = turn.triggerText,
             )
         }
         val effective = if (entry != null) meta.settings.effective(entry) else meta.settings
@@ -462,7 +470,8 @@ class WorldCoordinator(
             weatherConfig = WorldWeather.configSummary(state.config.weather),
             clockConfig = "in-world clock: 96 turns per day at 15 in-world minutes each; real-world prompt pacing is the locked reply delay",
             nextSlotRule = "next prompt starts ${WorldClock.replyDelayLabel(meta.replyDelayMs)} after the previous reply ends; " +
-                "real time only; zero replies skipped",
+                "real time only; zero replies skipped; a failed round retries after the same reply delay up to ${failureTracker.cap} consecutive failures",
+            residentName = state.resident.name,
         )
         return RunLogExporter.build(
             meta = logMeta,
@@ -551,6 +560,8 @@ class WorldCoordinator(
         val kind = WorldRules.turnKindDue(state)
         val turn = executeTurn(state, state.slot, kind, startedMs)
         if (turn.blocked) return ReplyFinished(turn.state, turn.turnId, blocked = true)
+        // A failed round that will be retried keeps the state exactly as before it.
+        if (turn.outcome?.failed == true) return ReplyFinished(turn.state, turn.turnId, blocked = false)
         val seen = WorldRules.markEventsSeen(turn.state)
         return ReplyFinished(seen, turn.turnId, blocked = false)
     }
@@ -626,24 +637,53 @@ class WorldCoordinator(
             val slotDay = WorldClock.dayOf(slot)
             val slotHour = WorldClock.hourOf(slot)
             val detail = outcome.noActionReason ?: outcome.endReason
-            val reason = if (kind == CoreTurnKind.JOURNAL) {
-                "Compression round failed after ${outcome.attempts.size} attempt(s) ($detail). Detailed events retained; the journal stays pending at this slot."
+            val kindLabel = if (kind == CoreTurnKind.JOURNAL) "Compression round" else "Action round"
+            val preserve = if (kind == CoreTurnKind.JOURNAL) {
+                "Detailed events retained; the journal stays pending at this slot."
             } else {
-                "Action turn failed after ${outcome.attempts.size} attempt(s) ($detail). The clock is held at this slot."
+                "The clock held at this slot; no in-world time advanced."
             }
-            repo.setControl(paused = true, stopped = false, nextSlotDueMs = current.meta.nextSlotDueMs)
-            repo.addIntervention(InterventionKind.TURN_FAILED, reason, run.turnId, slot, slotDay, slotHour, now)
-            setError(
-                if (kind == CoreTurnKind.JOURNAL) {
-                    "Compression round failed after bounded retries ($detail). The world is paused at ${WorldClock.clockLabel(slot)}; detailed events are retained and the entry stays pending. Resume to try the journal again."
+            val decision = failureTracker.onFailure()
+            val baseReason = "$kindLabel failed after ${outcome.attempts.size} attempt(s) ($detail). $preserve"
+            val retryAfter = WorldClock.replyDelayLabel(current.meta.replyDelayMs)
+            repo.addIntervention(
+                InterventionKind.TURN_FAILED,
+                if (decision == FailureAction.PAUSE) {
+                    "$baseReason Consecutive failed round cap reached " +
+                        "(${failureTracker.consecutiveFailures} of ${failureTracker.cap}); world paused."
                 } else {
-                    "Action round failed after bounded retries ($detail). The world is paused at ${WorldClock.clockLabel(slot)}; the clock did not advance. Resume to try this turn again."
+                    "$baseReason Consecutive failure ${failureTracker.consecutiveFailures} of ${failureTracker.cap}; " +
+                        "retrying this turn after the $retryAfter reply delay."
                 },
+                run.turnId, slot, slotDay, slotHour, now,
+            )
+            if (decision == FailureAction.PAUSE) {
+                repo.setControl(paused = true, stopped = false, nextSlotDueMs = current.meta.nextSlotDueMs)
+                setError(
+                    if (kind == CoreTurnKind.JOURNAL) {
+                        "Compression round failed after bounded retries ($detail). The world paused at " +
+                            "${WorldClock.clockLabel(slot)} after ${failureTracker.consecutiveFailures} consecutive failed rounds " +
+                            "(cap ${failureTracker.cap}). Detailed events are retained and the entry stays pending. Resume to try again."
+                    } else {
+                        "Action round failed after bounded retries ($detail). The world paused at " +
+                            "${WorldClock.clockLabel(slot)} after ${failureTracker.consecutiveFailures} consecutive failed rounds " +
+                            "(cap ${failureTracker.cap}); the clock did not advance. Resume to try again."
+                    },
+                )
+                refresh()
+                return Executed(run.state, false, outcome, run.turnId, blocked = true)
+            }
+            setNotice(
+                "$kindLabel failed after ${outcome.attempts.size} attempt(s) ($detail). The failure and her full reply are logged. " +
+                    "Retrying this turn in $retryAfter (consecutive failure ${failureTracker.consecutiveFailures} of ${failureTracker.cap}).",
             )
             refresh()
-            return Executed(run.state, false, outcome, run.turnId, blocked = true)
+            return Executed(run.state, false, outcome, run.turnId, blocked = false)
         }
 
+        val recovered = failureTracker.consecutiveFailures > 0
+        failureTracker.onSuccess()
+        if (recovered) setNotice("The retried round succeeded. The world clock continues.")
         refresh()
         return Executed(run.state, outcome.startJournalTurn, outcome, run.turnId, blocked = false)
     }

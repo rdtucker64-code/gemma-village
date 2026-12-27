@@ -33,6 +33,7 @@ data class RunLogMeta(
     val weatherConfig: String = "",
     val nextSlotRule: String = "",
     val clockConfig: String = "",
+    val residentName: String = "",
 )
 
 data class RunLogCall(
@@ -77,6 +78,10 @@ data class RunLogRound(
     val windowReplies: Int = 0,
     val timeAdvancedMinutes: Int = 0,
     val wakeReason: String? = null,
+    /** Exact seed/compression frame or environment update text sent to her that round. */
+    val promptText: String = "",
+    /** First tool-role environment payload after a seed/compression frame (empty on updates). */
+    val triggerText: String = "",
 )
 
 data class RunLogJournal(
@@ -112,6 +117,7 @@ object RunLogExporter {
         append(BOM)
         appendLine("GEMMA VILLAGE RUN LOG")
         appendLine("World: ${meta.worldId} (${meta.worldKind})")
+        if (meta.residentName.isNotBlank()) appendLine("Resident: ${meta.residentName}")
         appendLine("Seed: ${meta.seed}")
         appendLine("Model: ${meta.modelId} | backend ${meta.backend} | format ${meta.actionFormat} | sha256 ${meta.modelSha256.ifBlank { "(none)" }}")
         appendLine("Prompt version: ${meta.promptVersion.ifBlank { "(none)" }}")
@@ -190,13 +196,34 @@ object RunLogExporter {
                 }
                 appendLine("Finish reason: ${round.finishReason ?: "(none)"}")
                 appendLine("Tokens: thinking ${round.thinkingTokens} | output ${round.outputTokens}")
-                appendLine("Raw model output: ${round.rawOutput.takeIf { it.isNotBlank() }?.let { oneLine(it) } ?: "(none)"}")
+                val promptLabel = when (round.conversationMode) {
+                    "seed" -> "Prompt sent (seed system frame):"
+                    "compression" -> "Prompt sent (compression system frame):"
+                    "update" -> "Prompt sent (environment update):"
+                    else -> "Prompt sent:"
+                }
+                if (round.promptText.isNotBlank()) {
+                    appendLine(promptLabel)
+                    appendLine(round.promptText)
+                }
+                if (round.triggerText.isNotBlank()) {
+                    appendLine("First tool message (role tool): ${triggerPayload(round.triggerText)}")
+                }
+                val rawLine = when {
+                    round.rawOutput.isNotBlank() -> verbatim(round.rawOutput)
+                    round.attempts.isNotEmpty() ->
+                        "(adapter returned no raw output; see Attempts for finish reason, tokens, and errors)"
+                    else -> "(no model reply generated)"
+                }
+                appendLine("Raw model output: $rawLine")
                 if (round.attempts.isNotEmpty()) {
                     appendLine("Attempts:")
-                    for (attempt in round.attempts) appendLine("  - $attempt")
+                    for (attempt in round.attempts) {
+                        for (line in attempt.lines()) appendLine("  $line")
+                    }
                 }
-                appendLine("Chain of thought: ${round.thought?.takeIf { it.isNotBlank() }?.let { oneLine(it) } ?: "(none recorded)"}")
-                if (round.modelText.isNotBlank()) appendLine("Model text: ${oneLine(round.modelText)}")
+                appendLine("Chain of thought: ${round.thought?.takeIf { it.isNotBlank() }?.let { verbatim(it) } ?: "(none recorded)"}")
+                if (round.modelText.isNotBlank()) appendLine("Model text: ${verbatim(round.modelText)}")
                 if (round.calls.isEmpty()) {
                     appendLine(RoundCardText.noActionLine(round.endReason, round.noActionReason))
                 } else {
@@ -271,4 +298,13 @@ object RunLogExporter {
 
     private fun oneLine(text: String): String =
         text.replace('\n', ' ').replace('\r', ' ').replace('·', '|')
+
+    /** Whole text, no truncation; keeps line breaks and ASCII-only separators. */
+    private fun verbatim(text: String): String = text.replace('·', '|')
+
+    /** Exact tool-role environment payload sent as the first message after a system frame. */
+    private fun triggerPayload(text: String): String {
+        val escaped = text.replace("\\", "\\\\").replace("\"", "\\\"")
+        return "environment {\"value\":\"$escaped\"}"
+    }
 }

@@ -66,7 +66,7 @@ object V1Tools {
         V1Tool(
             "walk_to",
             ToolPhase.PHASE_1,
-            "Walk toward a known place by name. Moves a short way each call and costs effort. Call walk_to again to keep walking.",
+            "Walk toward a known place by name. Moves a short way each call and costs effort.",
             listOf(
                 ToolParam("target", "string", "Place name: the shelter, or a thing name you saw such as berry_bush_1."),
             ),
@@ -89,17 +89,17 @@ object V1Tools {
         V1Tool(
             "rest",
             ToolPhase.PHASE_1,
-            "Sit and rest a while. Restores a little strength. Call rest again to keep resting.",
+            "Sit and rest a while. Restores a little strength.",
         ),
         V1Tool(
             "nap",
             ToolPhase.PHASE_1,
-            "Take a short sleep (a nap). Restores a little strength. At most two naps between long rests.",
+            "Take a short sleep (a nap). Restores a little strength.",
         ),
         V1Tool(
             "sleep",
             ToolPhase.PHASE_1,
-            "Sleep for a long rest until you wake. How you feel after depends on warmth, dryness, shelter, and hunger.",
+            "Sleep for a long rest until you wake.",
         ),
         V1Tool(
             "do_nothing",
@@ -150,7 +150,7 @@ object V1Tools {
         V1Tool(
             "place",
             ToolPhase.PHASE_5,
-            "Put a carried item on a tile, on a surface, or into a container; assemble a structure from carried materials; repair a damaged structure or the bridge.",
+            "Put a carried item on a tile, on a surface, or into a container; assemble a structure from carried materials.",
             listOf(
                 ToolParam("item", "string", "Carried item name."),
                 ToolParam("x", "integer", "Tile x from 0 to 63."),
@@ -161,7 +161,7 @@ object V1Tools {
         V1Tool(
             "put_in_ground",
             ToolPhase.PHASE_5,
-            "Put a carried thing into soil or earth (a seed, a post, a stone).",
+            "Put a carried thing into soil or earth.",
             listOf(
                 ToolParam("item", "string", "Carried item name."),
                 ToolParam("x", "integer", "Tile x from 0 to 63."),
@@ -171,7 +171,7 @@ object V1Tools {
         V1Tool(
             "combine",
             ToolPhase.PHASE_5,
-            "Combine carried things with each other or with a reachable thing or tile; properties decide the result, including surface changes such as carving or pigment. Failure gives a physics fact.",
+            "Combine carried things with each other or with a reachable thing or tile; properties decide the result. Failure gives a physics fact.",
             listOf(
                 ToolParam("a", "string", "First carried thing or reachable thing id."),
                 ToolParam("b", "string", "Second carried thing or reachable thing id."),
