@@ -13,10 +13,19 @@ import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.tools.ToolCallTextParser
 import com.gemmavillage.core.tools.V1Tool
 import com.gemmavillage.core.tools.V1Tools
+import com.gemmavillage.core.turn.ConversationTranscript
+import com.gemmavillage.core.turn.EngineAppliedConfig
+import com.gemmavillage.core.turn.GenerationDiagnostics
+import com.gemmavillage.core.turn.GenerationDiagnosticsText
 import com.gemmavillage.core.turn.ModelTurnReply
+import com.gemmavillage.core.turn.RawCallbackEvent
 import com.gemmavillage.core.turn.ResidentModelSession
 import com.gemmavillage.core.turn.RoundOptions
-import com.gemmavillage.core.turn.TurnPolicy
+import com.gemmavillage.core.turn.SamplerValues
+import com.gemmavillage.core.turn.ThinkingValues
+import com.gemmavillage.core.turn.TranscriptMessage
+import com.gemmavillage.core.turn.TranscriptRole
+import com.gemmavillage.core.turn.toLogText
 import com.gemmavillage.core.world.ActionCall
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
@@ -27,12 +36,18 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExecutorStats
 import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.OpenApiTool
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
+import com.google.ai.edge.litertlm.ToolCall
 import com.google.ai.edge.litertlm.tool
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Exposes one offered v1 tool to LiteRT-LM in OpenAPI form. Execution stays in the app. */
 private class LiveOpenApiTool(private val tool: V1Tool) : OpenApiTool {
@@ -48,8 +63,14 @@ private class LiveOpenApiTool(private val tool: V1Tool) : OpenApiTool {
  *   system instruction (Role.SYSTEM) and native tool declarations. No Role.USER message is used.
  * - send(update): appends only a Role.TOOL environment message (result + new threshold alerts)
  *   to that same conversation and generates the next reply.
- * - retry(): discards the last invalid exchange and reopens from the clean transcript, resending
- *   only the same environment update.
+ * - retry(): discards the failed conversation and builds a NEW conversation from the clean saved
+ *   transcript (only successful exchanges, with the saved tool calls) before the failed update,
+ *   then sends that same environment update once.
+ *
+ * Generation uses LiteRT-LM's streaming API so every callback and every raw chunk (text,
+ * channels, tool calls, finish reason, stats) can be logged verbatim before parsing, together
+ * with the conversation role sequence, engine token count, last ~50 tokens of context, and the
+ * sampler/thinking/max-output values actually passed to the engine.
  *
  * The first generation after a system-only seed uses one Role.TOOL environment message carrying
  * real awake text (Content.ToolResponse("environment", {"value": "You are awake."})) because
@@ -71,6 +92,7 @@ class LiveResidentModel(
     private val run: ModelRunSettings = settings.effective(entry)
     private var engine: Engine? = null
     private val sessions = HashMap<String, ResidentSession>()
+    private val nextConversationId = AtomicInteger(0)
 
     var loadTimeMs: Long? = null
         private set
@@ -128,6 +150,27 @@ class LiveResidentModel(
         return (budget > 0) to budget
     }
 
+    private data class ConversationBuild(
+        val conversation: Conversation,
+        val conversationId: Int,
+        val systemChars: Int,
+        val initialMessages: Int,
+        val toolsOffered: List<String>,
+        val sampler: SamplerValues,
+        val thinking: ThinkingValues,
+        val maxOutputTokens: Int?,
+        val automaticToolCalling: Boolean,
+    )
+
+    private data class CallbackSnapshot(
+        val text: String,
+        val channels: Map<String, String>,
+        val endOfTurn: Message?,
+        val chunks: Int,
+        val callbacks: List<RawCallbackEvent>,
+        val toolCalls: List<ToolCall>,
+    )
+
     private inner class ResidentSession(
         private val active: Engine,
     ) : ResidentModelSession {
@@ -136,123 +179,157 @@ class LiveResidentModel(
         private var systemText: String = ""
         private var offeredNames: Set<String> = emptySet()
         private var currentOptions: RoundOptions? = null
-        // Clean successful transcript after the system instruction, used to rebuild on retry.
-        private val transcript = ArrayList<Message>()
-        private var transcriptBeforeLast: List<Message> = emptyList()
-        private var lastEnvironment: EnvironmentUpdate? = null
+        private val transcript = ConversationTranscript()
+        private var lastBuild: ConversationBuild? = null
 
         private fun offeredFor(options: RoundOptions): Set<String> =
             if (options.offeredTools.isEmpty()) V1Tools.PHASE_5_ACTION_VERBS else options.offeredTools
 
-        private fun openFresh(options: RoundOptions, frameText: String) {
-            closeConversation()
-            systemText = if (native) frameText else {
-                val names = offeredFor(options)
-                val verbs = V1Tools.ALL.filter { it.name in names }.map { it.name }
-                frameText + "\n\n" + ResidentPrompts.textFormatSystemInstruction(verbs)
-            }
-            offeredNames = offeredFor(options)
-            val offered = V1Tools.ALL.filter { it.name in offeredNames }
-            val (thinkingEnabled, thinkingBudget) = effectiveThinking(options)
-            val config = ConversationConfig(
-                systemInstruction = Contents.of(systemText),
-                initialMessages = emptyList(),
-                tools = if (native) offered.map { liveTool -> tool(LiveOpenApiTool(liveTool)) } else emptyList(),
-                samplerConfig = SamplerConfig(
-                    topK = run.topK,
-                    topP = run.topP,
-                    temperature = run.temperature,
-                ),
-                automaticToolCalling = false,
-                maxOutputToken = options.maxOutputTokens ?: run.maxOutputTokens(false),
-                thinkingConfig = ThinkingConfig(
-                    enableThinking = thinkingEnabled,
-                    thinkingTokenBudget = thinkingBudget,
-                ),
+        private fun verbsFor(names: Set<String>): List<String> =
+            V1Tools.ALL.filter { it.name in names }.map { it.name }
+
+        private fun toLiteRtMessage(entry: TranscriptMessage): Message = when (entry.role) {
+            TranscriptRole.SYSTEM -> Message.system(entry.text)
+            TranscriptRole.TOOL -> environmentMessage(entry.text)
+            TranscriptRole.MODEL -> Message.model(
+                contentsFor(entry.text),
+                entry.toolCalls.map { call ->
+                    ToolCall(call.tool, call.arguments.mapValues { (_, value) -> value as Any? })
+                },
+                entry.channels,
             )
-            conversation = active.createConversation(config)
-            currentOptions = options
         }
 
-        private fun openForRetry(options: RoundOptions) {
-            closeConversation()
-            val offered = V1Tools.ALL.filter { it.name in offeredNames }
-            val (thinkingEnabled, thinkingBudget) = effectiveThinking(options)
-            val config = ConversationConfig(
-                systemInstruction = Contents.of(systemText),
-                initialMessages = transcript.toList(),
-                tools = if (native) offered.map { liveTool -> tool(LiveOpenApiTool(liveTool)) } else emptyList(),
-                samplerConfig = SamplerConfig(
-                    topK = run.topK,
-                    topP = run.topP,
-                    temperature = run.temperature,
-                ),
-                automaticToolCalling = false,
-                maxOutputToken = options.maxOutputTokens ?: run.maxOutputTokens(false),
-                thinkingConfig = ThinkingConfig(
-                    enableThinking = thinkingEnabled,
-                    thinkingTokenBudget = thinkingBudget,
-                ),
-            )
-            conversation = active.createConversation(config)
-            currentOptions = options
-        }
+        private fun contentsFor(text: String): Contents =
+            if (text.isEmpty()) Contents.of(emptyList<Content>()) else Contents.of(text)
 
         private fun environmentMessage(text: String): Message =
             Message.tool(Contents.of(Content.ToolResponse("environment", mapOf("value" to text))))
 
+        private fun createConversation(options: RoundOptions, initialMessages: List<TranscriptMessage>): ConversationBuild {
+            val offered = V1Tools.ALL.filter { it.name in offeredNames }
+            val (thinkingEnabled, thinkingBudget) = effectiveThinking(options)
+            val maxOut = options.maxOutputTokens ?: run.maxOutputTokens(false)
+            val config = ConversationConfig(
+                systemInstruction = Contents.of(systemText),
+                initialMessages = initialMessages.map { toLiteRtMessage(it) },
+                tools = if (native) offered.map { liveTool -> tool(LiveOpenApiTool(liveTool)) } else emptyList(),
+                samplerConfig = SamplerConfig(
+                    topK = run.topK,
+                    topP = run.topP,
+                    temperature = run.temperature,
+                ),
+                automaticToolCalling = false,
+                maxOutputToken = maxOut,
+                thinkingConfig = ThinkingConfig(
+                    enableThinking = thinkingEnabled,
+                    thinkingTokenBudget = thinkingBudget,
+                ),
+            )
+            val id = nextConversationId.incrementAndGet()
+            val created = active.createConversation(config)
+            conversation = created
+            currentOptions = options
+            val build = ConversationBuild(
+                conversation = created,
+                conversationId = id,
+                systemChars = systemText.length,
+                initialMessages = initialMessages.size,
+                toolsOffered = if (native) offered.map { it.name } else emptyList(),
+                sampler = SamplerValues(
+                    temperature = run.temperature,
+                    topP = run.topP,
+                    topK = run.topK,
+                    seed = null,
+                ),
+                thinking = ThinkingValues(enabled = thinkingEnabled, budgetTokens = thinkingBudget),
+                maxOutputTokens = maxOut,
+                automaticToolCalling = false,
+            )
+            lastBuild = build
+            return build
+        }
+
         override fun start(frame: ConversationFrame, options: RoundOptions): ModelTurnReply {
-            transcript.clear()
-            transcriptBeforeLast = emptyList()
-            lastEnvironment = null
-            openFresh(options, frame.text)
-            val trigger = environmentMessage(ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT)
-            val reply = runMessage(conversation!!, trigger, options)
-            if (reply.calls.isNotEmpty() && reply.error == null) {
-                transcript += trigger
-                transcript += modelMessage(reply)
+            transcript.openWindow(frame.text)
+            closeConversation()
+            offeredNames = offeredFor(options)
+            systemText = if (native) frame.text else {
+                frame.text + "\n\n" + ResidentPrompts.textFormatSystemInstruction(verbsFor(offeredNames))
             }
-            transcriptBeforeLast = transcript.toList()
+            val build = createConversation(options, emptyList())
+            val triggerText = ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT
+            transcript.prepareTrigger(triggerText)
+            val incoming = TranscriptMessage(TranscriptRole.TOOL, transcript.updateLabel(), triggerText)
+            val reply = runAttempt(
+                build = build,
+                path = if (frame.kind == FrameKind.COMPRESSION) {
+                    "fresh conversation created for this compression system frame"
+                } else {
+                    "fresh conversation created for this seed system frame"
+                },
+                reusedConversation = false,
+                incoming = incoming,
+                history = emptyList(),
+                message = environmentMessage(triggerText),
+                options = options,
+            )
+            if (reply.error == null && reply.calls.isNotEmpty()) {
+                transcript.commit(reply.text, reply.thought, reply.calls)
+            }
             return reply
         }
 
         override fun send(update: EnvironmentUpdate, options: RoundOptions): ModelTurnReply {
-            if (conversation == null) return ModelTurnReply(error = "Conversation is not seeded.")
-            transcriptBeforeLast = transcript.toList()
-            lastEnvironment = update
-            val envMessage = environmentMessage(update.text)
-            val reply = runMessage(conversation!!, envMessage, options)
-            if (reply.calls.isNotEmpty() && reply.error == null) {
-                transcript += envMessage
-                transcript += modelMessage(reply)
+            val build = lastBuild
+            if (conversation == null || build == null) return ModelTurnReply(error = "Conversation is not seeded.")
+            transcript.prepareUpdate(update.text)
+            val incoming = TranscriptMessage(TranscriptRole.TOOL, transcript.updateLabel(), update.text)
+            val history = transcript.savedMessages()
+            val reply = runAttempt(
+                build = build,
+                path = "same persistent conversation reused for this environment update",
+                reusedConversation = true,
+                incoming = incoming,
+                history = history,
+                message = environmentMessage(update.text),
+                options = options,
+            )
+            if (reply.error == null && reply.calls.isNotEmpty()) {
+                transcript.commit(reply.text, reply.thought, reply.calls)
             }
             return reply
         }
 
         override fun retry(options: RoundOptions): ModelTurnReply {
             if (conversation == null && systemText.isEmpty()) return ModelTurnReply(error = "Conversation is not seeded.")
-            transcript.clear()
-            transcript.addAll(transcriptBeforeLast)
-            openForRetry(options)
-            val update = lastEnvironment ?: return start(
+            val update = transcript.updatePending() ?: return start(
                 ConversationFrame(FrameKind.SEED, systemText, emptyMap(), 0),
                 options,
             )
-            val envMessage = environmentMessage(update.text)
-            val reply = runMessage(conversation!!, envMessage, options)
-            if (reply.calls.isNotEmpty() && reply.error == null) {
-                transcript += envMessage
-                transcript += modelMessage(reply)
+            transcript.prepareRetry()
+            val cleanHistory = transcript.savedMessages()
+            closeConversation()
+            val build = createConversation(options, cleanHistory)
+            val incoming = TranscriptMessage(
+                TranscriptRole.TOOL,
+                transcript.updateLabel() + " (resent once after retry on a rebuilt conversation)",
+                update,
+            )
+            val reply = runAttempt(
+                build = build,
+                path = "REBUILT conversation from clean saved transcript (failed conversation discarded, never reused)",
+                reusedConversation = false,
+                incoming = incoming,
+                history = cleanHistory,
+                message = environmentMessage(update),
+                options = options,
+            )
+            if (reply.error == null && reply.calls.isNotEmpty()) {
+                transcript.commit(reply.text, reply.thought, reply.calls)
             }
             return reply
         }
-
-        private fun modelMessage(reply: ModelTurnReply): Message =
-            Message.model(
-                Contents.of(reply.text),
-                emptyList(),
-                reply.thought?.let { mapOf("thought" to it) } ?: emptyMap(),
-            )
 
         override fun close() {
             closeConversation()
@@ -263,48 +340,248 @@ class LiveResidentModel(
             val old = conversation
             conversation = null
             currentOptions = null
+            lastBuild = null
             if (old != null) runCatching { old.close() }
         }
 
-        private fun runMessage(activeConversation: Conversation, message: Message, options: RoundOptions): ModelTurnReply {
-            val (thinkingEnabled, _) = effectiveThinking(options)
-            return try {
-                val response = activeConversation.sendMessage(
-                    message,
-                    extraContext = mapOf("enable_thinking" to thinkingEnabled),
-                )
-                val text = response.contents.toString()
-                val nativeCalls = response.toolCalls.map { call ->
-                    ActionCall(call.name, call.arguments.mapValues { (_, value) -> value?.toString() })
+        private fun runAttempt(
+            build: ConversationBuild,
+            path: String,
+            reusedConversation: Boolean,
+            incoming: TranscriptMessage,
+            history: List<TranscriptMessage>,
+            message: Message,
+            options: RoundOptions,
+        ): ModelTurnReply {
+            val (thinkingEnabled, thinkingBudget) = effectiveThinking(options)
+            val perCallExtra = mapOf("enable_thinking" to thinkingEnabled)
+            val startedNanos = System.nanoTime()
+            val startedAtEpochMs = System.currentTimeMillis()
+            val events = ArrayList<RawCallbackEvent>()
+            val lock = Any()
+            fun elapsedMs(): Long = (System.nanoTime() - startedNanos) / 1_000_000L
+            fun addEvent(kind: String, detail: String) {
+                synchronized(lock) {
+                    events += RawCallbackEvent(elapsedMs(), System.currentTimeMillis(), kind, detail)
                 }
-                var calls = nativeCalls
-                if (calls.isEmpty()) calls = ToolCallTextParser.parseAll(text)
-                if (calls.isEmpty() && format == ActionFormat.TEXT_LINES) {
-                    when (val parsed = TextActionParser.parse(text, V1Tools.NAMES)) {
-                        is TextParseOutcome.Action -> calls = listOf(ActionCall(parsed.action.tool, parsed.action.arguments))
-                        else -> Unit
+            }
+
+            val engineTokenBefore = runCatching { build.conversation.getTokenCount() }.getOrNull()
+            val latch = CountDownLatch(1)
+            val textBuilder = StringBuilder()
+            val channelBuilders = LinkedHashMap<String, StringBuilder>()
+            val seenToolCalls = ArrayList<ToolCall>()
+            var endOfTurn: Message? = null
+            var callbackError: Throwable? = null
+            var chunkCount = 0
+
+            val callback = object : MessageCallback {
+                override fun onMessage(chunk: Message) {
+                    val rawContent = chunk.contents.toString()
+                    val rawChannels = chunk.channels
+                    val rawToolCalls = chunk.toolCalls
+                    val rawStats = chunk.executorStats
+                    val detail = buildString {
+                        append("role=").append(chunk.role.value)
+                        append(" | raw contents=<<<").append(rawContent).append(">>>")
+                        append(" | raw channels=<<<").append(rawChannels).append(">>>")
+                        append(" | raw toolCalls=<<<").append(rawToolCalls).append(">>>")
+                        append(" | raw finishReason=<<<").append(chunk.finishReason ?: "(none)").append(">>>")
+                        append(" | raw executorStats=<<<").append(rawStats ?: "(none)").append(">>>")
+                    }
+                    synchronized(lock) {
+                        chunkCount += 1
+                        events += RawCallbackEvent(elapsedMs(), System.currentTimeMillis(), "onMessage #$chunkCount", detail)
+                        if (rawContent.isNotEmpty()) textBuilder.append(rawContent)
+                        for ((name, value) in rawChannels) {
+                            if (value.isNotEmpty()) channelBuilders.getOrPut(name) { StringBuilder() }.append(value)
+                        }
+                        if (rawToolCalls.isNotEmpty()) seenToolCalls += rawToolCalls
+                        if (chunk.finishReason != null) endOfTurn = chunk
                     }
                 }
-                val thought = thoughtFrom(response.channels)
-                val stats = statsFrom(response)
-                val outTokens = metricTokens(stats, "output_token", "decode_token", "generated_token")
-                    ?: ((text.length + 3) / 4)
-                val thinkTokens = metricTokens(stats, "thinking_token", "thought_token")
-                    ?: (((thought?.length ?: 0) + 3) / 4)
-                ModelTurnReply(
-                    calls = calls,
+
+                override fun onDone() {
+                    addEvent("onDone", "callback completed")
+                    latch.countDown()
+                }
+
+                override fun onError(throwable: Throwable) {
+                    synchronized(lock) {
+                        callbackError = throwable
+                        events += RawCallbackEvent(
+                            elapsedMs(),
+                            System.currentTimeMillis(),
+                            "onError",
+                            "${throwable.javaClass.name}: ${throwable.message}",
+                        )
+                    }
+                    latch.countDown()
+                }
+            }
+
+            addEvent(
+                "call",
+                "Conversation.sendMessageStream(message role=${message.role.value}, extraContext=$perCallExtra, " +
+                    "thinkingConfig=(enableThinking=$thinkingEnabled, thinkingTokenBudget=$thinkingBudget))",
+            )
+            var thrown: Throwable? = null
+            try {
+                build.conversation.sendMessageStream(
+                    message,
+                    callback,
+                    extraContext = perCallExtra,
+                    thinkingConfig = ThinkingConfig(enableThinking = thinkingEnabled, thinkingTokenBudget = thinkingBudget),
+                )
+                addEvent("returned", "sendMessageStream returned (async); waiting for callbacks")
+                val completed = latch.await(CALLBACK_TIMEOUT_MINUTES, TimeUnit.MINUTES)
+                if (!completed) {
+                    thrown = TimeoutException(
+                        "Timed out after $CALLBACK_TIMEOUT_MINUTES minutes waiting for LiteRT-LM callbacks",
+                    )
+                    addEvent(
+                        "await_timeout",
+                        "no onDone/onError within $CALLBACK_TIMEOUT_MINUTES minutes after $chunkCount onMessage chunks",
+                    )
+                }
+            } catch (t: Throwable) {
+                thrown = t
+                addEvent("exception", "${t.javaClass.name}: ${t.message}")
+            }
+            val engineTokenAfter = runCatching { build.conversation.getTokenCount() }.getOrNull()
+
+            val snapshot = synchronized(lock) {
+                CallbackSnapshot(
+                    text = textBuilder.toString(),
+                    channels = channelBuilders.mapValues { it.value.toString() },
+                    endOfTurn = endOfTurn,
+                    chunks = chunkCount,
+                    callbacks = events.toList(),
+                    toolCalls = seenToolCalls.toList(),
+                )
+            }
+            val text = snapshot.text
+            val channels = snapshot.channels
+            val endChunk = snapshot.endOfTurn
+            val chunksFinal = snapshot.chunks
+            val callbacksSnapshot = snapshot.callbacks
+            val toolCallsSnapshot = snapshot.toolCalls
+            val finishReason = endChunk?.finishReason
+            val stats = statsFrom(endChunk)
+            val thought = thoughtFrom(channels)
+            val thinkingTokens = metricTokens(stats, "thinking_token", "thought_token")
+                ?: (((thought?.length ?: 0) + 3) / 4)
+            val outputTokens = metricTokens(stats, "output_token", "decode_token", "generated_token")
+                ?: ((text.length + 3) / 4)
+
+            var parseError: Throwable? = null
+            var calls: List<ActionCall> = emptyList()
+            if (thrown == null && callbackError == null) {
+                try {
+                    val nativeCalls = toolCallsSnapshot.map { call ->
+                        ActionCall(call.name, call.arguments.mapValues { (_, value) -> value?.toString() })
+                    }
+                    calls = nativeCalls
+                    if (calls.isEmpty()) calls = ToolCallTextParser.parseAll(text)
+                    if (calls.isEmpty() && format == ActionFormat.TEXT_LINES) {
+                        when (val parsed = TextActionParser.parse(text, V1Tools.NAMES)) {
+                            is TextParseOutcome.Action -> calls = listOf(ActionCall(parsed.action.tool, parsed.action.arguments))
+                            else -> Unit
+                        }
+                    }
+                } catch (t: Throwable) {
+                    parseError = t
+                }
+            }
+            val finalError = thrown ?: callbackError ?: parseError
+            val kept = finalError == null && calls.isNotEmpty()
+
+            val systemMessage = TranscriptMessage(
+                TranscriptRole.SYSTEM,
+                "system frame (seed/compression; passed as ConversationConfig.systemInstruction)",
+                systemText,
+            )
+            val fullMessages = buildList {
+                add(systemMessage)
+                addAll(history)
+                add(incoming)
+            }
+            val diagnostics = GenerationDiagnostics(
+                startedAtEpochMs = startedAtEpochMs,
+                config = EngineAppliedConfig(
+                    conversationId = build.conversationId,
+                    path = path,
+                    reusedConversation = reusedConversation,
+                    automaticToolCalling = build.automaticToolCalling,
+                    toolsOffered = build.toolsOffered,
+                    systemInstructionChars = build.systemChars,
+                    initialMessagesCount = build.initialMessages,
+                    sampler = build.sampler,
+                    thinking = build.thinking,
+                    maxOutputTokens = build.maxOutputTokens,
+                    perCallExtraContext = mapOf("enable_thinking" to thinkingEnabled.toString()),
+                    perCallThinking = ThinkingValues(enabled = thinkingEnabled, budgetTokens = thinkingBudget),
+                    perCallMaxOutputTokens = null,
+                    engineBackend = backend.name,
+                    engineContextTokens = run.contextTokens,
+                ),
+                systemText = systemText,
+                historyBeforeSend = history.toList(),
+                incomingMessage = incoming,
+                engineTokenCountBefore = engineTokenBefore,
+                shadowTokenEstimateBefore = estimateHistoryTokens(systemText, history) +
+                    estimateTokens(incoming.text + "\n" + incoming.channels.values.joinToString("\n")),
+                roleSequence = GenerationDiagnosticsText.roleSequence(fullMessages),
+                roleProblems = GenerationDiagnosticsText.roleProblems(fullMessages),
+                lastTokensOfContext = GenerationDiagnosticsText.lastTokensOfContext(fullMessages),
+                callbacks = callbacksSnapshot,
+                chunksReceived = chunksFinal,
+                accumulatedText = text,
+                accumulatedThought = thought,
+                toolCallsSeen = toolCallsSnapshot.map { "${it.name} ${it.arguments}" },
+                finishReason = finishReason,
+                engineTokenCountAfter = engineTokenAfter,
+                error = finalError?.let { "${it.javaClass.name}: ${it.message}" },
+                keptInCleanTranscript = kept,
+            )
+            if (finalError != null) {
+                return ModelTurnReply(
+                    calls = emptyList(),
                     text = text,
                     thought = thought,
-                    finishReason = response.finishReason,
-                    rawText = text,
-                    thinkingTokens = thinkTokens,
-                    outputTokens = outTokens,
+                    finishReason = finishReason,
+                    error = finalError.message ?: finalError.javaClass.simpleName,
+                    rawText = text.takeIf { it.isNotEmpty() },
+                    thinkingTokens = thinkingTokens,
+                    outputTokens = outputTokens,
                     stats = stats,
+                    generationDiagnostics = diagnostics,
                 )
-            } catch (t: Throwable) {
-                ModelTurnReply(error = t.message ?: t.javaClass.simpleName)
             }
+            return ModelTurnReply(
+                calls = calls,
+                text = text,
+                thought = thought,
+                finishReason = finishReason,
+                rawText = text,
+                thinkingTokens = thinkingTokens,
+                outputTokens = outputTokens,
+                stats = stats,
+                generationDiagnostics = diagnostics,
+            )
         }
+    }
+
+    private fun statsFrom(message: Message?): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        fun collect(prefix: String, stats: ExecutorStats?) {
+            if (stats == null) return
+            val module = listOf(prefix, stats.moduleName).filter { it.isNotBlank() }.joinToString(".")
+            for ((key, value) in stats.metrics) out["${module.ifBlank { "engine" }}.$key"] = value.toString()
+            for (sub in stats.substats) collect(module, sub)
+        }
+        runCatching { collect("", message?.executorStats) }
+        return out.entries.take(12).associate { it.key to it.value }
     }
 
     private fun thoughtFrom(channels: Map<String, String>): String? {
@@ -319,18 +596,6 @@ class LiveResidentModel(
         return parts.joinToString("\n")
     }
 
-    private fun statsFrom(message: Message): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        fun collect(prefix: String, stats: ExecutorStats?) {
-            if (stats == null) return
-            val module = listOf(prefix, stats.moduleName).filter { it.isNotBlank() }.joinToString(".")
-            for ((key, value) in stats.metrics) out["${module.ifBlank { "engine" }}.$key"] = value.toString()
-            for (sub in stats.substats) collect(module, sub)
-        }
-        runCatching { collect("", message.executorStats) }
-        return out.entries.take(12).associate { it.key to it.value }
-    }
-
     private fun metricTokens(stats: Map<String, String>, vararg names: String): Int? {
         for ((key, value) in stats) {
             val lower = key.lowercase(Locale.US)
@@ -339,5 +604,21 @@ class LiveResidentModel(
             }
         }
         return null
+    }
+
+    private fun estimateTokens(text: String): Int = if (text.isEmpty()) 0 else (text.length + 3) / 4
+
+    private fun estimateHistoryTokens(systemText: String, history: List<TranscriptMessage>): Int {
+        var total = estimateTokens(systemText)
+        for (message in history) {
+            total += estimateTokens(message.text)
+            for (value in message.channels.values) total += estimateTokens(value)
+            for (call in message.toolCalls) total += estimateTokens(call.toLogText())
+        }
+        return total
+    }
+
+    companion object {
+        private const val CALLBACK_TIMEOUT_MINUTES = 5L
     }
 }

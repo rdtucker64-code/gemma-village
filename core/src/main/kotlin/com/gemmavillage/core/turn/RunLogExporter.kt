@@ -139,6 +139,11 @@ object RunLogExporter {
                 "later replies add only result + new threshold alerts | compression resets the window",
         )
         appendLine(
+            "Adapter diagnostics: logged under each Attempt | raw LiteRT-LM stream chunks and callback timestamps, " +
+                "role sequence and engine token count before each generation, last ~50 tokens of context, and " +
+                "sampler/thinking/max-output values passed to the engine",
+        )
+        appendLine(
             "Reply pacing: ${WorldClock.replyDelayLabel(meta.replyDelayMs)} after each reply ends before the next prompt | " +
                 "range ${WorldClock.MIN_REPLY_DELAY_MS / 1000L}-${WorldClock.MAX_REPLY_DELAY_MS / 1000L} s, " +
                 "step ${WorldClock.REPLY_DELAY_STEP_MS / 1000L} s | real time only; advances no in-world time",

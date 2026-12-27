@@ -65,6 +65,10 @@ object AttemptLogText {
         appendLine(attempt.call?.let { "${it.tool} ${callArgumentsJson(it)}" } ?: "(none)")
         if (!attempt.noActionReason.isNullOrBlank()) appendLine("No action: ${attempt.noActionReason}")
         if (!attempt.error.isNullOrBlank()) appendLine("Error: ${attempt.error}")
+        if (attempt.diagnostics.isNotBlank()) {
+            appendLine("Generation diagnostics:")
+            appendLine(attempt.diagnostics)
+        }
     }.trimEnd()
 
     /** Raw output text, or an explicit statement that the adapter returned nothing. */

@@ -700,41 +700,85 @@ fun ObserverScreen(
             OutlinedButton(
                 onClick = {
                     scope.launch {
-                        val text = withContext(Dispatchers.IO) { coordinator.exportRunLog() }
-                        val file = withContext(Dispatchers.IO) {
-                            RunLogShare.writeExport(context, coordinator.repo.worldId, text)
+                        val saved = runCatching {
+                            val text = withContext(Dispatchers.IO) { coordinator.exportRunLog() }
+                            withContext(Dispatchers.IO) {
+                                RunLogShare.saveExport(context, coordinator.repo.worldId, text)
+                            }
                         }
-                        val shared = runCatching { RunLogShare.share(context, file) }.isSuccess
-                        exportMessage = if (shared) {
-                            "Run log ready to share: ${file.name}"
-                        } else {
-                            "Run log saved: ${file.absolutePath}"
-                        }
+                        exportMessage = saved.fold(
+                            onSuccess = { "Run log saved: ${it.displayPath} (${it.fileName}) [${it.storageNote}]" },
+                            onFailure = { "Could not save run log: ${it.message ?: it.javaClass.simpleName}" },
+                        )
                     }
                 },
                 enabled = ui.hasWorld,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Export run log (.txt)") }
+            ) { Text("Save run log (.txt) to Downloads") }
         }
         item {
             OutlinedButton(
                 onClick = {
                     scope.launch {
-                        val json = withContext(Dispatchers.IO) { coordinator.exportBackup() }
-                        val file = withContext(Dispatchers.IO) {
-                            RunLogShare.writeBackup(context, coordinator.repo.worldId, json)
+                        val shared = runCatching {
+                            val text = withContext(Dispatchers.IO) { coordinator.exportRunLog() }
+                            val file = withContext(Dispatchers.IO) {
+                                RunLogShare.writeExport(context, coordinator.repo.worldId, text)
+                            }
+                            RunLogShare.share(context, file)
+                            file
                         }
-                        val shared = runCatching { RunLogShare.shareBackup(context, file) }.isSuccess
-                        backupMessage = if (shared) {
-                            "World backup ready to share: ${file.name}"
-                        } else {
-                            "World backup saved: ${file.absolutePath}"
-                        }
+                        exportMessage = shared.fold(
+                            onSuccess = { "Run log ready to share: ${it.name}" },
+                            onFailure = { "Could not open the share sheet: ${it.message ?: it.javaClass.simpleName}" },
+                        )
                     }
                 },
                 enabled = ui.hasWorld,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Export world backup (.json, off-device)") }
+            ) { Text("Share run log (.txt) — separate option") }
+        }
+        item {
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        val saved = runCatching {
+                            val json = withContext(Dispatchers.IO) { coordinator.exportBackup() }
+                            withContext(Dispatchers.IO) {
+                                RunLogShare.saveBackup(context, coordinator.repo.worldId, json)
+                            }
+                        }
+                        backupMessage = saved.fold(
+                            onSuccess = { "World backup saved: ${it.displayPath} (${it.fileName}) [${it.storageNote}]" },
+                            onFailure = { "Could not save world backup: ${it.message ?: it.javaClass.simpleName}" },
+                        )
+                    }
+                },
+                enabled = ui.hasWorld,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save world backup (.json) to Downloads") }
+        }
+        item {
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        val shared = runCatching {
+                            val json = withContext(Dispatchers.IO) { coordinator.exportBackup() }
+                            val file = withContext(Dispatchers.IO) {
+                                RunLogShare.writeBackup(context, coordinator.repo.worldId, json)
+                            }
+                            RunLogShare.shareBackup(context, file)
+                            file
+                        }
+                        backupMessage = shared.fold(
+                            onSuccess = { "World backup ready to share: ${it.name}" },
+                            onFailure = { "Could not open the share sheet: ${it.message ?: it.javaClass.simpleName}" },
+                        )
+                    }
+                },
+                enabled = ui.hasWorld,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Share world backup (.json, off-device)") }
         }
         exportMessage?.let { message -> item { MessageCard(message, isError = false) } }
         backupMessage?.let { message -> item { MessageCard(message, isError = false) } }

@@ -28,6 +28,15 @@ Round 7 framing and de-steering:
 - A round with no tool call retries after one pacing interval; 3 consecutive failed rounds pause the world with an observer notice.
 - Removed steering facts and hints: dry shelter, sleep bonus in shelter, rest-again and walk_to repeat hints, nap rulebook line, and later-verb purpose hints.
 
+Round 8 diagnostics and export fix:
+
+- Live generations use LiteRT-LM `sendMessageStream`. Every raw `MessageCallback.onMessage` chunk (text, channels, tool calls, finish reason, stats) and every `onMessage` / `onDone` / `onError` call is logged with timestamps before parsing. A truly empty generation logs the callback sequence with zero chunks.
+- Each attempt logs the conversation state before generation: role sequence (system, tool, model in order), engine token count (`getTokenCount()`), shadow token estimate, message being sent, and the last ~50 tokens of context (estimated as the last 200 characters; the engine exposes no token ids or history getter).
+- Each attempt logs the exact values passed to the engine: `SamplerConfig` (temperature, top_p, top_k, seed), `ThinkingConfig` (enable and budget) both on the conversation and per call, max output tokens, offered tools, and extra context.
+- Retry audit: a failed attempt is never reused. Its tool message and any partial/empty model turn stay only in the closed conversation; the next attempt builds a new conversation from the clean saved transcript before that update. A clean transcript now saves tool calls in model turns and omits empty text, so rebuilt history is replayed faithfully. Role checks flag two tool turns in a row, empty model turns, and duplicated triggers.
+- Role-sequence problems also appear in the round warnings, and all diagnostics are stored whole in each attempt block of the run log.
+- Export now saves the run log (.txt) and world backup (.json) directly to `Downloads/GemmaVillage` through MediaStore (Android 10+; app-specific Downloads folder on Android 8-9, no storage permission). The observer UI shows the saved path and filename. Share stays a separate button.
+
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 
 ## Build and test
@@ -38,7 +47,7 @@ Requires JDK 17 and Android SDK 36.
 JAVA_HOME=/path/to/jdk17 ANDROID_HOME=/path/to/android-sdk ./gradlew :core:test :app:assembleDebug
 ```
 
-130 core JVM tests pass. The Phase 1 exit test is a core JVM simulation on a TEST world (seed 7) with a scripted resident and text-form tool calls. It was not run on a phone with a real LiteRT-LM model in this repository snapshot.
+135 core JVM tests pass. The Phase 1 exit test is a core JVM simulation on a TEST world (seed 7) with a scripted resident and text-form tool calls. The adapter diagnostics tests run on a TEST world and a scripted session; the real LiteRT-LM empty-reply failure was not reproduced on Linux because the runtime and model file need the phone. One live test-world run with this build should capture the full callback sequence, roles, tokens, and sampler values for diagnosis.
 
 ## Documentation and artifacts
 

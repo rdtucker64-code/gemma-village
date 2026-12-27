@@ -28,6 +28,8 @@ data class ModelTurnReply(
     val thinkingTokens: Int? = null,
     val outputTokens: Int? = null,
     val stats: Map<String, String> = emptyMap(),
+    /** Adapter-level raw response, conversation state, and engine config diagnostic. */
+    val generationDiagnostics: GenerationDiagnostics? = null,
 )
 
 /** Per-attempt generation overrides. Null fields keep the world's saved settings. */
@@ -88,6 +90,8 @@ data class AttemptRecord(
     val error: String?,
     val validCall: Boolean,
     val engineStats: Map<String, String> = emptyMap(),
+    /** Full adapter diagnostic text for this attempt (raw callbacks, roles, tokens, sampler). */
+    val diagnostics: String = "",
 )
 
 data class TurnOutcome(
@@ -325,6 +329,9 @@ class TurnLoop(
             finalOutput = outputTokens
 
             val attemptWarnings = ArrayList<String>()
+            reply.generationDiagnostics?.roleProblems?.forEach { problem ->
+                attemptWarnings += "conversation role problem: $problem"
+            }
             var endReason: String
             var noActionReason: String? = null
             var call: ActionCall? = null
@@ -549,6 +556,7 @@ class TurnLoop(
                 error = reply.error,
                 validCall = validCall,
                 engineStats = reply.stats,
+                diagnostics = reply.generationDiagnostics?.let { GenerationDiagnosticsText.format(it) }.orEmpty(),
             )
             allWarnings += attemptWarnings
             finalReason = endReason

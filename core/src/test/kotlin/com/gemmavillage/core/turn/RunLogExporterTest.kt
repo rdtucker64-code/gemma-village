@@ -304,6 +304,27 @@ class RunLogExporterTest {
     }
 
     @Test
+    fun adapterDiagnosticsHeaderAndAttemptDiagnosticTextAreExported() {
+        val block = "Attempt 1: no_tool_call | thinking budget 256 | max output 1024 | finish stop | thinking tokens 0 | output tokens 0 | valid false | duration 104 ms\n" +
+            "Raw output:\n(adapter returned no raw output; finish reason stop; thinking none; plain text none; tool call none; error none)\n" +
+            "Chain of thought:\n(none recorded)\n" +
+            "Model text:\n(none)\n" +
+            "Tool call:\n(none)\n" +
+            "Generation diagnostics:\n" +
+            "Conversation: #3 | REBUILT conversation from clean saved transcript (failed conversation discarded, never reused) | reused previous conversation: no (new conversation object)\n" +
+            "Role sequence check: OK (no two tool turns in a row, no empty model turn, no duplicated trigger)\n" +
+            "Raw LiteRT-LM callback sequence (3 callbacks, 0 onMessage chunks):\n" +
+            "  (adapter received NO onMessage chunks; generation produced no token or text chunk)\n" +
+            "  +104 ms (1104) onDone: callback completed"
+        val text = RunLogExporter.build(meta, listOf(appliedRound().copy(attempts = listOf(block))), emptyList(), emptyList())
+        assertTrue(text.contains("Adapter diagnostics: logged under each Attempt | raw LiteRT-LM stream chunks and callback timestamps, role sequence and engine token count before each generation, last ~50 tokens of context, and sampler/thinking/max-output values passed to the engine"))
+        assertTrue(text.contains("Attempts:\n  Attempt 1: no_tool_call"))
+        assertTrue(text.contains("  Generation diagnostics:\n  Conversation: #3 | REBUILT conversation from clean saved transcript"))
+        assertTrue(text.contains("  Raw LiteRT-LM callback sequence (3 callbacks, 0 onMessage chunks):"))
+        assertTrue(text.contains("  +104 ms (1104) onDone: callback completed"))
+    }
+
+    @Test
     fun defaultSamplingMatchesTheTestDefaults() {
         val defaults = ModelRunSettings()
         assertEquals(0.8, defaults.temperature, 0.0)
