@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldSpeed
 import java.time.Instant
@@ -120,6 +121,12 @@ object RunLogExporter {
         if (meta.residentName.isNotBlank()) appendLine("Resident: ${meta.residentName}")
         appendLine("Seed: ${meta.seed}")
         appendLine("Model: ${meta.modelId} | backend ${meta.backend} | format ${meta.actionFormat} | sha256 ${meta.modelSha256.ifBlank { "(none)" }}")
+        val actionFormat = ResidentActionFormat.fromStored(meta.actionFormat)
+        appendLine("Action format: ${meta.actionFormat} (${actionFormat.label}) | ${actionFormat.description}")
+        appendLine(
+            "Rendered chat template text: not exposed by LiteRT-LM 0.21.0 | each Attempt logs the system instruction, " +
+                "replayed initial messages, exact outgoing message role and type, conversation roles, and token counts",
+        )
         appendLine("Prompt version: ${meta.promptVersion.ifBlank { "(none)" }}")
         appendLine(
             "Thinking: " + (if (meta.thinkingEnabled) "enabled" else "disabled") +
@@ -194,7 +201,7 @@ object RunLogExporter {
                 appendLine("Time advanced: ${round.timeAdvancedMinutes} in-world minutes")
                 if (!round.wakeReason.isNullOrBlank()) appendLine("Wake reason: ${oneLine(round.wakeReason)}")
                 if (round.promptLayerTokens.isNotEmpty() || round.promptTotalTokens > 0) {
-                    val known = listOf("rules", "journal", "events", "state", "result", "alerts")
+                    val known = listOf("rules", "journal", "events", "state", "result", "alerts", "action")
                     val keys = known.filter { it in round.promptLayerTokens } +
                         round.promptLayerTokens.keys.filter { it !in known }
                     val layerText = keys.joinToString(" | ") { key -> "$key ${round.promptLayerTokens[key] ?: 0}" }
@@ -213,7 +220,11 @@ object RunLogExporter {
                     appendLine(round.promptText)
                 }
                 if (round.triggerText.isNotBlank()) {
-                    appendLine("First tool message (role tool): ${triggerPayload(round.triggerText)}")
+                    if (actionFormat == ResidentActionFormat.FUZZY_TEXT) {
+                        appendLine("First message (role user, plain text): ${oneLine(round.triggerText)}")
+                    } else {
+                        appendLine("First tool message (role tool): ${triggerPayload(round.triggerText)}")
+                    }
                 }
                 val rawLine = when {
                     round.rawOutput.isNotBlank() -> verbatim(round.rawOutput)

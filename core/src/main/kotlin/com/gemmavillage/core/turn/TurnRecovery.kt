@@ -63,6 +63,7 @@ object AttemptLogText {
         appendLine(attempt.modelText.takeIf { it.isNotBlank() } ?: "(none)")
         appendLine("Tool call:")
         appendLine(attempt.call?.let { "${it.tool} ${callArgumentsJson(it)}" } ?: "(none)")
+        if (attempt.fuzzyParse.isNotBlank()) appendLine("Fuzzy parse: ${attempt.fuzzyParse}")
         if (!attempt.noActionReason.isNullOrBlank()) appendLine("No action: ${attempt.noActionReason}")
         if (!attempt.error.isNullOrBlank()) appendLine("Error: ${attempt.error}")
         if (attempt.diagnostics.isNotBlank()) {

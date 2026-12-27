@@ -1,0 +1,94 @@
+GEMMA VILLAGE ROUND 9 - FUZZY TEXT VS NATIVE TOOL CALLS
+Scripted TEST world | seed 7 | WorldKind.TEST | settings: thinking ON budget 512, action max output 1024, journal max output 1280, temperature 0.8, top_p 0.95, top_k 40, context 8192
+Scripted replies: 41 per mode (same reply text; native gets the canonical tool call, fuzzy is parsed from the reply text)
+
+METRICS
+NATIVE_TOOL_CALLS (Native tool calls): rounds attempted 41 | rounds completed 39 | failed rounds 2 | valid actions 39 (95.1%) | refusals 3 | info replies 7 | compressions 1 | final slot 30 | final energy 64 | system frames sent 3 | updates sent 38
+FUZZY_TEXT (Fuzzy text): rounds attempted 41 | rounds completed 41 | failed rounds 0 | valid actions 38 (92.7%) | refusals 5 | info replies 7 | compressions 1 | final slot 32 | final energy 63 | system frames sent 3 | updates sent 38
+
+FAILURE CLASSIFICATION
+Native failed rounds: 2 (scripted narration-only replies with no tool call; each failed after 3 bounded retries)
+Fuzzy failed rounds: 0 (no verb or low confidence becomes a completed 'Nothing happens.' reply that counts like a refusal)
+
+SYNONYM TABLE (115 synonyms -> 11 verbs)
+look_around: look around, look about, take a look, have a look, looking around, look, looking, see, seeing, observe, survey, watch, glance, scan, peer
+check_body: check body, check my body, check your body, checking body, checking my body, check how i feel, how do i feel, check health, check energy, check hunger, feel my body, feel body
+check_pack: check pack, check my pack, check your pack, checking pack, checking my pack, check bag, check my bag, check inventory, check what i carry, check what is in my pack, look in my pack, look in my bag, look inside my pack, look inside my bag
+walk_to: walk to, walk toward, walk towards, walking to, walking toward, walking towards, walking, walk, go to, going to, head to, head toward, move to, travel to, approach, going, go, head, move, travel
+take: pick up, picking up, grab, grabbing, take, taking, pick, picking, pluck, collect, collecting, snatch
+eat: take a bite, have a bite, eat, eating, bite, consume, nibble, munch
+rest: take a rest, have a rest, sit down, sitting, rest, resting, sit
+nap: take a nap, have a nap, short sleep, napping, nap, doze, snooze
+sleep: go to sleep, going to sleep, lie down to sleep, long rest, go to bed, sleeping, sleep
+do_nothing: do nothing, doing nothing, stay still, stand still, stay put, remain still, sit still, wait, waiting
+write_journal: write journal, write in journal, write my journal, write a journal entry
+
+ROLE PLAN
+Native tool calls: system frame once, then role tool (tool_response name=environment) and role model with native tool calls. No user role.
+Fuzzy text: system frame once, then role user (plain text, not a tool response) and role model with plain text only. No tool declarations, no tool calls, no tool_response pairing.
+Rendered template text: LiteRT-LM 0.21.0 exposes no API that returns the rendered chat template text; each attempt logs the system instruction, replayed initial messages, outgoing message role/type, role sequence, and engine token count.
+
+SEED FRAME SAMPLE - NATIVE TOOL CALLS (217 estimated tokens)
+Your name is Calla.
+
+HOW THINGS WORK
+Time passes because you act. Each action takes a while.
+Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back.
+Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail.
+Rest restores a little and then no more until you sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength.
+Hunger grows while you are awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+OWN JOURNAL (other residents cannot read this)
+(none)
+
+NOW
+- You are not in the middle of anything.
+
+Choose a tool to use.
+
+SEED FRAME SAMPLE - FUZZY TEXT (318 estimated tokens)
+Your name is Calla.
+
+HOW THINGS WORK
+Time passes because you act. Each action takes a while.
+Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back.
+Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail.
+Rest restores a little and then no more until you sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength.
+Hunger grows while you are awake. Eating food eases it.
+Rain makes walking and taking harder.
+Writing the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+OWN JOURNAL (other residents cannot read this)
+(none)
+
+NOW
+- You are not in the middle of anything.
+
+HOW YOU ACT
+You act by writing what you do in plain words at the start of your reply.
+You can write: look, check body, check pack, walk, take, eat, rest, nap, sleep, do nothing.
+On a journal turn, write journal: your reply is your journal entry, in plain words.
+For a walk, name the place. For a take, name the thing and how many. For food, name what you eat.
+If you write something that cannot be done here, nothing happens.
+
+EXACT SEED FRAME DIFFERENCE
+Rule wording: native <<<Calling the same verb again continues an activity. Any other action ends it.>>> | fuzzy <<<Writing the same verb again continues an activity. Any other action ends it.>>>
+Frames otherwise identical up to the order line; tails after the common prefix:
+Native tail: <<<Choose a tool to use.>>>
+Fuzzy tail: <<<HOW YOU ACT
+You act by writing what you do in plain words at the start of your reply.
+You can write: look, check body, check pack, walk, take, eat, rest, nap, sleep, do nothing.
+On a journal turn, write journal: your reply is your journal entry, in plain words.
+For a walk, name the place. For a take, name the thing and how many. For food, name what you eat.
+If you write something that cannot be done here, nothing happens.>>>
+
+EXACT COMPRESSION FRAME DIFFERENCE (common prefix ends after the journal question)
+Native tail: <<<Choose a tool to use.>>>
+Fuzzy tail: <<<Write your journal entry in plain words in your reply.>>>
+
+LAYER TOKEN KEYS
+Native seed: identity, rules, journal, state, alerts | Fuzzy seed: identity, rules, journal, state, alerts, action

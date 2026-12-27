@@ -2,7 +2,6 @@ package com.gemmavillage.app.world
 
 import android.content.Context
 import com.gemmavillage.app.shelf.ShelfRepository
-import com.gemmavillage.core.bench.ActionFormat
 import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelCatalog
 import com.gemmavillage.core.model.ModelRunSettings
@@ -25,6 +24,7 @@ import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.InterventionKind
 import com.gemmavillage.core.world.InterventionRecord
 import com.gemmavillage.core.world.JournalEntry
+import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.TurnKind as CoreTurnKind
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldKind
@@ -206,6 +206,7 @@ class WorldCoordinator(
         backend: BackendKind,
         settings: ModelRunSettings = ModelRunSettings(),
         replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
+        actionFormat: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
     ) {
         scope.launch {
             runCatching {
@@ -236,7 +237,7 @@ class WorldCoordinator(
                 }
                 val speed = if (repo.kind == WorldKind.TEST) WorldSpeed.FAST else WorldSpeed.NORMAL
                 repo.createWorld(
-                    seed, entry, chosenBackend, ActionFormat.NATIVE_TOOL_CALLS, speed, System.currentTimeMillis(), effective, replyDelayMs,
+                    seed, entry, chosenBackend, actionFormat, speed, System.currentTimeMillis(), effective, replyDelayMs,
                 )
                 closeModel()
                 stopSimFlag = false
@@ -246,9 +247,9 @@ class WorldCoordinator(
                 val delayText = WorldClock.replyDelayLabel(replyDelayMs)
                 setNotice(
                     if (repo.kind == WorldKind.TEST) {
-                        "Test world created with ${entry.displayName} in its own database. Flat time: each action reply advances 15 in-world minutes; information-only replies are free once in a row; the first physics refusal is free and the second in a row advances 15 minutes with no effort energy cost; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
+                        "Test world created with ${entry.displayName} · action format ${actionFormat.label} (locked). Flat time: each action reply advances 15 in-world minutes; information-only replies are free once in a row; the first physics refusal is free and the second in a row advances 15 minutes with no effort energy cost; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
                     } else {
-                        "Living world created with ${entry.displayName}. Press Start simulation to begin. Flat time: each action reply advances 15 in-world minutes. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
+                        "Living world created with ${entry.displayName} · action format ${actionFormat.label} (locked). Press Start simulation to begin. Flat time: each action reply advances 15 in-world minutes. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
                     },
                 )
                 refresh()
@@ -620,6 +621,7 @@ class WorldCoordinator(
                 history = repo.history(stateIn.resident.id),
                 session = session,
                 settings = settings,
+                actionFormat = ResidentActionFormat.fromStored(current.meta.actionFormat),
             )
         } catch (t: Throwable) {
             activeTurnId = null
@@ -693,7 +695,7 @@ class WorldCoordinator(
         val file = shelf.installedFile(meta.modelId)
             ?: return "Model file missing: ${entry.displayName}. Download it on the Model Shelf."
         val backend = runCatching { BackendKind.valueOf(meta.backend) }.getOrDefault(BackendKind.GPU)
-        val format = runCatching { ActionFormat.valueOf(meta.actionFormat) }.getOrDefault(ActionFormat.NATIVE_TOOL_CALLS)
+        val format = ResidentActionFormat.fromStored(meta.actionFormat)
         val effective = meta.settings.effective(entry)
         val key = "${meta.modelId}|${meta.backend}|${meta.actionFormat}|${file.absolutePath}|${file.length()}|" +
             "${effective.temperature}|${effective.topP}|${effective.topK}|${effective.contextTokens}|" +

@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import com.gemmavillage.core.bench.ActionFormat
 import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelEntry
 import com.gemmavillage.core.model.ModelRunSettings
@@ -17,6 +16,7 @@ import com.gemmavillage.core.turn.TurnSpec
 import com.gemmavillage.core.world.InterventionKind
 import com.gemmavillage.core.world.InterventionRecord
 import com.gemmavillage.core.world.JournalEntry
+import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldBackup
 import com.gemmavillage.core.world.WorldClock
@@ -55,7 +55,7 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         seed: Long,
         model: ModelEntry,
         backend: BackendKind,
-        format: ActionFormat,
+        format: ResidentActionFormat,
         speed: WorldSpeed,
         nowMs: Long,
         settings: ModelRunSettings = ModelRunSettings(),

@@ -4,6 +4,7 @@ import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.PlaceText
+import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldGenerator
@@ -85,6 +86,22 @@ object ResidentPrompts {
     const val JOURNAL_QUESTION = "What happened, and what do you want to remember?"
     const val JOURNAL_HEADER = PromptComposer.JOURNAL_HEADER
     const val RULES_HEADER = "HOW THINGS WORK"
+    const val ACTION_HEADER = "HOW YOU ACT"
+    const val FUZZY_JOURNAL_LINE = "Write your journal entry in plain words in your reply."
+    const val FUZZY_VERBS_LINE = "look, check body, check pack, walk, take, eat, rest, nap, sleep, do nothing"
+
+    /**
+     * Plain-words action frame for fuzzy mode. No schemas, no JSON, no function language, and no
+     * tool words. Lists the available verbs as ordinary words.
+     */
+    fun fuzzyActionLayer(): String = buildString {
+        appendLine(ACTION_HEADER)
+        appendLine("You act by writing what you do in plain words at the start of your reply.")
+        appendLine("You can write: $FUZZY_VERBS_LINE.")
+        appendLine("On a journal turn, write journal: your reply is your journal entry, in plain words.")
+        appendLine("For a walk, name the place. For a take, name the thing and how many. For food, name what you eat.")
+        appendLine("If you write something that cannot be done here, nothing happens.")
+    }.trimEnd()
     const val NOW_HEADER = "NOW"
     const val ALERTS_HEADER = "ALERTS"
     const val EVENTS_HEADER = "SINCE YOU LAST REMEMBERED"
@@ -92,10 +109,14 @@ object ResidentPrompts {
     const val SENSATION_HEADER = "SENSATION"
 
     /** Seed frame: name + rules + own journal + current activity + any active threshold alerts. */
-    fun buildSeedFrame(state: WorldState, ownJournal: List<JournalEntry>): ConversationFrame {
+    fun buildSeedFrame(
+        state: WorldState,
+        ownJournal: List<JournalEntry>,
+        format: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
+    ): ConversationFrame {
         val overflows = ArrayList<String>()
         val identity = "Your name is ${WorldGenerator.residentName(state)}."
-        val rules = mandatoryLayer(RULES_HEADER, ruleLines(state), PromptBudget.RULES_TOKENS, "rules", overflows)
+        val rules = mandatoryLayer(RULES_HEADER, ruleLines(state, format), PromptBudget.RULES_TOKENS, "rules", overflows)
         val journal = selectJournalLayer(state, ownJournal, overflows)
         val stateText = mandatoryLayer(NOW_HEADER, nowLines(state), PromptBudget.STATE_TOKENS, "state", overflows)
         val alerts = alertsLayer(state)
@@ -105,7 +126,8 @@ object ResidentPrompts {
         layers["journal"] = journal
         layers["state"] = stateText
         layers["alerts"] = alerts
-        val text = compose(layers, callLine = true)
+        if (format == ResidentActionFormat.FUZZY_TEXT) layers["action"] = fuzzyActionLayer()
+        val text = compose(layers, callLine = format == ResidentActionFormat.NATIVE_TOOL_CALLS)
         return ConversationFrame(
             kind = FrameKind.SEED,
             text = text,
@@ -137,9 +159,10 @@ object ResidentPrompts {
         state: WorldState,
         ownJournal: List<JournalEntry>,
         history: List<PromptHistoryEntry> = emptyList(),
+        format: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
     ): ConversationFrame {
         val overflows = ArrayList<String>()
-        val rules = mandatoryLayer(RULES_HEADER, ruleLines(state), PromptBudget.RULES_TOKENS, "rules", overflows)
+        val rules = mandatoryLayer(RULES_HEADER, ruleLines(state, format), PromptBudget.RULES_TOKENS, "rules", overflows)
         val journal = selectJournalLayer(state, ownJournal, overflows)
         val eventLines = eventsLines(state, history)
         val keptEvents = fitOptionalLines(EVENTS_HEADER, eventLines, PromptBudget.EVENTS_TOKENS)
@@ -156,7 +179,11 @@ object ResidentPrompts {
             appendLine(compose(layers, callLine = false))
             appendLine()
             appendLine(JOURNAL_QUESTION)
-            append(CALL_TOOL_LINE)
+            if (format == ResidentActionFormat.FUZZY_TEXT) {
+                append(FUZZY_JOURNAL_LINE)
+            } else {
+                append(CALL_TOOL_LINE)
+            }
         }
         return ConversationFrame(
             kind = FrameKind.COMPRESSION,
@@ -183,7 +210,7 @@ object ResidentPrompts {
     }
 
     /** Rules: descriptive facts only, no clock numbers, no numeric body floors, no goals/advice. */
-    private fun ruleLines(state: WorldState): List<String> {
+    private fun ruleLines(state: WorldState, format: ResidentActionFormat): List<String> {
         val toggles = state.config.body
         val rules = ArrayList<String>()
         rules += "Time passes because you act. Each action takes a while."
@@ -200,7 +227,11 @@ object ResidentPrompts {
             rules += "Hunger stays fixed here."
         }
         rules += "Rain makes walking and taking harder."
-        rules += "Calling the same verb again continues an activity. Any other action ends it."
+        rules += if (format == ResidentActionFormat.FUZZY_TEXT) {
+            "Writing the same verb again continues an activity. Any other action ends it."
+        } else {
+            "Calling the same verb again continues an activity. Any other action ends it."
+        }
         rules += "Other residents cannot read your journal. Someone outside this place can."
         return rules
     }

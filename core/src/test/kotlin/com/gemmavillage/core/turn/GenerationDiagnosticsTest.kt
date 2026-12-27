@@ -409,6 +409,93 @@ class GenerationDiagnosticsTest {
         assertTrue(successBlock.contains("Kept in clean saved transcript: yes"))
     }
 
+    @Test
+    fun fuzzyModeDiagnosticsLogUserRoleOutgoingPlainTextAndRenderedTemplateLimit() {
+        val trigger = TranscriptMessage(TranscriptRole.USER, "trigger (role user, plain text)", "You are awake.")
+        val savedModel = TranscriptMessage(TranscriptRole.MODEL, "saved model reply #1", "I look around.")
+        val incoming = TranscriptMessage(TranscriptRole.USER, "environment update (role user, plain text)", updateText)
+        val fuzzyHistory = listOf(trigger, savedModel, incoming)
+        assertTrue(
+            "Fuzzy history alternates system, user, model cleanly",
+            GenerationDiagnosticsText.roleProblems(listOf(system) + fuzzyHistory).isEmpty(),
+        )
+        val sequence = GenerationDiagnosticsText.roleSequence(listOf(system) + fuzzyHistory)
+        assertTrue(sequence.startsWith("SYSTEM["))
+        assertTrue(" -> USER[trigger (role user, plain text)]" in sequence)
+        assertTrue(sequence.endsWith("-> USER[environment update (role user, plain text)]"))
+
+        val twoUsers = listOf(system, trigger, incoming)
+        assertTrue(
+            "Two user turns in a row are flagged",
+            GenerationDiagnosticsText.roleProblems(twoUsers).any { "TWO USER TURNS IN A ROW" in it },
+        )
+        val emptyUser = listOf(system, TranscriptMessage(TranscriptRole.USER, "empty update", ""))
+        assertTrue(
+            "Blank user message is flagged",
+            GenerationDiagnosticsText.roleProblems(emptyUser).any { "EMPTY USER message" in it },
+        )
+
+        val config = EngineAppliedConfig(
+            conversationId = 1,
+            path = "same persistent conversation reused for this environment update",
+            reusedConversation = true,
+            automaticToolCalling = false,
+            toolsOffered = emptyList(),
+            systemInstructionChars = system.text.length,
+            initialMessagesCount = 2,
+            sampler = SamplerValues(0.8, 0.95, 40),
+            thinking = ThinkingValues(true, 512),
+            maxOutputTokens = 1024,
+            perCallExtraContext = mapOf("enable_thinking" to "true"),
+            perCallThinking = ThinkingValues(true, 512),
+            perCallMaxOutputTokens = null,
+            engineBackend = "GPU",
+            engineContextTokens = 8192,
+            actionFormat = "FUZZY_TEXT",
+            outgoingMessageDescription = "role USER plain text (not a tool response)",
+        )
+        val diagnostics = GenerationDiagnostics(
+            startedAtEpochMs = 1000,
+            config = config,
+            systemText = system.text,
+            historyBeforeSend = fuzzyHistory.dropLast(1),
+            incomingMessage = incoming,
+            engineTokenCountBefore = 900,
+            shadowTokenEstimateBefore = 860,
+            roleSequence = sequence,
+            roleProblems = GenerationDiagnosticsText.roleProblems(listOf(system) + fuzzyHistory),
+            lastTokensOfContext = GenerationDiagnosticsText.lastTokensOfContext(listOf(system) + fuzzyHistory),
+            callbacks = listOf(RawCallbackEvent(0, 1000, "call", "Conversation.sendMessageStream(message role=user, ...)")),
+            chunksReceived = 0,
+            accumulatedText = "",
+            accumulatedThought = null,
+            toolCallsSeen = emptyList(),
+            finishReason = null,
+            engineTokenCountAfter = 950,
+            error = null,
+            keptInCleanTranscript = true,
+        )
+        val text = GenerationDiagnosticsText.format(diagnostics)
+        assertTrue(text.contains("tools offered (0): (none)"))
+        assertTrue(text.contains("Action format: FUZZY_TEXT | outgoing message for this generation: role USER plain text (not a tool response)"))
+        assertTrue(text.contains("Rendered chat template text actually sent to the model: NOT EXPOSED by LiteRT-LM 0.21.0"))
+        assertTrue(text.contains("Logged instead: the exact system instruction, replayed initial messages, outgoing message, role sequence, and engine token counts."))
+        assertTrue(text.contains("USER[trigger (role user, plain text)]"))
+        assertTrue(text.contains("Message sent for this generation:"))
+        assertTrue(text.contains("USER \"environment update (role user, plain text)\""))
+
+        val nativeText = GenerationDiagnosticsText.format(
+            diagnostics.copy(
+                config = config.copy(
+                    actionFormat = "NATIVE_TOOL_CALLS",
+                    outgoingMessageDescription = "role TOOL tool_response name=environment",
+                ),
+            ),
+        )
+        assertTrue(nativeText.contains("Action format: NATIVE_TOOL_CALLS | outgoing message for this generation: role TOOL tool_response name=environment"))
+        assertTrue(nativeText.contains("Rendered chat template text actually sent to the model: NOT EXPOSED by LiteRT-LM 0.21.0"))
+    }
+
     private fun spec(state: WorldState, kind: TurnKind = TurnKind.ACTION): TurnSpec = TurnSpec(
         turnId = "t_test_s${state.slot}_${kind.name.lowercase()}_${state.resident.replyCount}",
         worldId = state.worldId,

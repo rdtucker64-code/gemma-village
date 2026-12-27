@@ -61,6 +61,7 @@ import com.gemmavillage.core.turn.TurnPolicy
 import com.gemmavillage.core.world.InterventionKind
 import com.gemmavillage.core.world.InterventionRecord
 import com.gemmavillage.core.world.JournalEntry
+import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.WORLD_SIZE
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldGenerator
@@ -176,6 +177,9 @@ private fun WorldSetupCard(
     var replyDelaySeconds by rememberSaveable {
         mutableIntStateOf((WorldClock.DEFAULT_REPLY_DELAY_MS / WorldClock.REPLY_DELAY_STEP_MS).toInt())
     }
+    var actionFormatName by rememberSaveable { mutableStateOf(ResidentActionFormat.NATIVE_TOOL_CALLS.name) }
+    val actionFormat = ResidentActionFormat.entries.firstOrNull { it.name == actionFormatName }
+        ?: ResidentActionFormat.NATIVE_TOOL_CALLS
     var showModelPicker by remember { mutableStateOf(false) }
 
     val modelContext = selected?.contextTokens ?: ModelRunSettings.DEFAULT_CONTEXT_TOKENS
@@ -222,11 +226,22 @@ private fun WorldSetupCard(
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                "Action format: LiteRT native tool calls. Clock: 15-minute turns, 96 turns per day. " +
+                "Action format: ${actionFormat.label}. Clock: 15-minute turns, 96 turns per day. " +
                     "Reply pacing: ${replyDelayNow} s delay after each reply ends (real time only; advances no in-world time).",
                 style = MaterialTheme.typography.bodySmall,
             )
             val canCreate = (!ui.hasWorld || testMode) && installed.isNotEmpty()
+            Text("Action format (locked at world creation)", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (option in ResidentActionFormat.entries) {
+                    if (option == actionFormat) {
+                        Button(onClick = { actionFormatName = option.name }, enabled = canCreate) { Text(option.label) }
+                    } else {
+                        OutlinedButton(onClick = { actionFormatName = option.name }, enabled = canCreate) { Text(option.label) }
+                    }
+                }
+            }
+            Text(actionFormat.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (installed.isEmpty()) {
                 Text(
                     "No model is installed. Download one on the Model Shelf tab, then pick it here.",
@@ -380,6 +395,7 @@ private fun WorldSetupCard(
                             coordinator.createWorld(
                                 it, model.id, chosen, settings,
                                 replyDelayNow.toLong() * WorldClock.REPLY_DELAY_STEP_MS,
+                                actionFormat,
                             )
                         }
                     }
@@ -423,7 +439,7 @@ private fun WorldSetupCard(
                 }
                 Text(
                     "World ${rec.meta.worldId} · model ${rec.meta.modelId} · backend ${rec.meta.backend} · " +
-                        "format ${rec.meta.actionFormat} · seed ${rec.state.seed} · " +
+                        "action format ${ResidentActionFormat.fromStored(rec.meta.actionFormat).label} (${rec.meta.actionFormat}, locked) · seed ${rec.state.seed} · " +
                         "reply delay ${WorldClock.replyDelayLabel(rec.meta.replyDelayMs)} (locked)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

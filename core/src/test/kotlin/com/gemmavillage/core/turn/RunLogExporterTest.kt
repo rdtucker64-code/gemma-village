@@ -325,6 +325,36 @@ class RunLogExporterTest {
     }
 
     @Test
+    fun fuzzyFormatHeaderLogsRolePlanUserTriggerAndExistingFormatsDefaultToNative() {
+        val fuzzy = RunLogExporter.build(
+            meta.copy(actionFormat = "FUZZY_TEXT"),
+            listOf(appliedRound().copy(promptText = "HOW YOU ACT\nYou act by writing what you do in plain words.", calls = emptyList())),
+            emptyList(),
+            emptyList(),
+        )
+        assertTrue(fuzzy.contains("Model: gemma4-e2b-abliterated | backend GPU | format FUZZY_TEXT | sha256 abc123"))
+        assertTrue(fuzzy.contains("Action format: FUZZY_TEXT (Fuzzy text) | No tool declarations are sent."))
+        assertTrue(fuzzy.contains("Environment updates arrive as plain text in a user turn, not tool responses. Roles: system frame, then user/model turns."))
+        assertTrue(fuzzy.contains("Rendered chat template text: not exposed by LiteRT-LM 0.21.0 | each Attempt logs the system instruction"))
+        assertTrue(fuzzy.contains("First message (role user, plain text): You are awake."))
+        assertFalse("Fuzzy trigger is not a tool response", fuzzy.contains("First tool message (role tool)"))
+        assertTrue(fuzzy.contains("Prompt sent (seed system frame):\nHOW YOU ACT"))
+
+        val native = RunLogExporter.build(meta, listOf(appliedRound()), emptyList(), emptyList())
+        assertTrue(native.contains("Action format: native_function_calling (Native tool calls) | Tool declarations are sent to the model"))
+        assertTrue(native.contains("First tool message (role tool): environment {\"value\":\"You are awake.\"}"))
+
+        // Existing or unknown stored formats default to the current native behavior.
+        assertEquals(com.gemmavillage.core.world.ResidentActionFormat.NATIVE_TOOL_CALLS, com.gemmavillage.core.world.ResidentActionFormat.fromStored("TEXT_LINES"))
+        assertEquals(com.gemmavillage.core.world.ResidentActionFormat.NATIVE_TOOL_CALLS, com.gemmavillage.core.world.ResidentActionFormat.fromStored(null))
+        assertEquals(com.gemmavillage.core.world.ResidentActionFormat.FUZZY_TEXT, com.gemmavillage.core.world.ResidentActionFormat.fromStored("FUZZY_TEXT"))
+        assertTrue(
+            RunLogExporter.build(meta.copy(actionFormat = "TEXT_LINES"), emptyList(), emptyList(), emptyList())
+                .contains("Action format: TEXT_LINES (Native tool calls)"),
+        )
+    }
+
+    @Test
     fun defaultSamplingMatchesTheTestDefaults() {
         val defaults = ModelRunSettings()
         assertEquals(0.8, defaults.temperature, 0.0)

@@ -1,8 +1,5 @@
 package com.gemmavillage.app.world
 
-import com.gemmavillage.core.bench.ActionFormat
-import com.gemmavillage.core.bench.TextActionParser
-import com.gemmavillage.core.bench.TextParseOutcome
 import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelEntry
 import com.gemmavillage.core.model.ModelRunSettings
@@ -27,6 +24,7 @@ import com.gemmavillage.core.turn.TranscriptMessage
 import com.gemmavillage.core.turn.TranscriptRole
 import com.gemmavillage.core.turn.toLogText
 import com.gemmavillage.core.world.ActionCall
+import com.gemmavillage.core.world.ResidentActionFormat
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -57,23 +55,33 @@ private class LiveOpenApiTool(private val tool: V1Tool) : OpenApiTool {
 }
 
 /**
- * Maps the clean saved transcript to LiteRT-LM messages for a rebuilt conversation. Rebuilt model
- * messages keep their saved native tool calls (name + arguments) and omit empty text, because
- * LiteRT-LM 'Message.toJson' emits `tool_calls` for a model message, 'Engine.createConversation'
- * serializes every 'initialMessages' entry into the native preface, and the Gemma 4 chat template
- * renders `tool_calls` and the following tool response. The native tool-call path is used, not a
- * text-turn fallback.
+ * Maps the clean saved transcript to LiteRT-LM messages for a rebuilt conversation.
+ *
+ * Native mode: rebuilt model messages keep their saved native tool calls (name + arguments) and
+ * omit empty text, because LiteRT-LM 'Message.toJson' emits `tool_calls` for a model message,
+ * 'Engine.createConversation' serializes every 'initialMessages' entry into the native preface,
+ * and the Gemma 4 chat template renders `tool_calls` and the following tool response.
+ *
+ * Fuzzy mode: no tool calls or tool responses exist. Environment updates are plain text in a user
+ * turn and saved model replies are plain text assistant turns, so no tool-response pairing can
+ * break. LiteRT-LM 0.21.0 has no plain-text non-user non-tool envelope; the user role is the
+ * reported choice for environment text.
  */
 internal object LiveConversationMessages {
     fun contentsFor(text: String): Contents =
         if (text.isEmpty()) Contents.of(emptyList<Content>()) else Contents.of(text)
 
-    fun environmentMessage(text: String): Message =
-        Message.tool(Contents.of(Content.ToolResponse("environment", mapOf("value" to text))))
+    fun environmentMessage(text: String, format: ResidentActionFormat): Message =
+        if (format == ResidentActionFormat.FUZZY_TEXT) {
+            Message.user(text)
+        } else {
+            Message.tool(Contents.of(Content.ToolResponse("environment", mapOf("value" to text))))
+        }
 
     fun toLiteRtMessage(entry: TranscriptMessage): Message = when (entry.role) {
         TranscriptRole.SYSTEM -> Message.system(entry.text)
-        TranscriptRole.TOOL -> environmentMessage(entry.text)
+        TranscriptRole.TOOL -> environmentMessage(entry.text, ResidentActionFormat.NATIVE_TOOL_CALLS)
+        TranscriptRole.USER -> Message.user(entry.text)
         TranscriptRole.MODEL -> Message.model(
             contentsFor(entry.text),
             entry.toolCalls.map { call ->
@@ -109,14 +117,15 @@ internal object LiveConversationMessages {
  * 4's canonical template renders a tool message as a tool_response and continues generation
  * without a user turn.
  *
- * Text-form tool call syntax (for example <|tool_call>call:write_journal{...}) is parsed as a
- * fallback when the native tool-call list is empty.
+ * Native mode parses text-form tool call syntax (for example <|tool_call>call:write_journal{...})
+ * as a fallback when the native tool-call list is empty. Fuzzy mode returns the reply text only;
+ * TurnLoop parses it with FuzzyActionParser for the first recognized verb.
  */
 class LiveResidentModel(
     private val entry: ModelEntry,
     private val modelPath: String,
     private val backend: BackendKind,
-    val format: ActionFormat,
+    val format: ResidentActionFormat,
     private val cacheDir: File,
     settings: ModelRunSettings = ModelRunSettings(),
 ) : AutoCloseable {
@@ -205,7 +214,8 @@ class LiveResidentModel(
     private inner class ResidentSession(
         private val active: Engine,
     ) : ResidentModelSession {
-        private val native = format == ActionFormat.NATIVE_TOOL_CALLS
+        private val native = format == ResidentActionFormat.NATIVE_TOOL_CALLS
+        private val fuzzy = format == ResidentActionFormat.FUZZY_TEXT
         private var conversation: Conversation? = null
         private var systemText: String = ""
         private var offeredNames: Set<String> = emptySet()
@@ -216,8 +226,10 @@ class LiveResidentModel(
         private fun offeredFor(options: RoundOptions): Set<String> =
             if (options.offeredTools.isEmpty()) V1Tools.PHASE_5_ACTION_VERBS else options.offeredTools
 
-        private fun verbsFor(names: Set<String>): List<String> =
-            V1Tools.ALL.filter { it.name in names }.map { it.name }
+        private fun environmentRole(): TranscriptRole = if (fuzzy) TranscriptRole.USER else TranscriptRole.TOOL
+
+        private fun environmentMessage(text: String): Message =
+            LiveConversationMessages.environmentMessage(text, format)
 
         private fun createConversation(options: RoundOptions, initialMessages: List<TranscriptMessage>): ConversationBuild {
             val offered = V1Tools.ALL.filter { it.name in offeredNames }
@@ -267,13 +279,14 @@ class LiveResidentModel(
             transcript.openWindow(frame.text)
             closeConversation()
             offeredNames = offeredFor(options)
-            systemText = if (native) frame.text else {
-                frame.text + "\n\n" + ResidentPrompts.textFormatSystemInstruction(verbsFor(offeredNames))
-            }
+            systemText = frame.text
             val build = createConversation(options, emptyList())
             val triggerText = ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT
-            transcript.prepareTrigger(triggerText)
-            val incoming = TranscriptMessage(TranscriptRole.TOOL, transcript.updateLabel(), triggerText)
+            transcript.prepareTrigger(
+                triggerText,
+                if (fuzzy) "trigger (role user, plain text)" else null,
+            )
+            val incoming = TranscriptMessage(environmentRole(), transcript.updateLabel(), triggerText)
             val reply = runAttempt(
                 build = build,
                 path = if (frame.kind == FrameKind.COMPRESSION) {
@@ -284,10 +297,10 @@ class LiveResidentModel(
                 reusedConversation = false,
                 incoming = incoming,
                 history = emptyList(),
-                message = LiveConversationMessages.environmentMessage(triggerText),
+                message = environmentMessage(triggerText),
                 options = options,
             )
-            if (reply.error == null && reply.calls.isNotEmpty()) {
+            if (reply.error == null && (fuzzy || reply.calls.isNotEmpty())) {
                 transcript.commit(reply.text, reply.thought, reply.calls)
             }
             return reply
@@ -296,8 +309,11 @@ class LiveResidentModel(
         override fun send(update: EnvironmentUpdate, options: RoundOptions): ModelTurnReply {
             val build = lastBuild
             if (conversation == null || build == null) return ModelTurnReply(error = "Conversation is not seeded.")
-            transcript.prepareUpdate(update.text)
-            val incoming = TranscriptMessage(TranscriptRole.TOOL, transcript.updateLabel(), update.text)
+            transcript.prepareUpdate(
+                update.text,
+                if (fuzzy) "environment update (role user, plain text)" else null,
+            )
+            val incoming = TranscriptMessage(environmentRole(), transcript.updateLabel(), update.text)
             val history = transcript.savedMessages()
             val reply = runAttempt(
                 build = build,
@@ -305,10 +321,10 @@ class LiveResidentModel(
                 reusedConversation = true,
                 incoming = incoming,
                 history = history,
-                message = LiveConversationMessages.environmentMessage(update.text),
+                message = environmentMessage(update.text),
                 options = options,
             )
-            if (reply.error == null && reply.calls.isNotEmpty()) {
+            if (reply.error == null && (fuzzy || reply.calls.isNotEmpty())) {
                 transcript.commit(reply.text, reply.thought, reply.calls)
             }
             return reply
@@ -325,7 +341,7 @@ class LiveResidentModel(
             closeConversation()
             val build = createConversation(options, cleanHistory)
             val incoming = TranscriptMessage(
-                TranscriptRole.TOOL,
+                environmentRole(),
                 transcript.updateLabel() + " (resent once after retry on a rebuilt conversation)",
                 update,
             )
@@ -335,10 +351,10 @@ class LiveResidentModel(
                 reusedConversation = false,
                 incoming = incoming,
                 history = cleanHistory,
-                message = LiveConversationMessages.environmentMessage(update),
+                message = environmentMessage(update),
                 options = options,
             )
-            if (reply.error == null && reply.calls.isNotEmpty()) {
+            if (reply.error == null && (fuzzy || reply.calls.isNotEmpty())) {
                 transcript.commit(reply.text, reply.thought, reply.calls)
             }
             return reply
@@ -491,23 +507,20 @@ class LiveResidentModel(
             var calls: List<ActionCall> = emptyList()
             if (thrown == null && callbackError == null) {
                 try {
-                    val nativeCalls = toolCallsSnapshot.map { call ->
-                        ActionCall(call.name, call.arguments.mapValues { (_, value) -> value?.toString() })
-                    }
-                    calls = nativeCalls
-                    if (calls.isEmpty()) calls = ToolCallTextParser.parseAll(text)
-                    if (calls.isEmpty() && format == ActionFormat.TEXT_LINES) {
-                        when (val parsed = TextActionParser.parse(text, V1Tools.NAMES)) {
-                            is TextParseOutcome.Action -> calls = listOf(ActionCall(parsed.action.tool, parsed.action.arguments))
-                            else -> Unit
+                    if (native) {
+                        val nativeCalls = toolCallsSnapshot.map { call ->
+                            ActionCall(call.name, call.arguments.mapValues { (_, value) -> value?.toString() })
                         }
+                        calls = nativeCalls
+                        if (calls.isEmpty()) calls = ToolCallTextParser.parseAll(text)
                     }
+                    // Fuzzy mode: the reply is plain text. TurnLoop parses it with FuzzyActionParser.
                 } catch (t: Throwable) {
                     parseError = t
                 }
             }
             val finalError = thrown ?: callbackError ?: parseError
-            val kept = finalError == null && calls.isNotEmpty()
+            val kept = finalError == null && (fuzzy || calls.isNotEmpty())
 
             val systemMessage = TranscriptMessage(
                 TranscriptRole.SYSTEM,
@@ -537,6 +550,12 @@ class LiveResidentModel(
                     perCallMaxOutputTokens = null,
                     engineBackend = backend.name,
                     engineContextTokens = run.contextTokens,
+                    actionFormat = format.name,
+                    outgoingMessageDescription = if (fuzzy) {
+                        "role USER plain text (not a tool response)"
+                    } else {
+                        "role TOOL tool_response name=environment"
+                    },
                 ),
                 systemText = systemText,
                 historyBeforeSend = history.toList(),

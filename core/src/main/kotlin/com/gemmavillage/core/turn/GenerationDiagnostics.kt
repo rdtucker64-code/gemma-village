@@ -11,6 +11,7 @@ import java.util.Locale
 enum class TranscriptRole(val label: String) {
     SYSTEM("SYSTEM"),
     TOOL("TOOL"),
+    USER("USER"),
     MODEL("MODEL"),
 }
 
@@ -59,19 +60,19 @@ class ConversationTranscript {
     }
 
     /** Remembers the first tool-role trigger for a fresh window (not saved until the reply succeeds). */
-    fun prepareTrigger(triggerText: String) {
+    fun prepareTrigger(triggerText: String, label: String? = null) {
         beforeLast.clear()
         beforeLast.addAll(saved)
         pendingUpdate = triggerText
-        pendingLabel = "trigger (role tool, environment payload)"
+        pendingLabel = label ?: "trigger (role tool, environment payload)"
     }
 
     /** Snapshots the clean history before an environment update and remembers the update to send. */
-    fun prepareUpdate(updateText: String) {
+    fun prepareUpdate(updateText: String, label: String? = null) {
         beforeLast.clear()
         beforeLast.addAll(saved)
         pendingUpdate = updateText
-        pendingLabel = "environment update (role tool payload)"
+        pendingLabel = label ?: "environment update (role tool payload)"
     }
 
     /** Restores the clean history from before the last failed update. Sends the same update once. */
@@ -188,6 +189,10 @@ data class EngineAppliedConfig(
     val perCallMaxOutputTokens: Int?,
     val engineBackend: String,
     val engineContextTokens: Int,
+    /** World action format: NATIVE_TOOL_CALLS or FUZZY_TEXT. */
+    val actionFormat: String = "NATIVE_TOOL_CALLS",
+    /** Exact role and shape of the message sent for this generation. */
+    val outgoingMessageDescription: String = "role TOOL tool_response name=environment",
 )
 
 /** One raw LiteRT-LM callback or call boundary. Detail is captured as returned, before parsing. */
@@ -251,6 +256,12 @@ object GenerationDiagnosticsText {
             if (message.role == TranscriptRole.TOOL && i + 1 < messages.size && messages[i + 1].role == TranscriptRole.TOOL) {
                 problems += "TWO TOOL TURNS IN A ROW at [$i] and [${i + 1}] (missing MODEL turn or duplicate trigger)"
             }
+            if (message.role == TranscriptRole.USER && message.text.isBlank()) {
+                problems += "EMPTY USER message at [$i] ${message.label}"
+            }
+            if (message.role == TranscriptRole.USER && i + 1 < messages.size && messages[i + 1].role == TranscriptRole.USER) {
+                problems += "TWO USER TURNS IN A ROW at [$i] and [${i + 1}] (missing MODEL turn or duplicate update)"
+            }
             if (message.role == TranscriptRole.MODEL &&
                 message.text.isEmpty() &&
                 message.channels.values.all { it.isBlank() } &&
@@ -293,6 +304,12 @@ object GenerationDiagnosticsText {
                 (if (c.reusedConversation) "yes (same persistent conversation)" else "no (new conversation object)"),
         )
         appendLine("Engine: backend ${c.engineBackend} | context window ${c.engineContextTokens} tokens | automaticToolCalling=${c.automaticToolCalling}")
+        appendLine("Action format: ${c.actionFormat} | outgoing message for this generation: ${c.outgoingMessageDescription}")
+        appendLine(
+            "Rendered chat template text actually sent to the model: NOT EXPOSED by LiteRT-LM 0.21.0 " +
+                "(no API returns the rendered template text or token ids). Logged instead: the exact system instruction, " +
+                "replayed initial messages, outgoing message, role sequence, and engine token counts.",
+        )
         appendLine(
             "System instruction chars: ${c.systemInstructionChars} | initialMessages sent: ${c.initialMessagesCount} | " +
                 "tools offered (${c.toolsOffered.size}): " + if (c.toolsOffered.isEmpty()) "(none)" else c.toolsOffered.joinToString(", "),

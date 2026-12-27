@@ -2,6 +2,7 @@ package com.gemmavillage.core.world
 
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.WorldConfig
+import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.prompt.BodyState
 import com.gemmavillage.core.prompt.FrameKind
 import com.gemmavillage.core.prompt.PromptBudget
@@ -88,6 +89,45 @@ class ResidentPromptsTest {
             assertFalse("Seed must not contain ambient/forbidden text \"$forbidden\": ${frame.text}", frame.text.contains(forbidden, ignoreCase = true))
         }
         assertFalse("Rules contain no digits", frame.text.replace(Regex("Other residents[^\\n]*"), "").any { it.isDigit() })
+    }
+
+    @Test
+    fun fuzzySeedFrameUsesPlainWordsNoSchemasAndListsVerbs_asOrdinaryWords() {
+        val state = world()
+        val native = ResidentPrompts.buildSeedFrame(state, emptyList())
+        val fuzzy = ResidentPrompts.buildSeedFrame(state, emptyList(), ResidentActionFormat.FUZZY_TEXT)
+        assertTrue(native.text.endsWith("Choose a tool to use."))
+        assertFalse(native.text.contains("HOW YOU ACT"))
+        assertTrue(fuzzy.text.contains("HOW YOU ACT"))
+        assertTrue(fuzzy.text.contains("You can write: look, check body, check pack, walk, take, eat, rest, nap, sleep, do nothing."))
+        assertTrue(fuzzy.text.contains("On a journal turn, write journal: your reply is your journal entry, in plain words."))
+        assertTrue(fuzzy.text.contains("If you write something that cannot be done here, nothing happens."))
+        assertTrue("Fuzzy action layer is counted in layer tokens", fuzzy.layerTokens.containsKey("action"))
+        assertFalse("Native seed has no extra action layer", native.layerTokens.containsKey("action"))
+        val lower = fuzzy.text.lowercase()
+        for (forbidden in listOf("tool", "function", "json", "schema", "choose a tool")) {
+            assertFalse("Fuzzy seed must not contain \"$forbidden\": ${fuzzy.text}", lower.contains(forbidden))
+        }
+        // Two differences: the Call/Writing same-verb rule line and the order-line tail.
+        assertTrue(native.text.contains("Calling the same verb again continues an activity. Any other action ends it."))
+        assertTrue(fuzzy.text.contains("Writing the same verb again continues an activity. Any other action ends it."))
+        val normalizedNative = native.text.replace("Calling the same verb", "Writing the same verb")
+        var common = 0
+        while (common < normalizedNative.length && common < fuzzy.text.length && normalizedNative[common] == fuzzy.text[common]) common++
+        assertEquals("Choose a tool to use.", normalizedNative.substring(common))
+        assertTrue(fuzzy.text.substring(common).startsWith("HOW YOU ACT"))
+    }
+
+    @Test
+    fun fuzzyCompressionFrameAsksPlainWordsJournalEntryWithoutToolLanguage() {
+        val state = world()
+        val native = ResidentPrompts.buildCompressionFrame(state, emptyList())
+        val fuzzy = ResidentPrompts.buildCompressionFrame(state, emptyList(), emptyList(), ResidentActionFormat.FUZZY_TEXT)
+        assertTrue(native.text.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
+        assertTrue(fuzzy.text.endsWith("What happened, and what do you want to remember?\nWrite your journal entry in plain words in your reply."))
+        assertFalse(fuzzy.text.lowercase().contains("tool"))
+        assertFalse(fuzzy.text.lowercase().contains("function"))
+        assertFalse(fuzzy.text.lowercase().contains("schema"))
     }
 
     @Test

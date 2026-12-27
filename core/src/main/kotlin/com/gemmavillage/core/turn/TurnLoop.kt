@@ -6,10 +6,13 @@ import com.gemmavillage.core.prompt.EnvironmentUpdate
 import com.gemmavillage.core.prompt.PromptHistoryEntry
 import com.gemmavillage.core.prompt.PromptBudget
 import com.gemmavillage.core.prompt.ResidentPrompts
+import com.gemmavillage.core.tools.FuzzyActionParser
+import com.gemmavillage.core.tools.FuzzyParseResult
 import com.gemmavillage.core.tools.V1Tools
 import com.gemmavillage.core.world.ActionCall
 import com.gemmavillage.core.world.CallResult
 import com.gemmavillage.core.world.JournalEntry
+import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
@@ -92,6 +95,8 @@ data class AttemptRecord(
     val engineStats: Map<String, String> = emptyMap(),
     /** Full adapter diagnostic text for this attempt (raw callbacks, roles, tokens, sampler). */
     val diagnostics: String = "",
+    /** Fuzzy-text parse result: parsed action, verb, target, count, confidence, and reason. */
+    val fuzzyParse: String = "",
 )
 
 data class TurnOutcome(
@@ -240,18 +245,20 @@ class TurnLoop(
         session: ResidentModelSession,
         settings: ModelRunSettings = ModelRunSettings(),
         nowEpochMs: Long = clock(),
+        actionFormat: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
     ): TurnOutcome {
         val journalTurn = turn.kind == TurnKind.JOURNAL
+        val fuzzy = actionFormat == ResidentActionFormat.FUZZY_TEXT
         val mode: String
         var frame: ConversationFrame? = null
         var update: EnvironmentUpdate? = null
         val initialSeeded = initialState.resident.conversationSeeded
         if (journalTurn) {
             mode = "compression"
-            frame = ResidentPrompts.buildCompressionFrame(initialState, ownJournal, history)
+            frame = ResidentPrompts.buildCompressionFrame(initialState, ownJournal, history, actionFormat)
         } else if (!initialSeeded) {
             mode = "seed"
-            frame = ResidentPrompts.buildSeedFrame(initialState, ownJournal)
+            frame = ResidentPrompts.buildSeedFrame(initialState, ownJournal, actionFormat)
         } else {
             mode = "update"
             update = ResidentPrompts.buildEnvironmentUpdate(initialState)
@@ -340,6 +347,7 @@ class TurnLoop(
             var call: ActionCall? = null
             var callResult: CallResult? = null
             var validCall = false
+            var fuzzyParseNote = ""
 
             if (shouldStopTurn()) {
                 endReason = TurnPolicy.END_STOP_TURN
@@ -356,8 +364,78 @@ class TurnLoop(
             } else {
                 val budget = TurnPolicy.budgetExhausted(reply.finishReason)
                 if (budget) attemptWarnings += "output budget exhausted (finish reason: ${reply.finishReason})"
-                val calls = reply.calls
-                if (calls.isEmpty()) {
+                var calls = reply.calls
+                var fuzzyResult: FuzzyParseResult? = null
+                if (fuzzy) {
+                    val parsed = FuzzyActionParser.parse(modelText, state, turn.kind)
+                    fuzzyResult = parsed
+                    fuzzyParseNote = parsed.logLine()
+                    calls = listOfNotNull(parsed.action)
+                }
+                if (fuzzy && calls.isEmpty()) {
+                    // Fuzzy mode: no recognized verb or low confidence. The world answers
+                    // descriptively and this counts like a refusal for time: first free,
+                    // second in a row advances 15 minutes, no effort energy cost, no retry.
+                    attempted = 0
+                    val noop = CallResult(state = state, applied = false, resultText = FUZZY_NOTHING_HAPPENS, invalid = false)
+                    callResult = noop
+                    finalResult = noop
+                    var resultText = FUZZY_NOTHING_HAPPENS
+                    val refusalCharged = priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
+                    if (refusalCharged) {
+                        val timeRes = WorldRules.advanceActionTime(state)
+                        state = timeRes.state
+                        if (timeRes.resultText.isNotBlank()) resultText = "$resultText ${timeRes.resultText}"
+                        wakeReason = timeRes.wakeReason
+                        timeAdvanced = timeRes.minutes
+                    } else {
+                        wakeReason = null
+                        timeAdvanced = 0
+                    }
+                    val replyTokens = thinkingTokens + outputTokens
+                    if (mode == "seed") {
+                        ctxSeed = frame!!.totalTokens
+                        ctxUpdate = 0
+                        ctxReply = replyTokens
+                        ctxReplies = 1
+                    } else {
+                        ctxSeed = initialState.resident.contextSeedTokens
+                        ctxUpdate = initialState.resident.contextUpdateTokens + (update?.totalTokens ?: 0)
+                        ctxReply = initialState.resident.contextReplyTokens + replyTokens
+                        ctxReplies = initialState.resident.windowReplies + 1
+                    }
+                    val resident = state.resident
+                    state = state.copy(
+                        resident = resident.copy(
+                            pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
+                            pendingResult = resultText,
+                            conversationSeeded = if (journalTurn) resident.conversationSeeded else true,
+                            consecutiveInfoReplies = 0,
+                            consecutiveRefusals = (priorRefusals + 1).coerceAtMost(1_000_000),
+                            awakeTurnsSinceCompression = if (refusalCharged) {
+                                (resident.awakeTurnsSinceCompression + 1).coerceAtMost(1_000_000)
+                            } else {
+                                resident.awakeTurnsSinceCompression
+                            },
+                            infoCallsThisTurn = emptyList(),
+                            replyCount = replyCountBefore + 1,
+                            contextSeedTokens = ctxSeed,
+                            contextUpdateTokens = ctxUpdate,
+                            contextReplyTokens = ctxReply,
+                            windowReplies = ctxReplies,
+                        ),
+                    )
+                    consumed = true
+                    validCall = false
+                    endReason = TurnPolicy.END_CALL_REFUSED
+                    val parsed = fuzzyResult
+                    noActionReason = if (journalTurn) {
+                        "fuzzy journal turn: no journal reply text; nothing happens"
+                    } else {
+                        "fuzzy parse found no confident action: ${parsed?.reason ?: "no reply"} (confidence " +
+                            String.format(Locale.US, "%.2f", parsed?.confidence ?: 0.0) + "); nothing happens"
+                    }
+                } else if (calls.isEmpty()) {
                     endReason = if (budget) TurnPolicy.END_BUDGET_EXHAUSTED else TurnPolicy.END_NO_TOOL_CALL
                     noActionReason = if (budget) {
                         "output budget exhausted before a tool call"
@@ -577,6 +655,7 @@ class TurnLoop(
                 validCall = validCall,
                 engineStats = reply.stats,
                 diagnostics = reply.generationDiagnostics?.let { GenerationDiagnosticsText.format(it) }.orEmpty(),
+                fuzzyParse = fuzzyParseNote,
             )
             allWarnings += attemptWarnings
             finalReason = endReason
@@ -675,6 +754,11 @@ class TurnLoop(
     // Unused placeholder to keep local variable scope explicit for info alert slicing if needed later.
     private var oldAlertsAtAction: Int = 0
 
-    private fun estimateTokens(text: String): Int =
+    private     fun estimateTokens(text: String): Int =
         if (text.isEmpty()) 0 else (text.length + 3) / 4
+
+    companion object {
+        /** Plain descriptive reply for a fuzzy reply with no recognized verb. */
+        const val FUZZY_NOTHING_HAPPENS = "Nothing happens."
+    }
 }
