@@ -281,7 +281,7 @@ class LiveResidentModel(
             offeredNames = offeredFor(options)
             systemText = frame.text
             val build = createConversation(options, emptyList())
-            val triggerText = ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT
+            val triggerText = frame.triggerText.ifBlank { ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT }
             transcript.prepareTrigger(
                 triggerText,
                 if (fuzzy) "trigger (role user, plain text)" else null,

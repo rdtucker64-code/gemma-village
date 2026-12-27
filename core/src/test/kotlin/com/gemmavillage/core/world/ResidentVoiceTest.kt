@@ -1,0 +1,252 @@
+package com.gemmavillage.core.world
+
+import com.gemmavillage.core.prompt.FrameKind
+import com.gemmavillage.core.prompt.ResidentPrompts
+import com.gemmavillage.core.world.ResidentUpdateVoice.FIRST_PERSON
+import com.gemmavillage.core.world.ResidentUpdateVoice.NAME_ADDRESSED
+import com.gemmavillage.core.world.ResidentUpdateVoice.SECOND_PERSON
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ResidentVoiceTest {
+    private fun state() = WorldGenerator.create("test_village", WorldKind.TEST, 7L)
+
+    private fun assertNoLeftover(text: String, vararg allowed: String) {
+        val leftovers = ResidentVoice.leftoverSecondPerson(text)
+            .filter { line -> allowed.none { line.contains(it) } }
+        assertTrue("Leftover second-person lines: $leftovers", leftovers.isEmpty())
+    }
+
+    @Test
+    fun voiceEnumDefaultsAndStoredNamesRoundTrip() {
+        assertEquals(3, ResidentUpdateVoice.entries.size)
+        assertEquals(SECOND_PERSON, ResidentUpdateVoice.fromStored(null))
+        assertEquals(SECOND_PERSON, ResidentUpdateVoice.fromStored(""))
+        assertEquals(SECOND_PERSON, ResidentUpdateVoice.fromStored("TEXT_LINES"))
+        assertEquals(SECOND_PERSON, ResidentUpdateVoice.fromStored("OLD_UNKNOWN"))
+        for (voice in ResidentUpdateVoice.entries) {
+            assertEquals(voice, ResidentUpdateVoice.fromStored(voice.name))
+        }
+        assertEquals("Calla", WorldGenerator.residentName(state()))
+    }
+
+    @Test
+    fun secondPersonKeepsCurrentTextAndTrigger() {
+        assertEquals("You are awake.", ResidentVoice.trigger(SECOND_PERSON, "Calla"))
+        assertEquals("You are awake.", ResidentVoice.trigger(SECOND_PERSON, ""))
+        assertEquals("You take 1 stone. Your stomach feels hollow.", ResidentVoice.residentText("You take 1 stone. Your stomach feels hollow.", SECOND_PERSON, "Calla"))
+        assertEquals("What happened, and what do you want to remember?", ResidentVoice.journalQuestion(SECOND_PERSON))
+        val update = ResidentPrompts.buildEnvironmentUpdate(
+            state().copy(resident = state().resident.copy(pendingResult = "You take 1 stone.", pendingAlerts = listOf("Your stomach feels hollow."))),
+            SECOND_PERSON,
+        )
+        assertEquals("You take 1 stone.", update.result)
+        assertEquals(listOf("Your stomach feels hollow."), update.alerts)
+        assertEquals("RESULT\nYou take 1 stone.\n\nALERTS\n- Your stomach feels hollow.", update.text)
+    }
+
+    @Test
+    fun nameAddressedPrefixesUpdateAlertLookRefusalWakeAndTrigger() {
+        assertEquals("Calla, you are awake.", ResidentVoice.trigger(NAME_ADDRESSED, "Calla"))
+        assertEquals("Calla — you take 1 stone. None remain.", ResidentVoice.residentText("You take 1 stone. None remain.", NAME_ADDRESSED, "Calla"))
+        assertEquals("Calla — your stomach feels hollow.", ResidentVoice.residentText("Your stomach feels hollow.", NAME_ADDRESSED, "Calla"))
+        val blocked = ResidentVoice.residentText("You are asleep.", NAME_ADDRESSED, "Calla")
+        assertEquals("Calla — you are asleep.", blocked)
+        assertEquals("Calla — there is no place called \"moon\" that you know.", ResidentVoice.residentText("There is no place called \"moon\" that you know.", NAME_ADDRESSED, "Calla"))
+        assertEquals("Calla — you wake from your nap.", ResidentVoice.residentText("You wake from your nap.", NAME_ADDRESSED, "Calla"))
+        val look = ResidentVoice.residentText("WHERE YOU ARE\nYou are in a dry shelter in a meadow.\n\nWHAT YOU SEE\n- A berry bush is at your feet, with 2 berries. Its name is berry_bush_1.", NAME_ADDRESSED, "Calla")
+        assertTrue(look.startsWith("Calla — WHERE YOU ARE\nYou are in a dry shelter in a meadow."))
+        assertTrue("Name-addressed keeps second-person wording inside look blocks", look.contains("You are in a dry shelter"))
+
+        val st = state().resident
+        val update = ResidentPrompts.buildEnvironmentUpdate(
+            state().copy(resident = st.copy(pendingResult = "You take 1 stone. None remain.", pendingAlerts = listOf("Your stomach feels hollow."))),
+            NAME_ADDRESSED,
+        )
+        assertEquals("Calla — you take 1 stone. None remain.", update.result)
+        assertEquals(listOf("Calla — your stomach feels hollow."), update.alerts)
+        assertEquals("RESULT\nCalla — you take 1 stone. None remain.\n\nALERTS\n- Calla — your stomach feels hollow.", update.text)
+    }
+
+    @Test
+    fun nameAddressedFallsBackToSecondPersonForBlankName() {
+        val blank = state().copy(resident = state().resident.copy(name = ""))
+        assertEquals("You are awake.", ResidentVertexTrigger(blank))
+        assertEquals("You take 1 stone.", ResidentVoice.residentText("You take 1 stone.", NAME_ADDRESSED, blank.resident.name))
+        assertEquals("Your stomach feels hollow.", ResidentVoice.residentText("Your stomach feels hollow.", NAME_ADDRESSED, blank.resident.name))
+        val update = ResidentPrompts.buildEnvironmentUpdate(
+            blank.copy(resident = blank.resident.copy(pendingResult = "You take 1 stone.", pendingAlerts = listOf("Your stomach feels hollow."))),
+            NAME_ADDRESSED,
+        )
+        assertEquals("You take 1 stone.", update.result)
+        assertEquals(listOf("Your stomach feels hollow."), update.alerts)
+        val frame = ResidentPrompts.buildSeedFrame(blank, emptyList(), voice = NAME_ADDRESSED)
+        assertEquals("You are awake.", frame.triggerText)
+    }
+
+    private fun ResidentVertexTrigger(st: WorldState): String {
+        val frame = ResidentPrompts.buildSeedFrame(st, emptyList(), voice = NAME_ADDRESSED)
+        return frame.triggerText
+    }
+
+    @Test
+    fun firstPersonTransformsUpdateAlertRefusalWakeAndTrigger() {
+        assertEquals("I am awake.", ResidentVoice.trigger(FIRST_PERSON, "Calla"))
+        assertEquals("What happened, and what do I want to remember?", ResidentVoice.journalQuestion(FIRST_PERSON))
+        assertEquals("I take 1 stone. My stomach feels hollow.", ResidentVoice.residentText("You take 1 stone. Your stomach feels hollow.", FIRST_PERSON, "Calla"))
+        assertEquals("I ate the berries. The hollow feeling eases a little.", ResidentVoice.residentText("You ate the berries. The hollow feeling eases a little.", FIRST_PERSON, "Calla"))
+        assertEquals("I bite the wood. It is hard; my teeth do not break it. It stays in my pack.", ResidentVoice.residentText("You bite the wood. It is hard; your teeth do not break it. It stays in your pack.", FIRST_PERSON, "Calla"))
+        assertEquals("I lie down for a nap. I wake from my nap. A little strength returns.", ResidentVoice.residentText("You lie down for a nap. You wake from your nap. A little strength returns.", FIRST_PERSON, "Calla"))
+        assertEquals("I wake from my sleep. The light has changed. My strength has returned.", ResidentVoice.residentText("You wake from your sleep. The light has changed. Your strength has returned.", FIRST_PERSON, "Calla"))
+
+        assertEquals("My stomach feels hollow.", ResidentVoice.residentText("Your stomach feels hollow.", FIRST_PERSON, "Calla"))
+        assertEquals("I feel a little tired.", ResidentVoice.residentText("You feel a little tired.", FIRST_PERSON, "Calla"))
+        assertEquals("My limbs feel very heavy. My eyes keep closing.", ResidentVoice.residentText("Your limbs feel very heavy. Your eyes keep closing.", FIRST_PERSON, "Calla"))
+        assertEquals("My legs will not carry me. I have no strength to walk.", ResidentVoice.residentText("Your legs will not carry you. You have no strength to walk.", FIRST_PERSON, "Calla"))
+        assertEquals("I am asleep.", ResidentVoice.residentText("You are asleep.", FIRST_PERSON, "Calla"))
+        assertEquals("There is no place called \"moon\" that I know.", ResidentVoice.residentText("There is no place called \"moon\" that you know.", FIRST_PERSON, "Calla"))
+        assertEquals("The berry bush was not within reach when I last looked.", ResidentVoice.residentText("The berry bush was not within reach when you last looked.", FIRST_PERSON, "Calla"))
+        assertEquals("I am already at the shelter.", ResidentVoice.residentText("You are already at the shelter.", FIRST_PERSON, "Calla"))
+        assertEquals("I am carrying: 2 berries, 1 stone.", ResidentVoice.residentText("You are carrying: 2 berries, 1 stone.", FIRST_PERSON, "Calla"))
+        assertEquals("I am in a meadow, just south of the shelter.", ResidentVoice.residentText("You are in a meadow, just south of the shelter.", FIRST_PERSON, "Calla"))
+    }
+
+    @Test
+    fun firstPersonLookResultUsesOwnExperienceAndNoSecondPersonLeftovers() {
+        val base = state()
+        val look = WorldRules.apply(base, TurnKind.ACTION, ActionCall("look_around", emptyMap()))
+        assertTrue(look.resultText.startsWith("WHERE YOU ARE"))
+        val voiced = ResidentVoice.toFirstPerson(look.resultText)
+        assertTrue(voiced.startsWith("WHERE I AM\nI am in a dry shelter in a meadow."))
+        assertTrue(voiced.contains("WHAT I SEE"))
+        assertTrue("Look node line becomes I see: $voiced", voiced.contains("- I see a berry bush "))
+        assertTrue(voiced.contains("Its name is berry_bush_1."))
+        assertNoLeftover(voiced)
+        assertEquals("I see nothing.", ResidentVoice.toFirstPerson("Nothing comes into view."))
+        assertEquals("- I see nothing.", ResidentVoice.toFirstPerson("- Nothing comes into view."))
+    }
+
+    @Test
+    fun firstPersonTransformsBodyAlertsFromRealWorldRules() {
+        val base = state()
+        val hungry = base.copy(resident = base.resident.copy(hunger = 60))
+        val voiceHunger = ResidentVoice.toFirstPerson(WorldRules.apply(hungry, TurnKind.ACTION, ActionCall("check_body", emptyMap())).resultText)
+        assertTrue(voiceHunger.contains("My stomach feels empty."))
+        assertNoLeftover(voiceHunger)
+        val tired = base.copy(resident = base.resident.copy(energy = 65))
+        val voiceEnergy = ResidentVoice.toFirstPerson(WorldRules.apply(tired, TurnKind.ACTION, ActionCall("check_body", emptyMap())).resultText)
+        assertTrue(voiceEnergy.contains("I feel a little tired."))
+        assertNoLeftover(voiceEnergy)
+        val alerts = AlertRules.bodyAlerts(
+            hungry.resident,
+            hungry.resident.copy(hunger = 76),
+            base.body,
+            base.config.body,
+        )
+        assertEquals(listOf("Your stomach aches with hunger."), alerts)
+        assertEquals(listOf("My stomach aches with hunger."), alerts.map { ResidentVoice.residentText(it, FIRST_PERSON, "Calla") })
+    }
+
+    @Test
+    fun firstPersonRefusalAndWakeComeFromRealWorldRulesCalls() {
+        val base = state()
+        val starved = base.copy(resident = base.resident.copy(energy = 0))
+        val refusal = WorldRules.apply(starved, TurnKind.ACTION, ActionCall("walk_to", mapOf("target" to "shelter")))
+        assertTrue(refusal.resultText.startsWith("Your legs will not carry you."))
+        assertEquals("My legs will not carry me. I have no strength to walk.", ResidentVoice.toFirstPerson(refusal.resultText))
+
+        val sleeping = WorldRules.apply(base, TurnKind.ACTION, ActionCall("nap", emptyMap()))
+        assertTrue(sleeping.applied && sleeping.state.resident.asleep)
+        val wake = WorldRules.completeSleep(sleeping.state)
+        assertTrue("Wake text: ${wake.resultText}", wake.resultText.startsWith("You wake from your nap."))
+        val voiced = ResidentVoice.toFirstPerson(wake.resultText)
+        assertTrue(voiced.startsWith("I wake from my nap."))
+        assertNoLeftover(voiced)
+    }
+
+    @Test
+    fun framesAndCompressionQuestionFollowVoiceAndKeepHonestyAndJournalTextExact() {
+        val base = state()
+        val journal = JournalEntry(
+            id = "journal_test_1",
+            worldId = base.worldId,
+            residentId = base.resident.id,
+            day = 1,
+            slot = 0L,
+            text = "I remember you at the water.",
+        )
+        val seedSecond = ResidentPrompts.buildSeedFrame(base, listOf(journal), voice = SECOND_PERSON)
+        val seedName = ResidentPrompts.buildSeedFrame(base, listOf(journal), voice = NAME_ADDRESSED)
+        val seedFirst = ResidentPrompts.buildSeedFrame(base, listOf(journal), voice = FIRST_PERSON)
+        assertEquals("Name-addressed seed frame is unchanged", seedSecond.text, seedName.text)
+        assertEquals("You are awake.", seedSecond.triggerText)
+        assertEquals("Calla, you are awake.", seedName.triggerText)
+        assertEquals("I am awake.", seedFirst.triggerText)
+        assertTrue(seedFirst.text.startsWith("My name is Calla.\n\nHOW THINGS WORK\n"))
+        assertTrue(seedFirst.text.contains("Time passes because I act. Each action takes a while."))
+        assertTrue(seedFirst.text.contains("- I am not in the middle of anything."))
+        assertTrue(seedFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
+        assertFalse(seedFirst.text.contains("Other residents cannot read my journal"))
+        assertTrue("Journal entry text is never transformed", seedFirst.text.contains("- I remember you at the water."))
+        assertNoLeftover(seedFirst.text, ResidentVoice.JOURNAL_HONESTY_LINE, "I remember you at the water.")
+
+        val due = base.copy(resident = base.resident.copy(pendingCompression = true))
+        val compSecond = ResidentPrompts.buildCompressionFrame(due, listOf(journal), voice = SECOND_PERSON)
+        val compName = ResidentPrompts.buildCompressionFrame(due, listOf(journal), voice = NAME_ADDRESSED)
+        val compFirst = ResidentPrompts.buildCompressionFrame(due, listOf(journal), voice = FIRST_PERSON)
+        assertEquals(compSecond.text, compName.text)
+        assertEquals(ResidentVoice.JOURNAL_QUESTION, ResidentVoice.journalQuestion(SECOND_PERSON))
+        assertEquals("Calla, you are awake.", compName.triggerText)
+        assertTrue(compSecond.text.contains("\nWhat happened, and what do you want to remember?\n"))
+        assertTrue(compFirst.text.contains("\nWhat happened, and what do I want to remember?\n"))
+        assertFalse(compFirst.text.contains("What happened, and what do you want to remember?"))
+        assertTrue(compFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
+        assertTrue(compFirst.text.contains("- I remember you at the water."))
+        assertEquals("I am awake.", compFirst.triggerText)
+        assertNoLeftover(compFirst.text, ResidentVoice.JOURNAL_HONESTY_LINE, "I remember you at the water.")
+    }
+
+    @Test
+    fun fuzzyActionLayerAndCompressionEndingAreVoicedOnlyInFirstPerson() {
+        val base = state()
+        val fuzzySecond = ResidentPrompts.buildSeedFrame(base, emptyList(), ResidentActionFormat.FUZZY_TEXT, SECOND_PERSON)
+        val fuzzyName = ResidentPrompts.buildSeedFrame(base, emptyList(), ResidentActionFormat.FUZZY_TEXT, NAME_ADDRESSED)
+        val fuzzyFirst = ResidentPrompts.buildSeedFrame(base, emptyList(), ResidentActionFormat.FUZZY_TEXT, FIRST_PERSON)
+        assertEquals(fuzzySecond.text, fuzzyName.text)
+        assertTrue(fuzzyFirst.text.contains("HOW YOU ACT\nI act by writing what I do in plain words at the start of my reply."))
+        assertTrue(fuzzyFirst.text.contains("I can write: look, check body, check pack, walk, take, eat, rest, nap, sleep, do nothing."))
+        assertTrue(fuzzyFirst.text.contains("If I write something that cannot be done here, nothing happens."))
+        assertEquals("Write my journal entry in plain words in my reply.", ResidentVoice.frameText(ResidentPrompts.FUZZY_JOURNAL_LINE, FIRST_PERSON))
+        assertEquals("Write your journal entry in plain words in your reply.", ResidentVoice.frameText(ResidentPrompts.FUZZY_JOURNAL_LINE, NAME_ADDRESSED))
+    }
+
+    @Test
+    fun voiceIsRecordedInWorldMetaBackupAndFromStored() {
+        val base = state()
+        val defaultMeta = WorldMeta(
+            worldId = base.worldId,
+            kind = base.kind,
+            speed = WorldSpeed.FAST,
+            paused = false,
+            stopped = true,
+            nextSlotDueMs = 0L,
+            lastProcessedSlot = -1L,
+            modelId = "model",
+            modelSha256 = "sha",
+            backend = "GPU",
+            actionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS.name,
+            createdAtMs = 0L,
+        )
+        assertEquals("SECOND_PERSON", defaultMeta.updateVoice)
+        for (voice in ResidentUpdateVoice.entries) {
+            val meta = defaultMeta.copy(updateVoice = voice.name)
+            assertEquals(voice, ResidentUpdateVoice.fromStored(meta.updateVoice))
+            val record = WorldRecord(base, WorldSnapshot.stateHash(base, emptyList()), meta)
+            val backup = WorldBackup.build(record, emptyList(), 0L)
+            assertTrue("Backup records voice ${voice.name}", backup.contains("\"updateVoice\": \"${voice.name}\""))
+            assertTrue("Backup keeps action format", backup.contains("\"actionFormat\": \"NATIVE_TOOL_CALLS\""))
+        }
+    }
+}

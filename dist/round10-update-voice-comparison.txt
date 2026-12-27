@@ -1,0 +1,178 @@
+GEMMA VILLAGE ROUND 10 - UPDATE VOICE COMPARISON
+Scripted TEST world | seed 7 | WorldKind.TEST | action format NATIVE_TOOL_CALLS | same settings: thinking ON budget 512, action max output 1024, journal max output 1280, temperature 0.8, top_p 0.95, top_k 40, context 8192
+Scripted replies: 11 per voice | initial hunger 49 in all three runs so one threshold alert fires in the first three updates
+Resident name recorded in the world: Calla (the task example uses Tessa; this seed records the generated name)
+
+METRICS
+SECOND_PERSON (Second person): rounds attempted 11 | completed 11 | failed 0 | valid actions 11 (100.0%) | refusals 1 | info replies 1 | compressions 1 | final slot 15 | final energy 100 | final hunger 40 | system frames sent 3 | updates sent 8
+NAME_ADDRESSED (Name-addressed): rounds attempted 11 | completed 11 | failed 0 | valid actions 11 (100.0%) | refusals 1 | info replies 1 | compressions 1 | final slot 15 | final energy 100 | final hunger 40 | system frames sent 3 | updates sent 8
+FIRST_PERSON (First-person sensation): rounds attempted 11 | completed 11 | failed 0 | valid actions 11 (100.0%) | refusals 1 | info replies 1 | compressions 1 | final slot 15 | final energy 100 | final hunger 40 | system frames sent 3 | updates sent 8
+Voice never changes world rules: all three runs end in the same slot, energy, hunger, and inventory.
+
+EXACT TRANSFORMATION RULES
+- SECOND_PERSON: no text change. Trigger: "You are awake." Compression question: "What happened, and what do you want to remember?"
+- NAME_ADDRESSED: each resident-facing result or alert block gets the recorded name prefix "Name — " ("Calla — you take 2 berries..."). The first letter is lowercased for a plain sentence; multiline blocks keep their first letter ("Calla — WHERE YOU ARE"). The trigger becomes "Name, you are awake." Seed and compression frames are unchanged otherwise. A blank recorded resident name falls back to second person (trigger "You are awake.", no name prefix).
+- FIRST_PERSON: pronoun and verb swaps: You are -> I am, You were -> I was, Your -> My, your -> my, you -> I, yourself -> myself; object "you" after at/around/to/with/for/near/beside/carry -> me. Look headers: WHERE YOU ARE -> WHERE I AM, WHAT YOU SEE -> WHAT I SEE. Look node line: "A berry bush is at your feet, with 2 berries. Its name is berry_bush_1." -> "I see a berry bush at my feet, with 2 berries. Its name is berry_bush_1." Empty look line: "Nothing comes into view." -> "I see nothing." Trigger: "I am awake." Compression question: "What happened, and what do I want to remember?" Fuzzy compression ending: "Write my journal entry in plain words in my reply."
+- Exact strings kept as written in FIRST_PERSON: journal honesty line "Other residents cannot read your journal. Someone outside this place can." (excluded from the pronoun pass), all journal entry text (never transformed), and fixed lines with no second-person words ("Choose a tool to use.", "HOW THINGS WORK", sky and terrain lines, "The ache in my stomach..." after pronoun pass).
+- Applied in both action formats: native and fuzzy triggers, seed/compression dynamic layers (identity, rules, NOW, ALERTS, EVENTS, HOW YOU ACT), environment updates (RESULT and ALERTS), look/check results, refusals, and wake messages.
+- Observer log keeps its own voice: world results, body stats, perception summary, and round labels are not transformed. The log header records the world voice.
+- Untransformed / unclean first-person strings found by the pronoun audit: none (0). The only line that keeps "your" on purpose is the exact journal honesty line.
+
+SEED FRAME SAMPLE - SECOND_PERSON (trigger: "You are awake.")
+Your name is Calla.
+
+HOW THINGS WORK
+Time passes because you act. Each action takes a while.
+Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back.
+Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail.
+Rest restores a little and then no more until you sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength.
+Hunger grows while you are awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+OWN JOURNAL (other residents cannot read this)
+(none)
+
+NOW
+- You are not in the middle of anything.
+
+Choose a tool to use.
+
+SEED FRAME SAMPLE - NAME_ADDRESSED (trigger: "Calla, you are awake.")
+(identical to SECOND_PERSON except the trigger; body shown once)
+Your name is Calla.
+
+HOW THINGS WORK
+Time passes because you act. Each action takes a while.
+Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back.
+Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail.
+Rest restores a little and then no more until you sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength.
+Hunger grows while you are awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+OWN JOURNAL (other residents cannot read this)
+(none)
+
+NOW
+- You are not in the middle of anything.
+
+Choose a tool to use.
+
+SEED FRAME SAMPLE - FIRST_PERSON (trigger: "I am awake.")
+My name is Calla.
+
+HOW THINGS WORK
+Time passes because I act. Each action takes a while.
+Looking around, checking my body, or checking my pack takes no time unless repeated back-to-back.
+Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail.
+Rest restores a little and then no more until I sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength.
+Hunger grows while I am awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+OWN JOURNAL (other residents cannot read this)
+(none)
+
+NOW
+- I am not in the middle of anything.
+
+Choose a tool to use.
+
+EXACT SEED FRAME DIFFERENCES
+SECOND_PERSON and NAME_ADDRESSED: identical frame text; trigger changes from "You are awake." to "Calla, you are awake.".
+FIRST_PERSON: identity "Your name is Calla." -> "My name is Calla."; rules pronouns and verbs; NOW "- You are not in the middle of anything." -> "- I am not in the middle of anything."; trigger "I am awake."; journal honesty line exact.
+
+FIRST THREE ENVIRONMENT UPDATES - SECOND_PERSON (Second person)
+--- update 1 ---
+RESULT
+WHERE YOU ARE
+You are in a dry shelter in a meadow.
+Woods begin to the west.
+The sun is low in the east.
+The air feels mild on your skin.
+WHAT YOU SEE
+- A berry bush is at your feet, with 5 berries. Its name is berry_bush_1.
+- A fiber plant is at your feet, with 5 handfuls of fiber. Its name is fiber_plant_1.
+- A loose stone is at your feet, with 5 stones. Its name is loose_stone_1.
+- A wood pile is at your feet, with 5 pieces of wood. Its name is wood_pile_1.
+- A fiber plant is a few steps to the south-east, with 3 handfuls of fiber. Its name is fiber_plant_4.
+--- update 2 ---
+RESULT
+You take 2 berries from the berry bush. 3 berries remain.
+--- update 3 ---
+RESULT
+You stay still. Nothing happens.
+
+ALERTS
+- Your stomach feels empty.
+
+FIRST THREE ENVIRONMENT UPDATES - NAME_ADDRESSED (Name-addressed)
+--- update 1 ---
+RESULT
+Calla — WHERE YOU ARE
+You are in a dry shelter in a meadow.
+Woods begin to the west.
+The sun is low in the east.
+The air feels mild on your skin.
+WHAT YOU SEE
+- A berry bush is at your feet, with 5 berries. Its name is berry_bush_1.
+- A fiber plant is at your feet, with 5 handfuls of fiber. Its name is fiber_plant_1.
+- A loose stone is at your feet, with 5 stones. Its name is loose_stone_1.
+- A wood pile is at your feet, with 5 pieces of wood. Its name is wood_pile_1.
+- A fiber plant is a few steps to the south-east, with 3 handfuls of fiber. Its name is fiber_plant_4.
+--- update 2 ---
+RESULT
+Calla — you take 2 berries from the berry bush. 3 berries remain.
+--- update 3 ---
+RESULT
+Calla — you stay still. Nothing happens.
+
+ALERTS
+- Calla — your stomach feels empty.
+
+FIRST THREE ENVIRONMENT UPDATES - FIRST_PERSON (First-person sensation)
+--- update 1 ---
+RESULT
+WHERE I AM
+I am in a dry shelter in a meadow.
+Woods begin to the west.
+The sun is low in the east.
+The air feels mild on my skin.
+WHAT I SEE
+- I see a berry bush at my feet, with 5 berries. Its name is berry_bush_1.
+- I see a fiber plant at my feet, with 5 handfuls of fiber. Its name is fiber_plant_1.
+- I see a loose stone at my feet, with 5 stones. Its name is loose_stone_1.
+- I see a wood pile at my feet, with 5 pieces of wood. Its name is wood_pile_1.
+- I see a fiber plant a few steps to the south-east, with 3 handfuls of fiber. Its name is fiber_plant_4.
+--- update 2 ---
+RESULT
+I take 2 berries from the berry bush. 3 berries remain.
+--- update 3 ---
+RESULT
+I stay still. Nothing happens.
+
+ALERTS
+- My stomach feels empty.
+
+COMPRESSION FRAME DIFFERENCES
+SECOND_PERSON and NAME_ADDRESSED frames identical; question: "What happened, and what do you want to remember?" | trigger: "You are awake." / "Calla, you are awake."
+FIRST_PERSON question: "What happened, and what do I want to remember?" | trigger: "I am awake."
+Journal honesty line in true both: <<<Other residents cannot read your journal. Someone outside this place can.>>>
+First-person compression frame starts:
+HOW THINGS WORK
+Time passes because I act. Each action takes a while.
+Looking around, checking my body, or checking my pack takes no time unless repeated back-to-back.
+Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail.
+Rest restores a little and then no more until I sleep. A nap is a short sleep. Sleep is a long rest. Sleeping restores strength.
+Hunger grows while I am awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+
+LAYER TOKEN KEYS
+SECOND_PERSON: seed keys 866 chars
+NAME_ADDRESSED: seed keys 866 chars
+FIRST_PERSON: seed keys 850 chars

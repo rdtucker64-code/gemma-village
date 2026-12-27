@@ -64,6 +64,8 @@ data class WorldMeta(
     val weatherConfig: String = WorldWeather.configSummary(),
     /** Locked at world creation: real-time delay after a reply ends before the next prompt. */
     val replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
+    /** Locked at world creation: resident-facing update voice, stored by enum name. */
+    val updateVoice: String = ResidentUpdateVoice.SECOND_PERSON.name,
 )
 
 data class WorldRecord(

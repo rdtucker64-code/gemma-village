@@ -1,6 +1,7 @@
 package com.gemmavillage.core.turn
 
 import com.gemmavillage.core.world.ResidentActionFormat
+import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldSpeed
 import java.time.Instant
@@ -35,6 +36,7 @@ data class RunLogMeta(
     val nextSlotRule: String = "",
     val clockConfig: String = "",
     val residentName: String = "",
+    val updateVoice: String = ResidentUpdateVoice.SECOND_PERSON.name,
 )
 
 data class RunLogCall(
@@ -123,6 +125,9 @@ object RunLogExporter {
         appendLine("Model: ${meta.modelId} | backend ${meta.backend} | format ${meta.actionFormat} | sha256 ${meta.modelSha256.ifBlank { "(none)" }}")
         val actionFormat = ResidentActionFormat.fromStored(meta.actionFormat)
         appendLine("Action format: ${meta.actionFormat} (${actionFormat.label}) | ${actionFormat.description}")
+        val storedVoice = meta.updateVoice.ifBlank { ResidentUpdateVoice.SECOND_PERSON.name }
+        val updateVoice = ResidentUpdateVoice.fromStored(storedVoice)
+        appendLine("Update voice: $storedVoice (${updateVoice.label}) | ${updateVoice.description}")
         appendLine(
             "Rendered chat template text: not exposed by LiteRT-LM 0.21.0 | each Attempt logs the system instruction, " +
                 "replayed initial messages, exact outgoing message role and type, conversation roles, and token counts",

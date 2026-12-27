@@ -5,6 +5,7 @@ import com.gemmavillage.core.prompt.PromptHistoryEntry
 import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.ResidentActionFormat
+import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldRules
@@ -60,6 +61,7 @@ class WorldTurnRunner(
         session: ResidentModelSession,
         settings: ModelRunSettings,
         actionFormat: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
+        updateVoice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ): TurnRun {
         val baseId = "t_${state.worldId}_s${slot}_${kind.name.lowercase(Locale.US)}"
         var turnId = baseId
@@ -91,7 +93,7 @@ class WorldTurnRunner(
             wallCapMs = wallCapMs,
             maxAttempts = maxAttempts,
         )
-        val outcome = loop.run(state, turn, ownJournal, history, session, settings, startedMs, actionFormat)
+        val outcome = loop.run(state, turn, ownJournal, history, session, settings, startedMs, actionFormat, updateVoice)
         val endedMs = clock()
         warnings += outcome.warnings
         val call = outcome.action

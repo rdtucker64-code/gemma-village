@@ -355,6 +355,44 @@ class RunLogExporterTest {
     }
 
     @Test
+    fun updateVoiceIsRecordedInHeaderAndObserverLogKeepsItsOwnVoice() {
+        val defaultLog = RunLogExporter.build(meta, emptyList(), emptyList(), emptyList())
+        assertTrue(defaultLog.contains("Update voice: SECOND_PERSON (Second person) | Updates address her as \"you\""))
+
+        val first = RunLogExporter.build(
+            meta.copy(updateVoice = "FIRST_PERSON"),
+            listOf(
+                appliedRound().copy(
+                    promptText = "RESULT\nI am carrying: 2 berries.",
+                    triggerText = "I am awake.",
+                ),
+            ),
+            emptyList(),
+            emptyList(),
+        )
+        assertTrue(first.contains("Update voice: FIRST_PERSON (First-person sensation) | Updates are written as her own experience"))
+        assertTrue(first.contains("First tool message (role tool): environment {\"value\":\"I am awake.\"}"))
+        assertTrue(first.contains("Prompt sent (seed system frame):\nRESULT\nI am carrying: 2 berries."))
+        // Observer log voice stays as written: world result, body stats, and perception summary.
+        assertTrue(first.contains("World result: You took 2 berries."))
+        assertTrue(first.contains("Body: Energy 100/100 | Hunger 30/100 | Health 90/100"))
+        assertTrue(first.contains("Perception: Time: Day 1, 06:00 (morning) | Weather: clear sky | Place: You are in a dry shelter."))
+
+        val named = RunLogExporter.build(
+            meta.copy(updateVoice = "NAME_ADDRESSED"),
+            listOf(appliedRound().copy(promptText = "RESULT\nCalla — you took 2 berries.", triggerText = "Calla, you are awake.")),
+            emptyList(),
+            emptyList(),
+        )
+        assertTrue(named.contains("Update voice: NAME_ADDRESSED (Name-addressed) | Updates start with her recorded name"))
+        assertTrue(named.contains("First tool message (role tool): environment {\"value\":\"Calla, you are awake.\"}"))
+
+        // Unknown or missing stored voice defaults to second person in the header.
+        val old = RunLogExporter.build(meta.copy(updateVoice = "OLD_UNKNOWN"), emptyList(), emptyList(), emptyList())
+        assertTrue(old.contains("Update voice: OLD_UNKNOWN (Second person)"))
+    }
+
+    @Test
     fun defaultSamplingMatchesTheTestDefaults() {
         val defaults = ModelRunSettings()
         assertEquals(0.8, defaults.temperature, 0.0)

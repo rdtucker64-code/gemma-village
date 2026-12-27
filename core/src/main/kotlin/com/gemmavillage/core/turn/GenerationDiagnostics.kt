@@ -2,6 +2,7 @@ package com.gemmavillage.core.turn
 
 import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.world.ActionCall
+import com.gemmavillage.core.world.ResidentVoice
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -271,10 +272,10 @@ object GenerationDiagnosticsText {
             }
         }
         val triggerCount = messages.count {
-            it.role == TranscriptRole.TOOL && it.text == ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT
+            (it.role == TranscriptRole.TOOL || it.role == TranscriptRole.USER) && ResidentVoice.isTrigger(it.text)
         }
         if (triggerCount > 1) {
-            problems += "DUPLICATED TRIGGER: \"${ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT}\" appears $triggerCount times"
+            problems += "DUPLICATED TRIGGER: an awake trigger appears $triggerCount times"
         }
         return problems
     }

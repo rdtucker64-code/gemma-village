@@ -1,0 +1,303 @@
+package com.gemmavillage.core.turn
+
+import com.gemmavillage.core.model.ModelRunSettings
+import com.gemmavillage.core.prompt.ConversationFrame
+import com.gemmavillage.core.prompt.EnvironmentUpdate
+import com.gemmavillage.core.prompt.FrameKind
+import com.gemmavillage.core.world.ActionCall
+import com.gemmavillage.core.world.JournalEntry
+import com.gemmavillage.core.world.ResidentActionFormat
+import com.gemmavillage.core.world.ResidentActionFormat.FUZZY_TEXT
+import com.gemmavillage.core.world.ResidentActionFormat.NATIVE_TOOL_CALLS
+import com.gemmavillage.core.world.ResidentUpdateVoice
+import com.gemmavillage.core.world.ResidentUpdateVoice.FIRST_PERSON
+import com.gemmavillage.core.world.ResidentUpdateVoice.NAME_ADDRESSED
+import com.gemmavillage.core.world.ResidentUpdateVoice.SECOND_PERSON
+import com.gemmavillage.core.world.ResidentVoice
+import com.gemmavillage.core.world.TurnKind
+import com.gemmavillage.core.world.WorldClock
+import com.gemmavillage.core.world.WorldGenerator
+import com.gemmavillage.core.world.WorldKind
+import com.gemmavillage.core.world.WorldState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Turn-loop integration for the round 10 update voice in both native and fuzzy modes. */
+class ResidentVoiceTurnLoopTest {
+    private data class StartRecord(val kind: FrameKind, val text: String, val triggerText: String)
+
+    private class VoiceSession : ResidentModelSession {
+        var reply: ModelTurnReply = ModelTurnReply(text = "", finishReason = "STOP", rawText = "")
+        val starts = ArrayList<StartRecord>()
+        val updates = ArrayList<EnvironmentUpdate>()
+
+        override fun start(frame: ConversationFrame, options: RoundOptions): ModelTurnReply {
+            starts += StartRecord(frame.kind, frame.text, frame.triggerText)
+            return reply
+        }
+
+        override fun send(update: EnvironmentUpdate, options: RoundOptions): ModelTurnReply {
+            updates += update
+            return reply
+        }
+
+        override fun retry(options: RoundOptions): ModelTurnReply = reply
+    }
+
+    private fun state() = WorldGenerator.create("test_village", WorldKind.TEST, 7L)
+
+    private fun settings() = ModelRunSettings(
+        thinkingBudgetTokens = 512,
+        actionMaxOutputTokens = 1024,
+        journalMaxOutputTokens = 1280,
+    )
+
+    private fun spec(state: WorldState, kind: TurnKind, n: Int): TurnSpec = TurnSpec(
+        turnId = "t_voice_${kind.name.lowercase()}_${state.slot}_$n",
+        worldId = state.worldId,
+        residentId = state.resident.id,
+        slot = state.slot,
+        day = WorldClock.dayOf(state.slot),
+        hour = WorldClock.hourOf(state.slot),
+        kind = kind,
+    )
+
+    private fun callReply(call: ActionCall, text: String = "calling ${call.tool}") = ModelTurnReply(
+        calls = listOf(call),
+        text = text,
+        finishReason = "STOP",
+        rawText = text,
+    )
+
+    private fun run(
+        state: WorldState,
+        kind: TurnKind,
+        session: VoiceSession,
+        format: ResidentActionFormat,
+        voice: ResidentUpdateVoice,
+        n: Int,
+    ): TurnOutcome = TurnLoop().run(
+        state,
+        spec(state, kind, n),
+        emptyList(),
+        emptyList(),
+        session,
+        settings(),
+        actionFormat = format,
+        updateVoice = voice,
+    )
+
+    private fun expectedTrigger(voice: ResidentUpdateVoice): String = when (voice) {
+        SECOND_PERSON -> "You are awake."
+        NAME_ADDRESSED -> "Calla, you are awake."
+        FIRST_PERSON -> "I am awake."
+    }
+
+    @Test
+    fun triggerAndSeedFrameFollowVoiceInNativeAndFuzzyModes() {
+        for (format in listOf(NATIVE_TOOL_CALLS, FUZZY_TEXT)) {
+            val seedTexts = HashMap<ResidentUpdateVoice, String>()
+            val firstUpdateTexts = HashMap<ResidentUpdateVoice, String>()
+            for (voice in ResidentUpdateVoice.entries) {
+                val session = VoiceSession()
+                session.reply = callReply(ActionCall("look_around", emptyMap()), "I look around.")
+                val look = run(state(), TurnKind.ACTION, session, format, voice, 1)
+                assertFalse(look.failed)
+                val trigger = expectedTrigger(voice)
+                assertEquals("Outcome trigger ($format $voice)", trigger, look.triggerText)
+                val seed = session.starts.single()
+                assertEquals("Frame trigger ($format $voice)", trigger, seed.triggerText)
+                assertEquals(FrameKind.SEED, seed.kind)
+                seedTexts[voice] = seed.text
+                when (voice) {
+                    SECOND_PERSON -> {
+                        assertTrue(seed.text.startsWith("Your name is Calla."))
+                        assertTrue(seed.text.contains("- You are not in the middle of anything."))
+                    }
+                    NAME_ADDRESSED -> {
+                        assertTrue(seed.text.startsWith("Your name is Calla."))
+                        assertEquals("Name-addressed seed equals second-person seed", seedTexts[SECOND_PERSON], seed.text)
+                    }
+                    FIRST_PERSON -> {
+                        assertTrue(seed.text.startsWith("My name is Calla."))
+                        assertTrue(seed.text.contains("- I am not in the middle of anything."))
+                        assertTrue(seed.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
+                    }
+                }
+
+                // The next round is an environment update carrying the look result in the voice.
+                assertEquals(true, look.state.resident.conversationSeeded)
+                session.reply = callReply(ActionCall("do_nothing", emptyMap()), "I stay still.")
+                val second = run(look.state, TurnKind.ACTION, session, format, voice, 2)
+                assertFalse(second.failed)
+                val update = session.updates.single().text
+                firstUpdateTexts[voice] = update
+                when (voice) {
+                    SECOND_PERSON -> {
+                        assertTrue(update.startsWith("RESULT\nWHERE YOU ARE\nYou are in a dry shelter in a meadow."))
+                        assertTrue(update.contains("WHAT YOU SEE"))
+                        assertTrue(update.contains("- A berry bush is "))
+                    }
+                    NAME_ADDRESSED -> {
+                        assertTrue("Look update is name-prefixed: $update", update.startsWith("RESULT\nCalla — WHERE YOU ARE\nYou are in a dry shelter in a meadow."))
+                        assertTrue(update.contains("- A berry bush is "))
+                    }
+                    FIRST_PERSON -> {
+                        assertTrue("First-person look update: $update", update.startsWith("RESULT\nWHERE I AM\nI am in a dry shelter in a meadow."))
+                        assertTrue(update.contains("WHAT I SEE"))
+                        assertTrue(update.contains("- I see a berry bush "))
+                        assertTrue(ResidentVoice.leftoverSecondPerson(update).isEmpty())
+                    }
+                }
+            }
+            assertEquals("Name-addressed first update keeps second-person wording", firstUpdateTexts[SECOND_PERSON]?.replaceFirst("RESULT\n", "RESULT\nCalla — "), firstUpdateTexts[NAME_ADDRESSED])
+        }
+    }
+
+    @Test
+    fun alertRefusalWakeAndCompressionFollowVoiceInNativeAndFuzzyModes() {
+        for (format in listOf(NATIVE_TOOL_CALLS, FUZZY_TEXT)) {
+            for (voice in ResidentUpdateVoice.entries) {
+                // Alert layer in a real environment update.
+                val alertBase = state().let {
+                    it.copy(
+                        resident = it.resident.copy(
+                            conversationSeeded = true,
+                            pendingResult = "You stay still. Nothing happens.",
+                            pendingAlerts = listOf("Your stomach feels hollow."),
+                        ),
+                    )
+                }
+                val alertSession = VoiceSession()
+                alertSession.reply = callReply(ActionCall("do_nothing", emptyMap()), "I stay still.")
+                val alertRun = run(alertBase, TurnKind.ACTION, alertSession, format, voice, 1)
+                assertFalse(alertRun.failed)
+                val alertText = alertSession.updates.single().text
+                val expectedAlert = when (voice) {
+                    SECOND_PERSON -> "RESULT\nYou stay still. Nothing happens.\n\nALERTS\n- Your stomach feels hollow."
+                    NAME_ADDRESSED -> "RESULT\nCalla — you stay still. Nothing happens.\n\nALERTS\n- Calla — your stomach feels hollow."
+                    FIRST_PERSON -> "RESULT\nI stay still. Nothing happens.\n\nALERTS\n- My stomach feels hollow."
+                }
+                assertEquals("Alert update ($format $voice)", expectedAlert, alertText)
+
+                // Refusal result stored canonically, delivered voiced on the next update.
+                // Native walks to an unknown place; fuzzy takes from an unperceived bush.
+                val refusalSession = VoiceSession()
+                val refusalCall = if (format == NATIVE_TOOL_CALLS) {
+                    ActionCall("walk_to", mapOf("target" to "moon"))
+                } else {
+                    ActionCall("take", mapOf("target" to "berry_bush_1", "count" to "3"))
+                }
+                val refusalReply = if (format == NATIVE_TOOL_CALLS) "I walk to the moon." else "I take 3 berries from the berry bush."
+                refusalSession.reply = callReply(refusalCall, refusalReply)
+                val refusal = run(state().copy(resident = state().resident.copy(conversationSeeded = true)), TurnKind.ACTION, refusalSession, format, voice, 2)
+                assertFalse(refusal.failed)
+                assertEquals(TurnPolicy.END_CALL_REFUSED, refusal.endReason)
+                val canonicalRefusal = if (format == NATIVE_TOOL_CALLS) {
+                    "There is no place called \"moon\" that you know."
+                } else {
+                    "Nothing is within reach to take."
+                }
+                assertEquals(canonicalRefusal, refusal.state.resident.pendingResult)
+                refusalSession.reply = callReply(ActionCall("do_nothing", emptyMap()), "I stay still.")
+                run(refusal.state, TurnKind.ACTION, refusalSession, format, voice, 3)
+                val refusalUpdate = refusalSession.updates.last().text
+                val expectedRefusal = if (format == NATIVE_TOOL_CALLS) {
+                    when (voice) {
+                        SECOND_PERSON -> "RESULT\nThere is no place called \"moon\" that you know."
+                        NAME_ADDRESSED -> "RESULT\nCalla — there is no place called \"moon\" that you know."
+                        FIRST_PERSON -> "RESULT\nThere is no place called \"moon\" that I know."
+                    }
+                } else {
+                    when (voice) {
+                        SECOND_PERSON -> "RESULT\nNothing is within reach to take."
+                        NAME_ADDRESSED -> "RESULT\nCalla — nothing is within reach to take."
+                        FIRST_PERSON -> "RESULT\nNothing is within reach to take."
+                    }
+                }
+                assertEquals("Refusal update ($format $voice)", expectedRefusal, refusalUpdate)
+
+                // Wake result stored canonically, delivered voiced on the next update.
+                val wakeSession = VoiceSession()
+                wakeSession.reply = callReply(ActionCall("nap", emptyMap()), "I take a nap.")
+                val nap = run(state().copy(resident = state().resident.copy(conversationSeeded = true)), TurnKind.ACTION, wakeSession, format, voice, 4)
+                assertFalse(nap.failed)
+                assertTrue("Nap wakes in one reply: ${nap.state.resident.pendingResult}", nap.state.resident.pendingResult.startsWith("You wake from your nap."))
+                wakeSession.reply = callReply(ActionCall("do_nothing", emptyMap()), "I stay still.")
+                run(nap.state, TurnKind.ACTION, wakeSession, format, voice, 5)
+                val wakeUpdate = wakeSession.updates.last().text
+                val expectedWakePrefix = when (voice) {
+                    SECOND_PERSON -> "RESULT\nYou wake from your nap."
+                    NAME_ADDRESSED -> "RESULT\nCalla — you wake from your nap."
+                    FIRST_PERSON -> "RESULT\nI wake from my nap."
+                }
+                assertTrue("Wake update ($format $voice): $wakeUpdate", wakeUpdate.startsWith(expectedWakePrefix))
+                if (voice == FIRST_PERSON) assertTrue(ResidentVoice.leftoverSecondPerson(wakeUpdate).isEmpty())
+
+                // Compression frame: question, honesty line, journal text, and trigger.
+                val journal = JournalEntry(
+                    id = "journal_voice_1",
+                    worldId = "test_village",
+                    residentId = "resident_1",
+                    day = 1,
+                    slot = 0L,
+                    text = "I remember you at the water.",
+                )
+                val compressionBase = state().copy(resident = state().resident.copy(pendingCompression = true, conversationSeeded = false))
+                val compSession = VoiceSession()
+                compSession.reply = if (format == NATIVE_TOOL_CALLS) {
+                    callReply(ActionCall("write_journal", mapOf("entry" to "Today I was calm.")), "Today I was calm.")
+                } else {
+                    ModelTurnReply(text = "Today I was calm.", finishReason = "STOP", rawText = "Today I was calm.")
+                }
+                val compOutcome = TurnLoop().run(
+                    compressionBase,
+                    spec(compressionBase, TurnKind.JOURNAL, 6),
+                    listOf(journal),
+                    emptyList(),
+                    compSession,
+                    settings(),
+                    actionFormat = format,
+                    updateVoice = voice,
+                )
+                assertFalse(compOutcome.failed)
+                val comp = compSession.starts.single()
+                assertEquals(FrameKind.COMPRESSION, comp.kind)
+                assertEquals(expectedTrigger(voice), comp.triggerText)
+                assertEquals(expectedTrigger(voice), compOutcome.triggerText)
+                assertTrue(comp.text.contains("- I remember you at the water."))
+                assertTrue(comp.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
+                when (voice) {
+                    SECOND_PERSON, NAME_ADDRESSED -> {
+                        assertTrue(comp.text.contains("What happened, and what do you want to remember?"))
+                        assertFalse(comp.text.contains("What happened, and what do I want to remember?"))
+                    }
+                    FIRST_PERSON -> {
+                        assertTrue(comp.text.contains("What happened, and what do I want to remember?"))
+                        assertFalse(comp.text.contains("What happened, and what do you want to remember?"))
+                        assertTrue(comp.text.startsWith("HOW THINGS WORK\nTime passes because I act."))
+                        assertFalse(comp.text.contains("Other residents cannot read my journal"))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun compressionFrameQuestionIsFirstPersonAndJournalEntryTextIsUntouched() {
+        val base = state().copy(resident = state().resident.copy(pendingCompression = true, conversationSeeded = false))
+        val journal = JournalEntry("j1", "test_village", "resident_1", 1, 0L, "You told me about your shelter.")
+        val frame = com.gemmavillage.core.prompt.ResidentPrompts.buildCompressionFrame(
+            base,
+            listOf(journal),
+            emptyList(),
+            NATIVE_TOOL_CALLS,
+            FIRST_PERSON,
+        )
+        assertTrue(frame.text.contains("\nWhat happened, and what do I want to remember?\nChoose a tool to use."))
+        assertTrue(frame.text.contains("- You told me about your shelter."))
+        assertEquals("I am awake.", frame.triggerText)
+    }
+}

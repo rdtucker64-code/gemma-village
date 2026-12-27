@@ -13,6 +13,7 @@ import com.gemmavillage.core.world.ActionCall
 import com.gemmavillage.core.world.CallResult
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.ResidentActionFormat
+import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
@@ -246,6 +247,7 @@ class TurnLoop(
         settings: ModelRunSettings = ModelRunSettings(),
         nowEpochMs: Long = clock(),
         actionFormat: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
+        updateVoice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ): TurnOutcome {
         val journalTurn = turn.kind == TurnKind.JOURNAL
         val fuzzy = actionFormat == ResidentActionFormat.FUZZY_TEXT
@@ -255,18 +257,18 @@ class TurnLoop(
         val initialSeeded = initialState.resident.conversationSeeded
         if (journalTurn) {
             mode = "compression"
-            frame = ResidentPrompts.buildCompressionFrame(initialState, ownJournal, history, actionFormat)
+            frame = ResidentPrompts.buildCompressionFrame(initialState, ownJournal, history, actionFormat, updateVoice)
         } else if (!initialSeeded) {
             mode = "seed"
-            frame = ResidentPrompts.buildSeedFrame(initialState, ownJournal, actionFormat)
+            frame = ResidentPrompts.buildSeedFrame(initialState, ownJournal, actionFormat, updateVoice)
         } else {
             mode = "update"
-            update = ResidentPrompts.buildEnvironmentUpdate(initialState)
+            update = ResidentPrompts.buildEnvironmentUpdate(initialState, updateVoice)
         }
         val layerTokens = frame?.layerTokens ?: update?.layerTokens ?: emptyMap()
         val promptTokens = frame?.totalTokens ?: update?.totalTokens ?: 0
         val promptSentText = frame?.text ?: update?.text ?: ""
-        val triggerText = if (frame != null) ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT else ""
+        val triggerText = frame?.triggerText?.ifBlank { ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT } ?: ""
         val allWarnings = ArrayList<String>()
         frame?.budgetOverflows?.forEach { allWarnings += "prompt budget: $it" }
 

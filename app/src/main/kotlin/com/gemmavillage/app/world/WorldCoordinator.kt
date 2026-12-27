@@ -25,6 +25,7 @@ import com.gemmavillage.core.world.InterventionKind
 import com.gemmavillage.core.world.InterventionRecord
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.ResidentActionFormat
+import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.TurnKind as CoreTurnKind
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldKind
@@ -207,6 +208,7 @@ class WorldCoordinator(
         settings: ModelRunSettings = ModelRunSettings(),
         replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
         actionFormat: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
+        updateVoice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ) {
         scope.launch {
             runCatching {
@@ -238,6 +240,7 @@ class WorldCoordinator(
                 val speed = if (repo.kind == WorldKind.TEST) WorldSpeed.FAST else WorldSpeed.NORMAL
                 repo.createWorld(
                     seed, entry, chosenBackend, actionFormat, speed, System.currentTimeMillis(), effective, replyDelayMs,
+                    updateVoice,
                 )
                 closeModel()
                 stopSimFlag = false
@@ -247,9 +250,9 @@ class WorldCoordinator(
                 val delayText = WorldClock.replyDelayLabel(replyDelayMs)
                 setNotice(
                     if (repo.kind == WorldKind.TEST) {
-                        "Test world created with ${entry.displayName} · action format ${actionFormat.label} (locked). Flat time: each action reply advances 15 in-world minutes; information-only replies are free once in a row; the first physics refusal is free and the second in a row advances 15 minutes with no effort energy cost; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
+                        "Test world created with ${entry.displayName} · action format ${actionFormat.label} (locked) · update voice ${updateVoice.label} (locked). Flat time: each action reply advances 15 in-world minutes; information-only replies are free once in a row; the first physics refusal is free and the second in a row advances 15 minutes with no effort energy cost; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
                     } else {
-                        "Living world created with ${entry.displayName} · action format ${actionFormat.label} (locked). Press Start simulation to begin. Flat time: each action reply advances 15 in-world minutes. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
+                        "Living world created with ${entry.displayName} · action format ${actionFormat.label} (locked) · update voice ${updateVoice.label} (locked). Press Start simulation to begin. Flat time: each action reply advances 15 in-world minutes. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
                     },
                 )
                 refresh()
@@ -451,6 +454,7 @@ class WorldCoordinator(
             modelId = meta.modelId,
             backend = meta.backend,
             actionFormat = meta.actionFormat,
+            updateVoice = meta.updateVoice,
             thinkingEnabled = thinkingEnabled,
             thinkingBudgetTokens = if (thinkingEnabled) effective.thinkingBudgetTokens else 0,
             actionMaxOutputTokens = effective.actionMaxOutputTokens,
@@ -622,6 +626,7 @@ class WorldCoordinator(
                 session = session,
                 settings = settings,
                 actionFormat = ResidentActionFormat.fromStored(current.meta.actionFormat),
+                updateVoice = ResidentUpdateVoice.fromStored(current.meta.updateVoice),
             )
         } catch (t: Throwable) {
             activeTurnId = null

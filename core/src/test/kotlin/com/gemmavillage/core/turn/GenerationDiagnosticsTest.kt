@@ -434,6 +434,25 @@ class GenerationDiagnosticsTest {
             "Blank user message is flagged",
             GenerationDiagnosticsText.roleProblems(emptyUser).any { "EMPTY USER message" in it },
         )
+        val namedTriggers = listOf(
+            system,
+            TranscriptMessage(TranscriptRole.TOOL, "trigger", "Calla, you are awake."),
+            TranscriptMessage(TranscriptRole.TOOL, "trigger again", "Calla, you are awake."),
+        )
+        assertTrue(
+            "Name-addressed triggers are still detected as duplicates",
+            GenerationDiagnosticsText.roleProblems(namedTriggers).any { "DUPLICATED TRIGGER" in it },
+        )
+        val firstPersonTriggers = listOf(
+            system,
+            TranscriptMessage(TranscriptRole.USER, "trigger", "I am awake."),
+            TranscriptMessage(TranscriptRole.MODEL, "reply", "I look around."),
+            TranscriptMessage(TranscriptRole.USER, "trigger again", "I am awake."),
+        )
+        assertTrue(
+            "First-person triggers are still detected as duplicates",
+            GenerationDiagnosticsText.roleProblems(firstPersonTriggers).any { "DUPLICATED TRIGGER" in it },
+        )
 
         val config = EngineAppliedConfig(
             conversationId = 1,

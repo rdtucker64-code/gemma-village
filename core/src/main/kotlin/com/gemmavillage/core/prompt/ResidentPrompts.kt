@@ -5,6 +5,8 @@ import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.PlaceText
 import com.gemmavillage.core.world.ResidentActionFormat
+import com.gemmavillage.core.world.ResidentUpdateVoice
+import com.gemmavillage.core.world.ResidentVoice
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldGenerator
@@ -38,6 +40,8 @@ data class ConversationFrame(
     val totalTokens: Int,
     val version: String = PromptBudget.VERSION,
     val budgetOverflows: List<String> = emptyList(),
+    /** First message after the system frame, in the locked update voice. */
+    val triggerText: String = "",
 )
 
 /** The only content added to a live persistent conversation for a new reply. */
@@ -113,20 +117,29 @@ object ResidentPrompts {
         state: WorldState,
         ownJournal: List<JournalEntry>,
         format: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
+        voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ): ConversationFrame {
         val overflows = ArrayList<String>()
-        val identity = "Your name is ${WorldGenerator.residentName(state)}."
-        val rules = mandatoryLayer(RULES_HEADER, ruleLines(state, format), PromptBudget.RULES_TOKENS, "rules", overflows)
+        val identity = ResidentVoice.frameText("Your name is ${WorldGenerator.residentName(state)}.", voice)
+        val rules = mandatoryLayer(
+            RULES_HEADER,
+            ResidentVoice.frameRules(ruleLines(state, format), voice),
+            PromptBudget.RULES_TOKENS,
+            "rules",
+            overflows,
+        )
         val journal = selectJournalLayer(state, ownJournal, overflows)
-        val stateText = mandatoryLayer(NOW_HEADER, nowLines(state), PromptBudget.STATE_TOKENS, "state", overflows)
-        val alerts = alertsLayer(state)
+        val stateText = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
+        val alerts = alertsLayer(state, voice)
         val layers = LinkedHashMap<String, String>()
         layers["identity"] = identity
         layers["rules"] = rules
         layers["journal"] = journal
         layers["state"] = stateText
         layers["alerts"] = alerts
-        if (format == ResidentActionFormat.FUZZY_TEXT) layers["action"] = fuzzyActionLayer()
+        if (format == ResidentActionFormat.FUZZY_TEXT) {
+            layers["action"] = ResidentVoice.frameText(fuzzyActionLayer(), voice)
+        }
         val text = compose(layers, callLine = format == ResidentActionFormat.NATIVE_TOOL_CALLS)
         return ConversationFrame(
             kind = FrameKind.SEED,
@@ -134,13 +147,22 @@ object ResidentPrompts {
             layerTokens = tokenMap(layers),
             totalTokens = PromptBudget.estimate(text),
             budgetOverflows = overflows.toList(),
+            triggerText = ResidentVoice.trigger(voice, recordedName(state)),
         )
     }
 
     /** Environment update: only the result of the last reply and new threshold alerts. */
-    fun buildEnvironmentUpdate(state: WorldState): EnvironmentUpdate {
-        val result = state.resident.pendingResult.trim()
-        val alerts = state.resident.pendingAlerts.map { it.trim() }.filter { it.isNotEmpty() }
+    fun buildEnvironmentUpdate(
+        state: WorldState,
+        voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
+    ): EnvironmentUpdate {
+        val recorded = recordedName(state)
+        val rawResult = state.resident.pendingResult.trim()
+        val result = if (rawResult.isEmpty()) "" else ResidentVoice.residentText(rawResult, voice, recorded)
+        val alerts = state.resident.pendingAlerts
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { ResidentVoice.residentText(it, voice, recorded) }
         val layers = LinkedHashMap<String, String>()
         layers["result"] = if (result.isEmpty()) "$RESULT_HEADER\n(none)" else "$RESULT_HEADER\n$result"
         layers["alerts"] = if (alerts.isEmpty()) "" else (listOf(ALERTS_HEADER) + alerts.map { "- $it" }).joinToString("\n")
@@ -160,15 +182,22 @@ object ResidentPrompts {
         ownJournal: List<JournalEntry>,
         history: List<PromptHistoryEntry> = emptyList(),
         format: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
+        voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ): ConversationFrame {
         val overflows = ArrayList<String>()
-        val rules = mandatoryLayer(RULES_HEADER, ruleLines(state, format), PromptBudget.RULES_TOKENS, "rules", overflows)
+        val rules = mandatoryLayer(
+            RULES_HEADER,
+            ResidentVoice.frameRules(ruleLines(state, format), voice),
+            PromptBudget.RULES_TOKENS,
+            "rules",
+            overflows,
+        )
         val journal = selectJournalLayer(state, ownJournal, overflows)
-        val eventLines = eventsLines(state, history)
+        val eventLines = eventsLines(state, history, voice)
         val keptEvents = fitOptionalLines(EVENTS_HEADER, eventLines, PromptBudget.EVENTS_TOKENS)
         val events = if (keptEvents.isEmpty()) "" else (listOf(EVENTS_HEADER) + keptEvents).joinToString("\n")
-        val stateText = mandatoryLayer(NOW_HEADER, nowLines(state), PromptBudget.STATE_TOKENS, "state", overflows)
-        val alerts = alertsLayer(state)
+        val stateText = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
+        val alerts = alertsLayer(state, voice)
         val layers = LinkedHashMap<String, String>()
         layers["rules"] = rules
         layers["journal"] = journal
@@ -178,9 +207,9 @@ object ResidentPrompts {
         val text = buildString {
             appendLine(compose(layers, callLine = false))
             appendLine()
-            appendLine(JOURNAL_QUESTION)
+            appendLine(ResidentVoice.journalQuestion(voice))
             if (format == ResidentActionFormat.FUZZY_TEXT) {
-                append(FUZZY_JOURNAL_LINE)
+                append(ResidentVoice.frameText(FUZZY_JOURNAL_LINE, voice))
             } else {
                 append(CALL_TOOL_LINE)
             }
@@ -191,6 +220,7 @@ object ResidentPrompts {
             layerTokens = tokenMap(layers),
             totalTokens = PromptBudget.estimate(text),
             budgetOverflows = overflows.toList(),
+            triggerText = ResidentVoice.trigger(voice, recordedName(state)),
         )
     }
 
@@ -236,14 +266,19 @@ object ResidentPrompts {
         return rules
     }
 
+    private fun recordedName(state: WorldState): String = state.resident.name.trim()
+
     /** Current activity and active threshold alerts for a seed/compression frame. */
-    private fun nowLines(state: WorldState): List<String> {
+    private fun nowLines(state: WorldState, voice: ResidentUpdateVoice): List<String> {
         val activity = WorldRules.activityLine(state) ?: "You are not in the middle of anything."
-        return listOf("- $activity")
+        return listOf("- ${ResidentVoice.frameText(activity, voice)}")
     }
 
-    private fun alertsLayer(state: WorldState): String {
-        val alerts = state.resident.pendingAlerts.map { it.trim() }.filter { it.isNotEmpty() }
+    private fun alertsLayer(state: WorldState, voice: ResidentUpdateVoice): String {
+        val alerts = state.resident.pendingAlerts
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { ResidentVoice.frameText(it, voice) }
         if (alerts.isEmpty()) return ""
         return (listOf(ALERTS_HEADER) + alerts.map { "- $it" }).joinToString("\n")
     }
@@ -253,7 +288,11 @@ object ResidentPrompts {
      * changes, and collapse/wake facts. No timestamps or day numbers. Detail fades after the
      * journal entry because the next seed frame does not contain this layer.
      */
-    private fun eventsLines(state: WorldState, history: List<PromptHistoryEntry>): List<String> {
+    private fun eventsLines(
+        state: WorldState,
+        history: List<PromptHistoryEntry>,
+        voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
+    ): List<String> {
         val lastCompression = state.resident.lastCompressionSlot
         val maxTurns = state.body.eventMaxTurns.coerceAtLeast(1)
         val actions = history
@@ -314,7 +353,10 @@ object ResidentPrompts {
         }
 
         val ordered = events.sortedWith(compareBy({ it.first }, { it.third }))
-        return ordered.map { (_, text, _) -> "- ${cleanLine(text, 180)}" }
+        return ordered.map { (_, text, _) ->
+            val line = cleanLine(text, 180)
+            "- ${ResidentVoice.frameText(line, voice)}"
+        }
     }
 
     private fun bodyOnlyLines(energy: Int, hunger: Int, health: Int, state: WorldState): List<String> {

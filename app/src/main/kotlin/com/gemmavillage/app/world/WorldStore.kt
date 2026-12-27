@@ -97,6 +97,7 @@ class WorldDb(context: Context, name: String) : SQLiteOpenHelper(context.applica
                     model_sha256 TEXT NOT NULL,
                     backend TEXT NOT NULL,
                     action_format TEXT NOT NULL,
+                    update_voice TEXT NOT NULL DEFAULT 'SECOND_PERSON',
                     created_at INTEGER NOT NULL,
                     temperature REAL NOT NULL DEFAULT 0.8,
                     top_p REAL NOT NULL DEFAULT 0.95,
@@ -207,6 +208,7 @@ class WorldDb(context: Context, name: String) : SQLiteOpenHelper(context.applica
                 "action_max_output INTEGER NOT NULL DEFAULT 1024",
                 "journal_max_output INTEGER NOT NULL DEFAULT 1280",
                 "reply_delay_ms INTEGER NOT NULL DEFAULT 5000",
+                "update_voice TEXT NOT NULL DEFAULT 'SECOND_PERSON'",
             )
             val existing = HashSet<String>()
             db.rawQuery("PRAGMA table_info(world_meta)", null).use { c ->

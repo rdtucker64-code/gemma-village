@@ -17,6 +17,7 @@ import com.gemmavillage.core.world.InterventionKind
 import com.gemmavillage.core.world.InterventionRecord
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.ResidentActionFormat
+import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldBackup
 import com.gemmavillage.core.world.WorldClock
@@ -60,6 +61,7 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         nowMs: Long,
         settings: ModelRunSettings = ModelRunSettings(),
         replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
+        updateVoice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ): WorldRecord {
         if (kind == WorldKind.LIVING) {
             require(speed == WorldSpeed.NORMAL) { "Living worlds use the normal 15-minute turn clock." }
@@ -73,7 +75,10 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         val db = helper.writableDatabase
         // Only the disposable test database is altered here. An existing living-world database
         // is never migrated on open; it reads the default pacing without a schema change.
-        if (kind == WorldKind.TEST) ensureReplyDelayColumn(db)
+        if (kind == WorldKind.TEST) {
+            ensureReplyDelayColumn(db)
+            ensureUpdateVoiceColumn(db)
+        }
         db.beginTransaction()
         try {
             for (table in listOf("journals", "turns", "chain_of_thought", "tool_calls", "round_details", "interventions")) {
@@ -94,6 +99,7 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                 put("model_sha256", model.sha256)
                 put("backend", backend.name)
                 put("action_format", format.name)
+                put("update_voice", updateVoice.name)
                 put("created_at", nowMs)
                 put("temperature", effective.temperature)
                 put("top_p", effective.topP)
@@ -116,11 +122,13 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
     fun record(): WorldRecord? {
         val db = helper.readableDatabase
         val hasReplyDelay = columnExists(db, "world_meta", "reply_delay_ms")
+        val hasUpdateVoice = columnExists(db, "world_meta", "update_voice")
         val replyDelayColumn = if (hasReplyDelay) ", reply_delay_ms" else ""
+        val updateVoiceColumn = if (hasUpdateVoice) ", update_voice" else ""
         val meta = db.rawQuery(
             "SELECT kind, speed, paused, stopped, next_slot_due, last_slot, model_id, model_sha256, backend, action_format, created_at, " +
                 "temperature, top_p, top_k, context_tokens, thinking_budget, action_max_output, journal_max_output" +
-                replyDelayColumn + " FROM world_meta WHERE id = ? AND kind = ?",
+                replyDelayColumn + updateVoiceColumn + " FROM world_meta WHERE id = ? AND kind = ?",
             arrayOf(worldId, kind.name),
         ).use { c ->
             if (!c.moveToFirst()) return null
@@ -147,6 +155,11 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                     journalMaxOutputTokens = c.getInt(17),
                 ),
                 replyDelayMs = if (hasReplyDelay) c.getLong(18) else WorldClock.DEFAULT_REPLY_DELAY_MS,
+                updateVoice = if (hasUpdateVoice) {
+                    c.getString(if (hasReplyDelay) 19 else 18)
+                } else {
+                    ResidentUpdateVoice.SECOND_PERSON.name
+                },
             )
         }
         val row = db.rawQuery("SELECT json, state_hash FROM world_state WHERE id = ?", arrayOf(worldId)).use { c ->
@@ -709,6 +722,13 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
     private fun ensureReplyDelayColumn(db: SQLiteDatabase) {
         if (!columnExists(db, "world_meta", "reply_delay_ms")) {
             db.execSQL("ALTER TABLE world_meta ADD COLUMN reply_delay_ms INTEGER NOT NULL DEFAULT 5000")
+        }
+    }
+
+    /** Test worlds are disposable, so their old table can gain the locked update-voice column. */
+    private fun ensureUpdateVoiceColumn(db: SQLiteDatabase) {
+        if (!columnExists(db, "world_meta", "update_voice")) {
+            db.execSQL("ALTER TABLE world_meta ADD COLUMN update_voice TEXT NOT NULL DEFAULT 'SECOND_PERSON'")
         }
     }
 

@@ -50,6 +50,15 @@ Round 9 fuzzy-text action format:
 - The whole reply is still saved verbatim. Each attempt block logs a `Fuzzy parse:` line with the parsed action, verb, matched words, target, count, confidence, and reason.
 - Scripted comparison run on a TEST world (seed 7, thinking ON budget 512 in both modes, same settings, 41 scripted replies): native completed 39 rounds with 2 failed narration-only rounds, 39 valid actions (95.1%), 3 refusals, 1 compression; fuzzy completed 41 rounds with 0 failed rounds, 38 valid actions (92.7%), 5 refusals, 1 compression. Report with sample seed frames and exact frame differences: `dist/round9-fuzzy-comparison.txt`.
 
+Round 10 update voice:
+
+- World creation has an update-voice choice: `Second person` (default), `Name-addressed`, or `First-person sensation`. The choice is locked at creation and stored in `world_meta.update_voice`, in the world record/backup, and in the run-log header. Existing worlds and unknown stored values default to second person. Version `0.2.5-round10-voice` (`versionCode = 7`).
+- `Second person` keeps the current wording: `You take 1 stone. Your stomach feels hollow.` Trigger: `You are awake.`
+- `Name-addressed` prefixes each resident-facing result or alert block with the recorded resident name: `Calla — you take 2 berries from the berry bush.` / `- Calla — your stomach feels empty.` The trigger becomes `Calla, you are awake.` Seed and compression frames stay unchanged. A blank recorded name falls back to second person (no prefix, trigger `You are awake.`).
+- `First-person sensation` rewrites resident-facing text as her own experience: `I take 2 berries from the berry bush.` / `My stomach feels empty.` Look results use `WHERE I AM`, `I am in a dry shelter in a meadow.`, `WHAT I SEE`, and `I see a berry bush at my feet...`; empty look uses `I see nothing.` Trigger: `I am awake.` Compression question: `What happened, and what do I want to remember?` The journal honesty line (`Other residents cannot read your journal. Someone outside this place can.`) stays exact, and journal entry text is never transformed.
+- The voice is applied in both native and fuzzy modes to every environment update, alert, look/check result, refusal, wake message, trigger, and the dynamic seed/compression layers (identity, rules, NOW, ALERTS, EVENTS, HOW YOU ACT / compression ending). No new instructions, goals, or role text are added; the voice changes wording only. The observer log keeps its own voice (world results, body stats, perception summary) and its header records the world voice.
+- Scripted comparison run on a TEST world (seed 7, thinking ON budget 512, native tool calls, same settings, 11 replies, initial hunger 49 so an alert fires inside the first three updates): all three voices complete 11 rounds with 0 failures, 1 refusal, 1 information reply, 1 compression, and the same final state (slot 15, energy 100, hunger 40, 8 updates). No first-person line keeps a second-person pronoun except the protected honesty line. Report with seed frames and first three updates per voice: `dist/round10-update-voice-comparison.txt`.
+
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 
 ## Build and test
@@ -60,7 +69,7 @@ Requires JDK 17 and Android SDK 36.
 JAVA_HOME=/path/to/jdk17 ANDROID_HOME=/path/to/android-sdk ./gradlew :core:test :app:assembleDebug
 ```
 
-148 core JVM tests pass. Round 9 adds parser tests for synonyms, targets, counts, multi-action first-verb, no-verb/low-confidence refusal timing, and fuzzy journal text, plus fuzzy frame/header/diagnostics tests and the scripted two-mode comparison run. The Phase 1 exit test is a core JVM simulation on a TEST world (seed 7) with a scripted resident and text-form tool calls. The adapter diagnostics and retry-rebuild tests run on TEST worlds and scripted sessions; a scripted run forces two mid-window failures and proves each rebuilt conversation carries her prior tool calls and the run continues. The real LiteRT-LM empty-reply failure was not reproduced on Linux because the runtime and model file need the phone. One live test-world run with this build should capture the full callback sequence, roles, tokens, and sampler values for diagnosis.
+164 core JVM tests pass. Round 10 adds voice transformation tests for update, alert, look, refusal, wake, trigger, and compression, native/fuzzy turn-loop voice delivery, metadata/backup voice persistence, run-log header voice and observer-voice checks, and the scripted three-voice comparison run. Round 9 adds parser tests for synonyms, targets, counts, multi-action first-verb, no-verb/low-confidence refusal timing, and fuzzy journal text, plus fuzzy frame/header/diagnostics tests and the scripted two-mode comparison run. The Phase 1 exit test is a core JVM simulation on a TEST world (seed 7) with a scripted resident and text-form tool calls. The adapter diagnostics and retry-rebuild tests run on TEST worlds and scripted sessions; a scripted run forces two mid-window failures and proves each rebuilt conversation carries her prior tool calls and the run continues. The real LiteRT-LM empty-reply failure was not reproduced on Linux because the runtime and model file need the phone. One live test-world run with this build should capture the full callback sequence, roles, tokens, and sampler values for diagnosis.
 
 ## Documentation and artifacts
 
@@ -70,5 +79,6 @@ JAVA_HOME=/path/to/jdk17 ANDROID_HOME=/path/to/android-sdk ./gradlew :core:test 
 - `dist/gemma-village-phase1-prompt-journal.txt`: exact Day 1 21:00 journal prompt.
 - `dist/gemma-village-phase1-prompt-action-day2.txt`: Day 2 action prompt with journal memory.
 - `dist/round9-fuzzy-comparison.txt`: round 9 scripted TEST-world comparison, synonym table, and native vs fuzzy seed frame samples.
+- `dist/round10-update-voice-comparison.txt`: round 10 scripted TEST-world comparison, transformation rules, seed frames, and first three updates for all three update voices.
 
 APK builds are not committed to this repository (about 77 MB each). Build with `:app:assembleDebug`.
