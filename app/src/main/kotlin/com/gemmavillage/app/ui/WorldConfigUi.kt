@@ -585,7 +585,7 @@ fun AdvancedPromptPanel(
             value = prompts.seedFrameOverride,
             defaultText = defaultSeedFrameText,
             enabled = enabled,
-            supporting = "A custom value replaces the generated seed frame body. {name} becomes the resident name.",
+            supporting = "A custom value replaces the generated seed frame body. {name} becomes the resident name. {journal} is replaced by the journal layer; if omitted, the journal is appended after the override.",
             onSave = { onChange(prompts.copy(seedFrameOverride = it)) },
         )
         PreviewEditField(

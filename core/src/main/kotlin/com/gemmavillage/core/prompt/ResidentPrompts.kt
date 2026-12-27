@@ -57,7 +57,7 @@ data class EnvironmentUpdate(
 
 /** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "phase2b-round-2026-12-27.1"
+    const val VERSION = "phase2b-journal-seed-2026-12-27.1"
     const val RULES_TOKENS = 560
     const val JOURNAL_TOKENS = 760
     const val EVENTS_TOKENS = 760
@@ -131,14 +131,26 @@ object ResidentPrompts {
         val trigger = triggerText(state, voice, prompts)
         val override = prompts.seedOverrideText(WorldGenerator.residentName(state))
         if (override != null) {
+            // Prompt editing must never delete her memory: the journal layer is inserted at
+            // {journal} when present, otherwise appended after the custom override. Entries
+            // follow the same mechanical rule: newest two always, older by place then recency.
+            val journal = selectJournalLayer(state, ownJournal, overflows, voice)
             val layers = LinkedHashMap<String, String>()
-            layers["seed"] = override
+            val text = if (override.contains("{journal}")) {
+                val rendered = override.replace("{journal}", journal)
+                layers["seed"] = rendered
+                rendered
+            } else {
+                layers["seed"] = override
+                layers["journal"] = journal
+                (override.trimEnd() + "\n\n" + journal).trimEnd()
+            }
             return ConversationFrame(
                 kind = FrameKind.SEED,
-                text = override,
+                text = text,
                 layerTokens = tokenMap(layers),
-                totalTokens = PromptBudget.estimate(override),
-                budgetOverflows = emptyList(),
+                totalTokens = PromptBudget.estimate(text),
+                budgetOverflows = overflows.toList(),
                 triggerText = trigger,
             )
         }

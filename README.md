@@ -88,6 +88,11 @@ Phase 2B material and fire rules:
 - `check_body` above the first thresholds with no sensations says plainly `You aren't tired.` (`I am not tired.` in first person); below thresholds the sensation lines are unchanged.
 - Schema 3 to 4 migration never runs on a living world on load. `WorldSnapshot.decode` refuses schema-3 LIVING snapshots, TEST fixtures migrate on load, and explicit `WorldMigration.toV4(state, allowLiving = true)` is reserved for Ryan's explicit go. Seed 3 was not opened or migrated. Version `0.3.0-phase2b` (`versionCode = 13`). Sample and report: `dist/phase2b-sample.txt`, `dist/phase2b-report.md`.
 
+Journal seed fix (2026-12-27, `0.3.1-phase2b-journal-seed`, `versionCode = 14`):
+
+- A custom seed frame override always keeps the journal layer. `{journal}` is replaced in place by the journal layer; if the override has no `{journal}` placeholder, the journal layer is appended after the override. Prompt editing cannot remove her remembered entries. Selection is unchanged (newest 2 always, older by place relevance then recency, whole entries under `Earlier you wrote:`).
+- Regression test `JournalSeedRegressionTest` writes an entry on the compression turn and checks the next seed frame for 3 override modes x 2 action formats x 3 voices (18 runs, 432 action turns + 18 journal turns + 18 post-compression seed checks = 468 TurnLoop rounds). Core suite 210/210 passed. Sample: `dist/phase2b-journal-seed-fix-sample.txt`; report: `dist/phase2b-journal-seed-fix-report.md`.
+
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 
 ## Build and test

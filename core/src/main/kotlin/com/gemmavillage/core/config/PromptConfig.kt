@@ -10,7 +10,9 @@ import kotlinx.serialization.json.Json
  * saved as the app's new creation default or reset to factory defaults.
  *
  * - seedFrameOverride: non-blank text replaces the generated seed frame body (layers are not
- *   added). `{name}` is replaced by the recorded resident name.
+ *   added). `{name}` becomes the recorded resident name. `{journal}` is replaced by the
+ *   journal layer; when `{journal}` is absent, the journal layer is appended after the
+ *   override so prompt editing can never remove her journal memory.
  * - orderLine: replaces "Choose a tool to use." in native frames.
  * - journalQuestion: replaces the compression journal question (verbatim, all voices).
  * - journalHonestyLine: replaces the honesty line in the rules layer and is kept exact in

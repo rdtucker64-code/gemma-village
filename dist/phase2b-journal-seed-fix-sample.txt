@@ -1,0 +1,91 @@
+PHASE 2B JOURNAL SEED REGRESSION SAMPLE (TEST world, seed 7)
+Runs: 18 (3 override modes x 2 formats x 3 voices); post-compression seed frames checked: 18
+Action turns before compression per run: 24; total action turns: 432
+Every run wrote a journal entry on the compression turn and checked the next seed frame.
+
+=== SECOND_PERSON | NATIVE_TOOL_CALLS | override=none ===
+Your name is Calla.
+
+How things work
+Time passes because you act. Each action takes a while.
+Looking around, checking your body, checking your pack, or examining something takes no time unless repeated back-to-back.
+Effort uses energy. Walking costs more over distance; taking, eating, combining, placing, and putting things in the ground cost a little; resting restores a little. At zero energy those actions fail.
+Rest restores a little and then no more until you sleep. Rest and sleep work only when energy is low; when energy is high the body will not settle. Sleep is a long rest, and a rest when energy is spent becomes a long rest. Sleeping restores energy.
+Hunger grows while you are awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+You wrote down (other residents cannot read this)
+Earlier you wrote:
+- Today I gathered berries and rested. Memory NATIVE_TOOL_CALLS_SECOND_PERSON_none.
+
+Right now
+- You are not in the middle of anything.
+
+Choose a tool to use.
+
+=== NAME_ADDRESSED | NATIVE_TOOL_CALLS | override=none ===
+Your name is Calla.
+
+How things work
+Time passes because you act. Each action takes a while.
+Looking around, checking your body, checking your pack, or examining something takes no time unless repeated back-to-back.
+Effort uses energy. Walking costs more over distance; taking, eating, combining, placing, and putting things in the ground cost a little; resting restores a little. At zero energy those actions fail.
+Rest restores a little and then no more until you sleep. Rest and sleep work only when energy is low; when energy is high the body will not settle. Sleep is a long rest, and a rest when energy is spent becomes a long rest. Sleeping restores energy.
+Hunger grows while you are awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+You wrote down (other residents cannot read this)
+Earlier you wrote:
+- Today I gathered berries and rested. Memory NATIVE_TOOL_CALLS_NAME_ADDRESSED_none.
+
+Right now
+- You are not in the middle of anything.
+
+Choose a tool to use.
+
+=== FIRST_PERSON | NATIVE_TOOL_CALLS | override=none ===
+My name is Calla.
+
+How things work
+Time passes because I act. Each action takes a while.
+Looking around, checking my body, checking my pack, or examining something takes no time unless repeated back-to-back.
+Effort uses energy. Walking costs more over distance; taking, eating, combining, placing, and putting things in the ground cost a little; resting restores a little. At zero energy those actions fail.
+Rest restores a little and then no more until I sleep. Rest and sleep work only when energy is low; when energy is high the body will not settle. Sleep is a long rest, and a rest when energy is spent becomes a long rest. Sleeping restores energy.
+Hunger grows while I am awake. Eating food eases it.
+Rain makes walking and taking harder.
+Calling the same verb again continues an activity. Any other action ends it.
+Other residents cannot read your journal. Someone outside this place can.
+
+I wrote down (other residents cannot read this)
+Earlier you wrote:
+- Today I gathered berries and rested. Memory NATIVE_TOOL_CALLS_FIRST_PERSON_none.
+
+Right now
+- I am not in the middle of anything.
+
+Choose a tool to use.
+
+=== SECOND_PERSON | NATIVE_TOOL_CALLS | override=append ===
+A custom seed frame for Calla.
+
+You wrote down (other residents cannot read this)
+Earlier you wrote:
+- Today I gathered berries and rested. Memory NATIVE_TOOL_CALLS_SECOND_PERSON_append.
+
+=== NAME_ADDRESSED | NATIVE_TOOL_CALLS | override=append ===
+A custom seed frame for Calla.
+
+You wrote down (other residents cannot read this)
+Earlier you wrote:
+- Today I gathered berries and rested. Memory NATIVE_TOOL_CALLS_NAME_ADDRESSED_append.
+
+=== FIRST_PERSON | NATIVE_TOOL_CALLS | override=append ===
+A custom seed frame for Calla.
+
+I wrote down (other residents cannot read this)
+Earlier you wrote:
+- Today I gathered berries and rested. Memory NATIVE_TOOL_CALLS_FIRST_PERSON_append.

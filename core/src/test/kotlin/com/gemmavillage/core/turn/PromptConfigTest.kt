@@ -27,7 +27,10 @@ class PromptConfigTest {
     fun seedFrameOverrideReplacesTheSeedBodyAndUsesNamePlaceholder() {
         val state = worldWithPrompts(PromptConfig(seedFrameOverride = "Awake again, {name}.\nWait."))
         val frame = ResidentPrompts.buildSeedFrame(state, emptyList())
-        assertEquals("Awake again, Calla.\nWait.", frame.text)
+        assertEquals(
+            "Awake again, Calla.\nWait.\n\nYou wrote down (other residents cannot read this)\n(none)",
+            frame.text,
+        )
         assertEquals("You are awake.", frame.triggerText)
         // Compression frame is not replaced by the seed override.
         val compression = ResidentPrompts.buildCompressionFrame(state, emptyList())
