@@ -106,10 +106,11 @@ data class RunLogIntervention(
 )
 
 /**
- * Builds the plain-text test run log. One file, chronological rounds, metadata first, then every
- * round with timestamp, body stats, perception summary, prompt token counts by layer, raw model
- * output, finish reason, thinking/output token counts, attempts, chain of thought, tool call,
- * world result, journal entries, and warnings/loop flags. Journals and interventions follow.
+ * Builds the plain-text test run log for reading. One file, chronological rounds, metadata first,
+ * then section 3 with one compact line per turn, then section 4 with the full exact prompt at a
+ * seed or compression reseed and only the new environment update/alerts on later rounds, plus
+ * chain of thought, actual output/action, world-state change, duration, journals, and warnings.
+ * Adapter diagnostics and per-attempt plumbing stay in the database and are not exported.
  * The file starts with a UTF-8 byte order mark and uses ASCII "|" separators.
  */
 object RunLogExporter {
@@ -133,10 +134,7 @@ object RunLogExporter {
         val storedVoice = meta.updateVoice.ifBlank { ResidentUpdateVoice.SECOND_PERSON.name }
         val updateVoice = ResidentUpdateVoice.fromStored(storedVoice)
         appendLine("Update voice: $storedVoice (${updateVoice.label}) | ${updateVoice.description}")
-        appendLine(
-            "Rendered chat template text: not exposed by LiteRT-LM 0.21.0 | each Attempt logs the system instruction, " +
-                "replayed initial messages, exact outgoing message role and type, conversation roles, and token counts",
-        )
+        appendLine("Rendered chat template text: not exposed by LiteRT-LM 0.21.0")
         appendLine("Prompt version: ${meta.promptVersion.ifBlank { "(none)" }}")
         appendLine(
             "Thinking: " + (if (meta.thinkingEnabled) "enabled" else "disabled") +
@@ -156,11 +154,6 @@ object RunLogExporter {
         appendLine(
             "Conversation: one persistent conversation per resident | seed/system frame once per window | " +
                 "later replies add only result + new threshold alerts | compression resets the window",
-        )
-        appendLine(
-            "Adapter diagnostics: logged under each Attempt | raw LiteRT-LM stream chunks and callback timestamps, " +
-                "role sequence and engine token count before each generation, last ~50 tokens of context, and " +
-                "sampler/thinking/max-output values passed to the engine",
         )
         appendLine(
             "Reply pacing: ${WorldClock.replyDelayLabel(meta.replyDelayMs)} after each reply ends before the next prompt | " +
@@ -228,33 +221,22 @@ object RunLogExporter {
         } else {
             for (round in rounds.sortedBy { it.order }) {
                 appendLine("==== ROUND ${round.order} ====")
-                appendLine("Turn ID: ${round.turnId}")
-                appendLine("Timestamp: ${time(round.createdAtMs)}" + (round.completedAtMs?.let { " | finished ${time(it)}" } ?: ""))
+                if (isFailedRound(round)) {
+                    appendLine(failedRoundLine(round))
+                    continue
+                }
                 appendLine(
                     "Clock: ${WorldClock.clockLabel(round.slot)} (slot ${round.slot})" +
                         " | ${round.kind.lowercase()} | ${round.status}" +
-                        (round.endReason?.let { " | $it" } ?: ""),
+                        (round.endReason?.let { " | $it" } ?: "") +
+                        " | time advanced ${round.timeAdvancedMinutes} min",
                 )
-                appendLine("Looked around: ${if (round.calls.any { it.tool == "look_around" && it.applied }) "yes" else "no"}")
                 appendLine("Duration: ${round.durationMs} ms")
-                appendLine("Body: ${round.bodyStats.ifBlank { "(none)" }}")
-                appendLine("Perception: ${round.perceptionSummary.ifBlank { "(none)" }}")
                 appendLine(
-                    "Conversation: ${round.conversationMode.ifBlank { "(unknown)" }} | context seed ${round.contextSeedTokens} | " +
-                        "updates ${round.contextUpdateTokens} | replies ${round.contextReplyTokens} | " +
-                        "context total ${round.contextTotalTokens} | window replies ${round.windowReplies}",
+                    "Body: ${round.bodyStats.ifBlank { "(none)" }} | " +
+                        "Perception: ${round.perceptionSummary.ifBlank { "(none)" }}",
                 )
-                appendLine("Time advanced: ${round.timeAdvancedMinutes} in-world minutes")
                 if (!round.wakeReason.isNullOrBlank()) appendLine("Wake reason: ${oneLine(round.wakeReason)}")
-                if (round.promptLayerTokens.isNotEmpty() || round.promptTotalTokens > 0) {
-                    val known = listOf("rules", "journal", "events", "state", "result", "alerts", "action")
-                    val keys = known.filter { it in round.promptLayerTokens } +
-                        round.promptLayerTokens.keys.filter { it !in known }
-                    val layerText = keys.joinToString(" | ") { key -> "$key ${round.promptLayerTokens[key] ?: 0}" }
-                    appendLine("Message tokens: $layerText | total ${round.promptTotalTokens}")
-                }
-                appendLine("Finish reason: ${round.finishReason ?: "(none)"}")
-                appendLine("Tokens: thinking ${round.thinkingTokens} | output ${round.outputTokens}")
                 val promptLabel = when (round.conversationMode) {
                     "seed" -> "Prompt sent (seed system frame):"
                     "compression" -> "Prompt sent (compression system frame):"
@@ -266,29 +248,11 @@ object RunLogExporter {
                     appendLine(round.promptText)
                 }
                 if (round.triggerText.isNotBlank()) {
-                    if (actionFormat == ResidentActionFormat.FUZZY_TEXT) {
-                        appendLine("First message (role user, plain text): ${oneLine(round.triggerText)}")
-                    } else {
-                        appendLine("First tool message (role tool): ${triggerPayload(round.triggerText)}")
-                    }
-                }
-                val rawLine = when {
-                    round.rawOutput.isNotBlank() -> verbatim(round.rawOutput)
-                    round.attempts.isNotEmpty() ->
-                        "(adapter returned no raw output; see Attempts for finish reason, tokens, and errors)"
-                    else -> "(no model reply generated)"
-                }
-                appendLine("Raw model output: $rawLine")
-                val actual = round.modelText.takeIf { it.isNotBlank() } ?: round.rawOutput.ifBlank { "(none)" }
-                appendLine("Actual output: ${verbatim(actual)}")
-                if (round.attempts.isNotEmpty()) {
-                    appendLine("Attempts:")
-                    for (attempt in round.attempts) {
-                        for (line in attempt.lines()) appendLine("  $line")
-                    }
+                    appendLine("Trigger sent: ${oneLine(round.triggerText)}")
                 }
                 appendLine("Chain of thought: ${round.thought?.takeIf { it.isNotBlank() }?.let { verbatim(it) } ?: "(none recorded)"}")
-                if (round.modelText.isNotBlank()) appendLine("Model text: ${verbatim(round.modelText)}")
+                val actual = round.modelText.takeIf { it.isNotBlank() } ?: round.rawOutput.ifBlank { "(none)" }
+                appendLine("Actual output: ${verbatim(actual)}")
                 appendLine("World-state change / action taken:")
                 if (round.calls.isEmpty()) {
                     appendLine(RoundCardText.noActionLine(round.endReason, round.noActionReason))
@@ -299,19 +263,15 @@ object RunLogExporter {
                         if (!call.applied) appendLine(RoundCardText.refusedLine())
                     }
                 }
-                if (round.journalEntries.isEmpty()) {
-                    appendLine("Journal entries: (none this round)")
-                } else {
+                if (round.journalEntries.isNotEmpty()) {
                     appendLine("Journal entries:")
                     for (entry in round.journalEntries) appendLine("  - ${oneLine(entry)}")
                 }
-                if (round.warnings.isEmpty()) {
-                    appendLine("Warnings: (none)")
-                } else {
+                val readable = readableWarnings(round.warnings)
+                if (readable.isNotEmpty()) {
                     appendLine("Warnings / loop flags:")
-                    for (warning in round.warnings) appendLine("  - ${oneLine(warning)}")
+                    for (warning in readable) appendLine("  - ${oneLine(warning)}")
                 }
-                appendLine()
             }
         }
 
@@ -331,14 +291,12 @@ object RunLogExporter {
         val seedFrames = rounds.count { it.conversationMode == "seed" }
         val updateFrames = rounds.count { it.conversationMode == "update" }
         val compressionFrames = rounds.count { it.conversationMode == "compression" }
-        val maxContext = rounds.maxOfOrNull { it.contextTotalTokens } ?: 0
         val compressionEntries = rounds.filter { it.conversationMode == "compression" }.flatMap { it.journalEntries }.size
         val wakeCounts = rounds.mapNotNull { it.wakeReason?.takeIf { reason -> reason.isNotBlank() } }
             .groupingBy { it }.eachCount()
         appendLine("Thought mentions of \"the user\": $userMentions across ${thoughts.size} chain-of-thought lines")
         appendLine(
-            "Context tokens: max context total $maxContext | seed frames $seedFrames | updates $updateFrames | " +
-                "compression prompts $compressionFrames",
+            "Conversation frames: seed frames $seedFrames | updates $updateFrames | compression prompts $compressionFrames",
         )
         appendLine(
             "Wake reasons: " + if (wakeCounts.isEmpty()) "(none)" else wakeCounts.entries.joinToString(" | ") { "${it.key} x${it.value}" },
@@ -377,9 +335,31 @@ object RunLogExporter {
     /** Whole text, no truncation; keeps line breaks and ASCII-only separators. */
     private fun verbatim(text: String): String = text.replace('·', '|')
 
-    /** Exact tool-role environment payload sent as the first message after a system frame. */
-    private fun triggerPayload(text: String): String {
-        val escaped = text.replace("\\", "\\\\").replace("\"", "\\\"")
-        return "environment {\"value\":\"$escaped\"}"
+    private fun isFailedRound(round: RunLogRound): Boolean =
+        round.status.equals("FAILED", ignoreCase = true)
+
+    /** One plain line for a failed round: what failed and how many attempts were made. */
+    private fun failedRoundLine(round: RunLogRound): String {
+        val code = round.endReason?.takeIf { it.isNotBlank() } ?: "round_failed"
+        val plain = if (round.endReason.isNullOrBlank()) {
+            round.noActionReason?.takeIf { it.isNotBlank() } ?: "round failed"
+        } else {
+            RoundCardText.noActionLine(round.endReason, round.noActionReason).removePrefix("No action: ").trim()
+        }
+        return "Failed: $code | ${oneLine(plain)} | attempts ${round.attempts.size}"
+    }
+
+    /** Keep readable loop flags; drop per-attempt retry and role/sampler plumbing. */
+    private fun readableWarnings(warnings: List<String>): List<String> = warnings.filterNot { raw ->
+        val w = raw.trim().lowercase(Locale.US)
+        w.startsWith("attempt ") ||
+            w.startsWith("conversation role problem") ||
+            w.startsWith("role sequence") ||
+            w.startsWith("generation diagnostics") ||
+            w.startsWith("raw litert-lm") ||
+            w.startsWith("output budget exhausted") ||
+            w.contains("finish reason") ||
+            w.contains("thinking budget") ||
+            w.contains("retrying")
     }
 }

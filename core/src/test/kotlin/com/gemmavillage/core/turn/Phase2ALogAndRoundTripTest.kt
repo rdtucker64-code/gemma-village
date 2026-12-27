@@ -234,7 +234,8 @@ class Phase2ALogAndRoundTripTest {
         assertEquals(4L, state.slot)
         assertEquals("Nova", state.resident.name)
         assertEquals("Vigor", state.body.statName("energy", "Energy"))
-        assertEquals(77, state.resident.energy)
+        // Start 80; take at the dry shelter in rain costs 2 (no rain effort extra); rest adds 0.
+        assertEquals(78, state.resident.energy)
 
         // Locked: the config and body are unchanged by the run and survive save/reopen.
         assertEquals(initialConfigJson, state.config.toJson())
@@ -333,14 +334,17 @@ class Phase2ALogAndRoundTripTest {
         for (needle in listOf(
             "==== ROUND 1 ====", "Prompt sent (seed system frame):", "Pick one now.",
             "Chain of thought: I see a nightberry bush at my feet.",
-            "Actual output: I look around.", "Raw model output: I look around.",
+            "Actual output: I look around.",
             "World-state change / action taken:", "Action taken: look_around", "Duration: ",
-            "First tool message (role tool): environment {\"value\":\"Nova, you are awake.\"}",
+            "Trigger sent: Nova, you are awake.",
             "==== ROUND 2 ====", "Prompt sent (environment update):", "Result\nNova — Where you are\nYou are in a dry shelter in a grassland.",
             "==== ROUND 3 ====", "Result\nNova — you take 2 nightberries from the berry bush.",
             "Action taken: rest", "Prompt sent (environment update):\nResult\nNova — there is no place called \"moon\" that you know.",
         )) assertTrue("verbose missing <<$needle>>\n$verbose", verbose.contains(needle))
         assertTrue("Duration ms is shown", Regex("Duration: \\d+ ms").containsMatchIn(verbose))
+        for (absent in listOf("Attempt 1:", "Generation diagnostics", "Raw model output:", "Raw output:", "Role sequence", "thinking tokens", "context seed", "context total", "Message tokens:", "Finish reason:", "Tokens: thinking")) {
+            assertFalse("Diagnostic text must not be exported: $absent", verbose.contains(absent))
+        }
         // Exact prompt text appears only in the verbose section.
         val firstPrompt = rounds.first().promptText
         assertTrue(firstPrompt.isNotBlank())

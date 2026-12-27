@@ -102,8 +102,8 @@ data class BodyRuleConfig(
     val compressionBeforeSleepTurns: Int = 4,
     /** Maximum turns of detailed events kept in the events layer. */
     val eventMaxTurns: Int = 24,
-    /** Tiles the resident can see and know around their tile. */
-    val sightRadius: Int = 4,
+    /** Tiles the resident can see and know around their tile. Editable; default 15. */
+    val sightRadius: Int = 15,
     /** Take reaches nodes within this many tiles in each direction. */
     val takeReachTiles: Int = 1,
     val journalMaxChars: Int = 1200,

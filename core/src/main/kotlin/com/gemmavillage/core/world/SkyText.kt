@@ -26,26 +26,28 @@ object SkyText {
     fun weatherOnSkinLines(state: WorldState): List<String> {
         val weather = WorldWeather.weatherAt(state)
         val label = state.config.phenomena.labelFor(weather)
-        val atHome = state.isAtHome()
+        val rainLabel = state.config.phenomena.labelFor(Phenomenon.RAIN)
+        val cover = WeatherExposure.cover(state)
+        fun cap(text: String) = text.replaceFirstChar { it.uppercase() }
         return when (weather) {
             Phenomenon.CLEAR -> listOf("The air feels mild on your skin.")
             Phenomenon.WARM_DAY -> listOf("Warm air touches your skin.")
-            Phenomenon.RAIN -> if (atHome) {
-                listOf("${label.replaceFirstChar { it.uppercase() }} falls outside the dry shelter.")
-            } else {
-                listOf("You feel $label on your skin.")
+            Phenomenon.RAIN -> when (cover) {
+                WeatherExposure.Cover.SHELTER -> listOf("${cap(rainLabel)} falls outside the dry shelter.")
+                WeatherExposure.Cover.WOODS -> listOf("${cap(rainLabel)} falls through the branches.")
+                WeatherExposure.Cover.OPEN -> listOf("You feel $rainLabel on your skin.")
             }
-            Phenomenon.STORM -> if (atHome) {
-                listOf("Thunder rolls nearby and $label falls outside the dry shelter.")
-            } else {
-                listOf("Wind and $label beat on your skin.")
+            Phenomenon.STORM -> when (cover) {
+                WeatherExposure.Cover.SHELTER -> listOf("Thunder rolls nearby. ${cap(rainLabel)} falls outside the dry shelter.")
+                WeatherExposure.Cover.WOODS -> listOf("Thunder rolls nearby. ${cap(rainLabel)} falls through the branches.")
+                WeatherExposure.Cover.OPEN -> listOf("Wind and $rainLabel beat on your skin.")
             }
-            Phenomenon.SNOW -> if (atHome) {
-                listOf("${label.replaceFirstChar { it.uppercase() }} falls outside the dry shelter.")
-            } else {
-                listOf("You feel $label on your skin.")
+            Phenomenon.SNOW -> when (cover) {
+                WeatherExposure.Cover.SHELTER -> listOf("${cap(label)} falls outside the dry shelter.")
+                WeatherExposure.Cover.WOODS -> listOf("${cap(label)} falls through the branches.")
+                WeatherExposure.Cover.OPEN -> listOf("You feel $label on your skin.")
             }
-            Phenomenon.COLD_NIGHT -> if (atHome) {
+            Phenomenon.COLD_NIGHT -> if (cover == WeatherExposure.Cover.SHELTER) {
                 listOf("The night air outside the shelter is cold.")
             } else {
                 listOf("The $label air bites at your skin.")

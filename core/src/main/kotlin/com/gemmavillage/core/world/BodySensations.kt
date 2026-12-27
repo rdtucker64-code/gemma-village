@@ -140,12 +140,26 @@ object BodySensations {
     fun weatherLines(state: WorldState): List<String> {
         val weather = WorldWeather.weatherAt(state)
         val label = state.config.phenomena.labelFor(weather)
+        val rainLabel = state.config.phenomena.labelFor(Phenomenon.RAIN)
+        val cover = WeatherExposure.cover(state)
         val lines = ArrayList<String>()
         when (weather) {
-            Phenomenon.RAIN -> lines += "You feel $label on your skin."
-            Phenomenon.STORM -> lines += "You feel the $label around you."
-            Phenomenon.SNOW -> lines += "You feel $label on your skin."
-            Phenomenon.COLD_NIGHT -> if (!state.isAtHome()) lines += "The $label air bites at you."
+            Phenomenon.RAIN -> lines += when (cover) {
+                WeatherExposure.Cover.SHELTER -> "${rainLabel.replaceFirstChar { it.uppercase() }} falls outside the dry shelter."
+                WeatherExposure.Cover.WOODS -> "${rainLabel.replaceFirstChar { it.uppercase() }} falls through the branches."
+                WeatherExposure.Cover.OPEN -> "You feel $rainLabel on your skin."
+            }
+            Phenomenon.STORM -> lines += when (cover) {
+                WeatherExposure.Cover.SHELTER -> "Thunder rolls nearby."
+                WeatherExposure.Cover.WOODS -> "Thunder rolls nearby. ${rainLabel.replaceFirstChar { it.uppercase() }} falls through the branches."
+                WeatherExposure.Cover.OPEN -> "Wind and $rainLabel beat on your skin."
+            }
+            Phenomenon.SNOW -> lines += when (cover) {
+                WeatherExposure.Cover.SHELTER -> "${label.replaceFirstChar { it.uppercase() }} falls outside the dry shelter."
+                WeatherExposure.Cover.WOODS -> "${label.replaceFirstChar { it.uppercase() }} falls through the branches."
+                WeatherExposure.Cover.OPEN -> "You feel $label on your skin."
+            }
+            Phenomenon.COLD_NIGHT -> if (cover != WeatherExposure.Cover.SHELTER) lines += "The $label air bites at you."
             else -> Unit
         }
         return lines

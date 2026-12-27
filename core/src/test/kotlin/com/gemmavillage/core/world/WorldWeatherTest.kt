@@ -124,8 +124,10 @@ class WorldWeatherTest {
         assertEquals("rain", PlaceText.weatherLabel(plainState))
         assertEquals("falling water", PlaceText.weatherLabel(renamedState))
         assertFalse(PlaceText.weatherLabel(renamedState).contains("rain"))
-        assertTrue(BodySensations.weatherLines(renamedState).any { it.contains("You feel falling water on your skin.") })
-        assertTrue(BodySensations.weatherLines(plainState).any { it.contains("You feel rain on your skin.") })
+        val plainOpen = plainState.copy(resident = plainState.resident.copy(x = WorldGenerator.HOME_X + 1))
+        val renamedOpen = renamedState.copy(resident = renamedState.resident.copy(x = WorldGenerator.HOME_X + 1))
+        assertTrue(BodySensations.weatherLines(renamedOpen).any { it.contains("You feel falling water on your skin.") })
+        assertTrue(BodySensations.weatherLines(plainOpen).any { it.contains("You feel rain on your skin.") })
 
         val plainWalk = WorldRules.apply(plainState, TurnKind.ACTION, ActionCall("walk_to", mapOf("target" to "berry_bush_1")))
         val renamedWalk = WorldRules.apply(renamedState, TurnKind.ACTION, ActionCall("walk_to", mapOf("target" to "berry_bush_1")))

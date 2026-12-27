@@ -117,8 +117,11 @@ class BodySensationsTest {
         assertTrue(BodySensations.weatherLines(outside).contains("The cold night air bites at you."))
         val rainSlot = slotWith(7L, Phenomenon.RAIN)
         val rain = base.copy(slot = rainSlot)
-        assertTrue(BodySensations.weatherLines(rain).contains("You feel rain on your skin."))
-        val renamed = world(config = WorldConfig.DEFAULT.withPhenomenonLabel(Phenomenon.RAIN, "falling water")).copy(slot = rainSlot)
+        assertTrue(BodySensations.weatherLines(rain).contains("Rain falls outside the dry shelter."))
+        val rainOpen = rain.copy(resident = rain.resident.copy(x = rain.resident.x + 1))
+        assertTrue(BodySensations.weatherLines(rainOpen).contains("You feel rain on your skin."))
+        val renamedBase = world(config = WorldConfig.DEFAULT.withPhenomenonLabel(Phenomenon.RAIN, "falling water")).copy(slot = rainSlot)
+        val renamed = renamedBase.copy(resident = renamedBase.resident.copy(x = renamedBase.resident.x + 1))
         assertTrue(BodySensations.weatherLines(renamed).contains("You feel falling water on your skin."))
         assertFalse(BodySensations.weatherLines(renamed).contains("rain"))
     }

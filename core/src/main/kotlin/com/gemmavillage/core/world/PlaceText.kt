@@ -70,6 +70,26 @@ object PlaceText {
         else -> "a long walk"
     }
 
+    /** Look-result distance band. No tile counts: reach, 2-4, 5-9, 10-15. */
+    fun distanceBand(distance: Int): String = when {
+        distance <= 1 -> "at your feet"
+        distance <= 4 -> "a few steps away"
+        distance <= 9 -> "a short distance away"
+        else -> "further away"
+    }
+
+    /** Direction and look distance for a tile offset, such as "south-east, a short distance away". */
+    fun lookRelation(dx: Int, dy: Int): String {
+        val distance = max(abs(dx), abs(dy))
+        if (distance <= 1) return "at your feet"
+        return "${directionWord(dx, dy)}, ${distanceBand(distance)}"
+    }
+
+    private fun toward(dx: Int, dy: Int): String {
+        val relation = lookRelation(dx, dy)
+        return if (relation == "at your feet") relation else "to the $relation"
+    }
+
     fun terrainPhrase(terrain: Terrain): String = when (terrain) {
         Terrain.MEADOW -> "in a meadow"
         Terrain.WOODS -> "in the woods"
@@ -139,20 +159,25 @@ object PlaceText {
         val waterLabel = gen.terrainLabel(Terrain.WATER)
         val bridgeLabel = gen.terrainLabel(Terrain.BROKEN_BRIDGE)
         nearest[Terrain.WOODS]?.let { (_, pos) ->
-            val dir = direction(pos.x - resident.x, pos.y - resident.y)
-            if (terrain == Terrain.WOODS) lines += "The $woodsLabel open out to the $dir."
-            else lines += "${woodsLabel.replaceFirstChar { it.uppercase() }} begin to the $dir."
+            val where = toward(pos.x - resident.x, pos.y - resident.y)
+            if (terrain == Terrain.WOODS) lines += "The $woodsLabel open out $where."
+            else lines += "${woodsLabel.replaceFirstChar { it.uppercase() }} begin $where."
         }
         nearest[Terrain.SHORE]?.let { (_, pos) ->
-            if (terrain != Terrain.SHORE) lines += "The $shoreLabel lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
+            if (terrain != Terrain.SHORE) {
+                val where = toward(pos.x - resident.x, pos.y - resident.y)
+                lines += "The $shoreLabel lies $where."
+            }
         }
         nearest[Terrain.WATER]?.let { (_, pos) ->
             if (terrain != Terrain.SHORE && terrain != Terrain.WATER) {
-                lines += "${waterLabel.replaceFirstChar { it.uppercase() }} lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
+                val where = toward(pos.x - resident.x, pos.y - resident.y)
+                lines += "${waterLabel.replaceFirstChar { it.uppercase() }} lies $where."
             }
         }
         nearest[Terrain.BROKEN_BRIDGE]?.let { (_, pos) ->
-            lines += "The $bridgeLabel lies to the ${direction(pos.x - resident.x, pos.y - resident.y)}."
+            val where = toward(pos.x - resident.x, pos.y - resident.y)
+            lines += "The $bridgeLabel lies $where."
         }
         return lines
     }
@@ -162,14 +187,15 @@ object PlaceText {
         val dx = node.x - state.resident.x
         val dy = node.y - state.resident.y
         val distance = max(abs(dx), abs(dy))
-        val where = when {
-            distance <= 1 -> "at your feet"
-            else -> "${band(distance)} to the ${directionWord(dx, dy)}"
-        }
         val gen = state.config.generation
         val nodeLabel = gen.nodeLabel(node.kind)
         val article = if (nodeLabel.firstOrNull()?.lowercaseChar() in setOf('a', 'e', 'i', 'o', 'u')) "An" else "A"
-        return "$article $nodeLabel is $where, ${gen.nodeAmountWords(node.kind, node.amount)}. Its name is ${node.id}."
+        val where = if (distance <= 1) {
+            "is at your feet"
+        } else {
+            "${directionWord(dx, dy)}, ${distanceBand(distance)}"
+        }
+        return "$article $nodeLabel $where, ${gen.nodeAmountWords(node.kind, node.amount)}. Its name is ${node.id}."
     }
 
     fun weatherLabel(state: WorldState): String =

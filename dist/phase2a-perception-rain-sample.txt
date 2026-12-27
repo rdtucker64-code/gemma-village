@@ -1,0 +1,84 @@
+Perception + rain exposure sample (TEST world, seed 7, default config)
+Sight radius: 15 tiles (editable)
+
+== Distance bands (look lines, no tile counts) ==
+A berry bush is at your feet, with 5 berries. Its name is band_1.
+A berry bush east, a few steps away, with 5 berries. Its name is band_2.
+A berry bush east, a few steps away, with 5 berries. Its name is band_4.
+A berry bush east, a short distance away, with 5 berries. Its name is band_5.
+A berry bush east, a short distance away, with 5 berries. Its name is band_9.
+A berry bush east, further away, with 5 berries. Its name is band_10.
+A berry bush east, further away, with 5 berries. Its name is band_15.
+
+== Look result in rain: under shelter roof (home) ==
+Where you are
+You are in a dry shelter in a meadow.
+Woods begin to the west, a few steps away.
+Grey daylight shows under the rain.
+Rain falls outside the dry shelter.
+What you see
+- A berry bush is at your feet, with 5 berries. Its name is berry_bush_1.
+- A fiber plant is at your feet, with 5 handfuls of fiber. Its name is fiber_plant_1.
+- A loose stone is at your feet, with 5 stones. Its name is loose_stone_1.
+- A wood pile is at your feet, with 5 pieces of wood. Its name is wood_pile_1.
+- A fiber plant south-east, a few steps away, with 3 handfuls of fiber. Its name is fiber_plant_4.
+- A berry bush south-east, a few steps away, with 3 berries. Its name is berry_bush_3.
+- A wood pile north-west, a short distance away, with 3 pieces of wood. Its name is wood_pile_10.
+- A loose stone south-west, a short distance away, with 6 stones. Its name is loose_stone_3.
+- A berry bush north-east, a short distance away, with 6 berries. Its name is berry_bush_2.
+- A wood pile south-east, a short distance away, with 6 pieces of wood. Its name is wood_pile_2.
+- A wood pile south-east, a short distance away, with 4 pieces of wood. Its name is wood_pile_6.
+- A fiber plant south-east, a short distance away, with 4 handfuls of fiber. Its name is fiber_plant_2.
+
+== Look result in rain: in woods (tree cover) ==
+Where you are
+You are in the woods, a walk north-west of the shelter.
+The shore lies to the north, a few steps away.
+Water lies to the north-west, a few steps away.
+Grey daylight shows under the rain.
+Rain falls through the branches.
+What you see
+- A fiber plant is at your feet, with 6 handfuls of fiber. Its name is fiber_plant_8.
+- A berry bush east, a few steps away, with 6 berries. Its name is berry_bush_7.
+- A fiber plant south-west, a few steps away, with 3 handfuls of fiber. Its name is fiber_plant_6.
+- A loose stone south-west, a few steps away, with 3 stones. Its name is loose_stone_6.
+- A wood pile east, a few steps away, with 4 pieces of wood. Its name is wood_pile_4.
+- A berry bush south-east, a short distance away, with 3 berries. Its name is berry_bush_4.
+- A wood pile south-west, a short distance away, with 5 pieces of wood. Its name is wood_pile_7.
+- A wood pile south-west, a short distance away, with 4 pieces of wood. Its name is wood_pile_8.
+- A berry bush south-east, a short distance away, with 6 berries. Its name is berry_bush_8.
+- A loose stone south-west, a short distance away, with 4 stones. Its name is loose_stone_7.
+- A loose stone south-west, a short distance away, with 5 stones. Its name is loose_stone_8.
+- A berry bush south-west, further away, with 6 berries. Its name is berry_bush_6.
+
+== Look result in rain: open meadow ==
+Where you are
+You are in a meadow, just east of the shelter.
+Woods begin at your feet.
+The shore lies to the east, further away.
+Grey daylight shows under the rain.
+You feel rain on your skin.
+What you see
+- A berry bush is at your feet, with 5 berries. Its name is berry_bush_1.
+- A fiber plant south-west, a few steps away, with 5 handfuls of fiber. Its name is fiber_plant_1.
+- A loose stone north-west, a few steps away, with 5 stones. Its name is loose_stone_1.
+- A fiber plant south, a few steps away, with 3 handfuls of fiber. Its name is fiber_plant_4.
+- A wood pile west, a few steps away, with 5 pieces of wood. Its name is wood_pile_1.
+- A berry bush south-east, a few steps away, with 3 berries. Its name is berry_bush_3.
+- A wood pile north-west, a short distance away, with 3 pieces of wood. Its name is wood_pile_10.
+- A wood pile south-east, a short distance away, with 6 pieces of wood. Its name is wood_pile_2.
+- A berry bush north-east, a short distance away, with 6 berries. Its name is berry_bush_2.
+- A loose stone south-west, a short distance away, with 6 stones. Its name is loose_stone_3.
+- A wood pile south, a short distance away, with 4 pieces of wood. Its name is wood_pile_6.
+- A fiber plant south-east, a short distance away, with 4 handfuls of fiber. Its name is fiber_plant_2.
+
+== Cover threshold alerts ==
+Enter woods in rain: The rain no longer falls on your skin.
+Leave woods in rain: Rain falls on your skin.
+Enter shelter in rain: The rain no longer falls on your skin.
+Alerts when rain starts: shelter="Rain begins outside the shelter." | woods="Rain begins to fall through the branches." | open="Rain begins to fall on your skin."
+
+== One sleep turn in rain (base +4, outdoor -1, wet -2, hour-start wet health -1) ==
+Shelter: energy 30 -> 34, health 90 -> 90
+Woods: energy 30 -> 33, health 90 -> 90
+Open meadow: energy 30 -> 31, health 90 -> 89

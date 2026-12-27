@@ -559,8 +559,7 @@ object ResidentPrompts {
             nearby.joinToString(", ") { node ->
                 val dx = node.x - state.resident.x
                 val dy = node.y - state.resident.y
-                val distance = max(abs(dx), abs(dy))
-                val whereWord = if (distance <= 1) "at your feet" else PlaceText.directionWord(dx, dy)
+                val whereWord = PlaceText.lookRelation(dx, dy)
                 "${state.config.generation.nodeLabel(node.kind)} $whereWord (${node.id})"
             }
         }

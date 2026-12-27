@@ -49,6 +49,7 @@ object ResidentVoice {
     private val I_ARE = Regex("\\bI are\\b")
     private val I_WERE = Regex("\\bI were\\b")
     private val NODE_LINE = Regex("^(- )?(A|An) (.+?) is (.+?)\\. Its name is (.+?)\\.$")
+    private val NODE_LINE_BAND = Regex("^(- )?(A|An) (.+?) ([a-z]+(?:-[a-z]+)?), (.+?)\\. Its name is (.+?)\\.$")
     private val SECOND_PERSON_WORD = Regex("(?i)\\b(you|your|yours|yourself)\\b")
 
     /** Trigger for a fresh conversation window, in the locked voice. */
@@ -140,6 +141,16 @@ object ResidentVoice {
             val place = node.groupValues[4]
             val id = node.groupValues[5]
             return "${dash}I see $article $noun $place. Its name is $id."
+        }
+        val band = NODE_LINE_BAND.matchEntire(out)
+        if (band != null) {
+            val dash = band.groupValues[1]
+            val article = band.groupValues[2].lowercase(Locale.US)
+            val noun = band.groupValues[3]
+            val direction = band.groupValues[4]
+            val rest = band.groupValues[5]
+            val id = band.groupValues[6]
+            return "${dash}I see $article $noun $direction, $rest. Its name is $id."
         }
         return out
     }

@@ -67,12 +67,16 @@ object WorldRules {
     ): CallResult {
         if (!applied) return CallResult(original, false, text)
         var state = updated
-        val alerts = AlertRules.bodyAlerts(
+        val alerts = ArrayList<String>()
+        alerts += AlertRules.bodyAlerts(
             original.resident,
             updated.resident,
             updated.body,
             updated.config.body,
         )
+        if (original.resident.x != updated.resident.x || original.resident.y != updated.resident.y) {
+            alerts += AlertRules.coverAlerts(original, updated)
+        }
         if (alerts.isNotEmpty()) {
             state = state.copy(
                 resident = state.resident.copy(pendingAlerts = state.resident.pendingAlerts + alerts),
@@ -334,7 +338,7 @@ object WorldRules {
         var energy = resident.energy
         if (state.config.body.energyEnabled) {
             var cost = max(body.walkMinEnergy, moved * body.walkEnergyPerTile)
-            if (WorldWeather.weatherAt(state) == Phenomenon.RAIN) cost += body.rainEffortExtra
+            if (WeatherExposure.isExposedToRain(state, map)) cost += body.rainEffortExtra
             energy = (energy - cost).coerceAtLeast(0)
         }
         val arrived = moved == remainingBefore
@@ -381,7 +385,10 @@ object WorldRules {
         val reach = state.body.takeReachTiles
         val distance = max(abs(node.x - resident.x), abs(node.y - resident.y))
         if (distance > reach) {
-            return refuse(state, "The $rememberedLabel is $distance ${if (distance == 1) "step" else "steps"} away. It is out of reach.")
+            val dx = node.x - resident.x
+            val dy = node.y - resident.y
+            val where = PlaceText.lookRelation(dx, dy)
+            return refuse(state, "The $rememberedLabel is $where. It is out of reach.")
         }
         if (node.amount <= 0) {
             return refuse(state, "The $rememberedLabel has nothing left to take.")
@@ -394,7 +401,7 @@ object WorldRules {
 
         var energy = resident.energy
         if (state.config.body.energyEnabled) {
-            val rainExtra = if (WorldWeather.weatherAt(state) == Phenomenon.RAIN) state.body.rainEffortExtra else 0
+            val rainExtra = if (WeatherExposure.isExposedToRain(state)) state.body.rainEffortExtra else 0
             energy = (energy - state.body.takeEnergy - rainExtra).coerceAtLeast(0)
         }
         val updatedResident = clearActivity(resident).copy(
@@ -631,11 +638,12 @@ object WorldRules {
                 wakeReason = "sleep ended"
             } else {
                 if (sleepInterruptible && sleep.kind != SleepKind.COLLAPSE) {
+                    fun openToSky(): Boolean = WeatherExposure.cover(s, mapOf(s)) == WeatherExposure.Cover.OPEN
                     val reason = when {
                         externalInterruption != null -> externalInterruption
                         newWeather != oldWeather && newWeather == Phenomenon.STORM -> "thunder rolls nearby"
-                        newWeather != oldWeather && !s.isAtHome() && newWeather == Phenomenon.RAIN -> "rain touches your skin"
-                        newWeather != oldWeather && !s.isAtHome() && newWeather == Phenomenon.SNOW -> "snow touches your skin"
+                        newWeather != oldWeather && newWeather == Phenomenon.RAIN && openToSky() -> "rain touches your skin"
+                        newWeather != oldWeather && newWeather == Phenomenon.SNOW && openToSky() -> "snow touches your skin"
                         newWeather != oldWeather && !s.isAtHome() && newWeather == Phenomenon.COLD_NIGHT -> "cold air bites at your skin"
                         else -> null
                     }
@@ -660,11 +668,12 @@ object WorldRules {
                 }
                 if (resident.asleep) {
                     val atHome = s.isAtHome()
+                    val wetExposed = wet && WeatherExposure.cover(s, mapOf(s)) == WeatherExposure.Cover.OPEN
                     var recovery = body.longRestEnergyPerTurn
                     if (!atHome) {
                         recovery -= body.sleepExposedPenaltyPerTurn
                         if (cold) recovery -= (body.sleepColdPenaltyPerTurn * cfg.generation.coldEnergyMultiplier).roundToInt()
-                        if (wet) recovery -= (body.sleepWetPenaltyPerTurn * cfg.generation.wetEnergyMultiplier).roundToInt()
+                        if (wetExposed) recovery -= (body.sleepWetPenaltyPerTurn * cfg.generation.wetEnergyMultiplier).roundToInt()
                     }
                     recovery = recovery.coerceAtLeast(0)
                     if (cfg.body.hungerEnabled && resident.hunger >= body.hungerHighThreshold && recovery > 0) {
@@ -673,7 +682,7 @@ object WorldRules {
                     var energy = resident.energy
                     if (cfg.body.energyEnabled) energy = (energy + recovery).coerceAtMost(100)
                     var healthLoss = 0
-                    if (!atHome && (cold || wet) && WorldClock.isHourStart(newSlot)) {
+                    if (((!atHome && cold) || wetExposed) && WorldClock.isHourStart(newSlot)) {
                         healthLoss = body.sleepExposedHealthLossPerHour
                     }
                     val health = (resident.health - healthLoss).coerceAtLeast(body.healthFloor)
@@ -841,7 +850,9 @@ object WorldRules {
         parts += base
         if (reason == "long rest complete") parts += "The light has changed."
         if (delta != null) parts += delta
-        if (s.isAtHome().not() && (WorldWeather.weatherAt(s) in setOf(Phenomenon.RAIN, Phenomenon.STORM, Phenomenon.SNOW, Phenomenon.COLD_NIGHT))) {
+        if (WeatherExposure.cover(s, mapOf(s)) == WeatherExposure.Cover.OPEN &&
+            (WorldWeather.weatherAt(s) in setOf(Phenomenon.RAIN, Phenomenon.STORM, Phenomenon.SNOW, Phenomenon.COLD_NIGHT))
+        ) {
             parts += "The air is wet and cold."
         }
         val elapsed = ((s.slot - startSlot) * WorldClock.MINUTES_PER_TURN).toInt()

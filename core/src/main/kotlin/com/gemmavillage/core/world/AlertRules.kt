@@ -53,23 +53,61 @@ object AlertRules {
 
     fun weatherAlerts(before: Phenomenon, after: Phenomenon, state: WorldState): List<String> {
         if (before == after) return emptyList()
-        val atHome = state.isAtHome()
+        val cover = WeatherExposure.cover(state)
         val names = state.config.phenomena
         val rain = names.labelFor(Phenomenon.RAIN).replaceFirstChar { it.uppercase() }
         val snow = names.labelFor(Phenomenon.SNOW).replaceFirstChar { it.uppercase() }
         val cold = names.labelFor(Phenomenon.COLD_NIGHT)
         return when (after) {
             Phenomenon.RAIN -> listOf(
-                if (atHome) "$rain begins outside the shelter." else "$rain begins to fall on your skin.",
+                when (cover) {
+                    WeatherExposure.Cover.SHELTER -> "$rain begins outside the shelter."
+                    WeatherExposure.Cover.WOODS -> "$rain begins to fall through the branches."
+                    WeatherExposure.Cover.OPEN -> "$rain begins to fall on your skin."
+                },
             )
             Phenomenon.STORM -> listOf(
-                if (atHome) "Thunder rumbles nearby." else "$rain beats on your skin and thunder rumbles nearby.",
+                when (cover) {
+                    WeatherExposure.Cover.SHELTER -> "Thunder rumbles nearby."
+                    WeatherExposure.Cover.WOODS -> "Thunder rumbles nearby. $rain begins to fall through the branches."
+                    WeatherExposure.Cover.OPEN -> "$rain beats on your skin and thunder rumbles nearby."
+                },
             )
             Phenomenon.SNOW -> listOf(
-                if (atHome) "$snow begins to fall outside the shelter." else "$snow begins to settle on your skin.",
+                when (cover) {
+                    WeatherExposure.Cover.SHELTER -> "$snow begins to fall outside the shelter."
+                    WeatherExposure.Cover.WOODS -> "$snow begins to fall through the branches."
+                    WeatherExposure.Cover.OPEN -> "$snow begins to settle on your skin."
+                },
             )
-            Phenomenon.COLD_NIGHT -> if (atHome) emptyList() else listOf("The $cold air bites at you.")
+            Phenomenon.COLD_NIGHT -> if (cover == WeatherExposure.Cover.SHELTER) emptyList() else listOf("The $cold air bites at you.")
             else -> emptyList()
+        }
+    }
+
+    /**
+     * Cover threshold alert. Entering the shelter roof or woods during rain or snow stops rain
+     * or snow landing on her skin. Leaving cover into rain or snow starts it again. Same-cover
+     * moves produce no alert.
+     */
+    fun coverAlerts(before: WorldState, after: WorldState): List<String> {
+        val beforeCover = WeatherExposure.cover(before)
+        val afterCover = WeatherExposure.cover(after)
+        if (beforeCover == afterCover) return emptyList()
+        val weather = WorldWeather.weatherAt(after)
+        val names = after.config.phenomena
+        val label = when (weather) {
+            Phenomenon.RAIN -> names.labelFor(Phenomenon.RAIN)
+            Phenomenon.STORM -> names.labelFor(Phenomenon.RAIN)
+            Phenomenon.SNOW -> names.labelFor(Phenomenon.SNOW)
+            else -> return emptyList()
+        }
+        val mid = label.replaceFirstChar { it.lowercaseChar() }
+        val cap = label.replaceFirstChar { it.uppercase() }
+        return if (afterCover != WeatherExposure.Cover.OPEN) {
+            listOf("The $mid no longer falls on your skin.")
+        } else {
+            listOf("$cap falls on your skin.")
         }
     }
 
