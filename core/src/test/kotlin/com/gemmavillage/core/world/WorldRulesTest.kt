@@ -125,7 +125,9 @@ class WorldRulesTest {
         assertEquals("apply() does not advance time; TurnLoop owns flat time", state.slot, result.state.slot)
         assertTrue(result.resultText.contains("Where you are"))
         assertTrue(result.resultText.contains("You are in a dry shelter in a meadow."))
-        assertTrue(result.resultText.contains("Its name is berry_bush_1."))
+        assertTrue(result.resultText.contains("A bush at your feet."))
+        assertFalse("Phase 2B look has no internal ids", result.resultText.contains("berry_bush_1"))
+        assertFalse("Phase 2B look has no node counts", result.resultText.contains("with 5"))
         assertTrue(result.resultText.contains("What you see"))
         assertFalse(result.resultText.contains("You are carrying:"))
         assertFalse(result.resultText.contains("Your stomach"))
@@ -204,7 +206,7 @@ class WorldRulesTest {
         val walkHiddenBeforeLook = act(barren, "walk_to", "target" to "berry_bush_hidden")
         assertFalse(walkHiddenBeforeLook.applied)
         assertEquals(barren, walkHiddenBeforeLook.state)
-        assertTrue(walkHiddenBeforeLook.resultText.contains("that you know"))
+        assertTrue(walkHiddenBeforeLook.resultText.contains("do not know"))
     }
 
     @Test
@@ -627,7 +629,7 @@ class WorldRulesTest {
             assertNoClock(text)
         }
         val settled = state.copy(resident = state.resident.copy(hunger = 10, energy = 100, health = 90))
-        assertEquals("Nothing feels wrong.", act(settled, "check_body").resultText)
+        assertEquals("You aren't tired.", act(settled, "check_body").resultText)
         val hungry = act(state.copy(resident = state.resident.copy(hunger = 30)), "check_body").resultText
         assertTrue(hungry.contains("Your stomach feels hollow."))
         assertFalse(hungry.any { it.isDigit() })

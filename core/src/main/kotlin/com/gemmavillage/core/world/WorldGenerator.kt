@@ -156,17 +156,27 @@ object WorldGenerator {
             nodes.add(ResourceNode(nextId(kind), kind, x, y, amount))
         }
 
-        // Starter nodes one tile from home, within reach for the first turn.
-        add(NodeKind.BERRY_BUSH, HOME_X + 1, HOME_Y, 5)
-        add(NodeKind.DEAD_BRANCH, HOME_X - 1, HOME_Y, 5)
-        add(NodeKind.FIBER_PLANT, HOME_X, HOME_Y + 1, 5)
-        add(NodeKind.LOOSE_STONE, HOME_X, HOME_Y - 1, 5)
+        // Starter sources around the shelter clearing: every starting item and rank is reachable.
+        add(NodeKind.BERRY_BUSH, HOME_X + 1, HOME_Y, 8)
+        add(NodeKind.DEAD_BRANCH, HOME_X - 1, HOME_Y, 8)
+        add(NodeKind.FIBER_PLANT, HOME_X, HOME_Y + 1, 8)
+        add(NodeKind.LOOSE_STONE, HOME_X, HOME_Y - 1, 8)
+        add(NodeKind.SEED_HEADS, HOME_X + 1, HOME_Y + 1, 6)
+        add(NodeKind.ROCK, HOME_X - 1, HOME_Y - 1, 4)
+        add(NodeKind.FALLEN_LOG, HOME_X - 1, HOME_Y + 1, 3)
+        add(NodeKind.BOULDER, HOME_X + 1, HOME_Y - 1, 4)
+        add(NodeKind.STANDING_TREE, HOME_X + 2, HOME_Y, 4)
 
         val extra = mapOf(
             NodeKind.BERRY_BUSH to 7,
             NodeKind.DEAD_BRANCH to 9,
             NodeKind.FIBER_PLANT to 7,
             NodeKind.LOOSE_STONE to 7,
+            NodeKind.SEED_HEADS to 5,
+            NodeKind.ROCK to 5,
+            NodeKind.FALLEN_LOG to 5,
+            NodeKind.BOULDER to 3,
+            NodeKind.STANDING_TREE to 5,
         )
 
         for (kind in NodeKind.entries) {
@@ -186,9 +196,20 @@ object WorldGenerator {
                     NodeKind.DEAD_BRANCH -> terrain == Terrain.WOODS || terrain == Terrain.MEADOW
                     NodeKind.FIBER_PLANT -> terrain == Terrain.MEADOW
                     NodeKind.LOOSE_STONE -> terrain == Terrain.SHORE || terrain == Terrain.MEADOW
+                    NodeKind.SEED_HEADS -> terrain == Terrain.MEADOW
+                    NodeKind.ROCK -> terrain == Terrain.SHORE || terrain == Terrain.MEADOW
+                    NodeKind.FALLEN_LOG -> terrain == Terrain.WOODS || terrain == Terrain.MEADOW
+                    NodeKind.BOULDER -> terrain == Terrain.SHORE || terrain == Terrain.MEADOW
+                    NodeKind.STANDING_TREE -> terrain == Terrain.WOODS || terrain == Terrain.MEADOW
                 }
                 if (!preferred && attempts < 2400) continue
-                val amount = 3 + random.nextInt(4)
+                val amount = when (kind) {
+                    NodeKind.BOULDER, NodeKind.STANDING_TREE -> 4
+                    NodeKind.ROCK -> 3 + random.nextInt(3)
+                    NodeKind.FALLEN_LOG -> 2 + random.nextInt(3)
+                    NodeKind.SEED_HEADS -> 4 + random.nextInt(3)
+                    else -> 3 + random.nextInt(4)
+                }
                 add(kind, x, y, amount)
                 placed++
             }

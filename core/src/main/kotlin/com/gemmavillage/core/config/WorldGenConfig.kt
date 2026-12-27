@@ -1,5 +1,8 @@
 package com.gemmavillage.core.config
 
+import com.gemmavillage.core.world.ItemCatalog
+import com.gemmavillage.core.world.NodeKind
+import com.gemmavillage.core.world.TechTree
 import kotlinx.serialization.Serializable
 
 /**
@@ -23,21 +26,24 @@ data class ThingNames(val overrides: Map<String, String> = emptyMap()) {
 
     companion object {
         /** Stable label keys with their built-in defaults, in screen order. */
-        val EDITABLE_LABELS: List<Pair<String, String>> = listOf(
-            "item.berries" to "berries",
-            "item.wood" to "wood",
-            "item.fiber" to "fiber",
-            "item.stone" to "stone",
-            "node.berry_bush" to "berry bush",
-            "node.wood_pile" to "wood pile",
-            "node.fiber_plant" to "fiber plant",
-            "node.loose_stone" to "loose stone",
-            "terrain.meadow" to "meadow",
-            "terrain.woods" to "woods",
-            "terrain.shore" to "shore",
-            "terrain.water" to "water",
-            "terrain.broken_bridge" to "broken bridge",
-        )
+        val EDITABLE_LABELS: List<Pair<String, String>> = run {
+            val legacyItems = listOf(
+                "item.berries" to "berries",
+                "item.wood" to "wood",
+                "item.fiber" to "fiber",
+                "item.stone" to "stone",
+            )
+            val catalogItems = ItemCatalog.ALL.map { "item.${it.id}" to it.label }
+            val nodes = NodeKind.entries.map { "node.${it.idPrefix}" to it.label }
+            val terrains = listOf(
+                "terrain.meadow" to "meadow",
+                "terrain.woods" to "woods",
+                "terrain.shore" to "shore",
+                "terrain.water" to "water",
+                "terrain.broken_bridge" to "broken bridge",
+            )
+            (legacyItems + catalogItems + nodes + terrains).distinctBy { it.first }
+        }
     }
 }
 
@@ -54,7 +60,7 @@ enum class ItemSize(val label: String) {
 }
 
 /**
- * Item-size conditions. Stored in Phase 2A, enforced in Phase 2B:
+ * Item-size conditions enforced from Phase 2B:
  * - packCapacity: total size units the pack holds;
  * - carryLimit: most items carried at once;
  * - notTakeable: items of this size or larger cannot be taken.
@@ -72,29 +78,21 @@ data class SizeRules(
 }
 
 /**
- * What is safe to eat and the food values per item id. A missing map entry falls back to the
- * built-in rule: only berries are food, and their hunger/health values come from
- * [BodyRuleConfig.berryHungerDelta] / [BodyRuleConfig.berryHealthDelta]. An explicit map entry
- * overrides that fallback, so a world can mark another item edible or change any food value.
+ * Food values per item id. FoodConfig is the only source: there is no built-in berry fallback.
+ * New worlds default to berries 12 hunger/1 health and cooked berries 20 hunger/2 health.
+ * Cooked berries being more filling is a deliberately designed incentive, not neutral physics.
  */
 @Serializable
 data class FoodConfig(
-    val edible: Map<String, Boolean> = mapOf(
-        "berries" to true,
-        "wood" to false,
-        "fiber" to false,
-        "stone" to false,
-    ),
-    val hungerDelta: Map<String, Int> = emptyMap(),
-    val healthDelta: Map<String, Int> = emptyMap(),
+    val edible: Map<String, Boolean> = ItemCatalog.DEFAULT_EDIBLE,
+    val hungerDelta: Map<String, Int> = ItemCatalog.DEFAULT_HUNGER,
+    val healthDelta: Map<String, Int> = ItemCatalog.DEFAULT_HEALTH,
 ) {
-    fun isEdible(itemId: String): Boolean = edible[itemId] ?: (itemId == "berries")
+    fun isEdible(itemId: String): Boolean = edible[itemId] ?: false
 
-    fun hungerFor(itemId: String, body: BodyRuleConfig): Int =
-        hungerDelta[itemId] ?: if (itemId == "berries") body.berryHungerDelta else 0
+    fun hungerFor(itemId: String, body: BodyRuleConfig): Int = hungerDelta[itemId] ?: 0
 
-    fun healthFor(itemId: String, body: BodyRuleConfig): Int =
-        healthDelta[itemId] ?: if (itemId == "berries") body.berryHealthDelta else 0
+    fun healthFor(itemId: String, body: BodyRuleConfig): Int = healthDelta[itemId] ?: 0
 
     fun withEdible(itemId: String, value: Boolean): FoodConfig =
         copy(edible = edible + (itemId to value))
@@ -107,9 +105,7 @@ data class FoodConfig(
 }
 
 /**
- * Seeded weather frequencies as integer weights for day blocks and night blocks. Weights must
- * be non-negative and each block must have a positive total. Defaults reproduce the built-in
- * pick order and thresholds exactly (day 42/20/20/9/9, night 34/32/16/10/8).
+ * Seeded weather frequencies as integer weights for day blocks and night blocks.
  */
 @Serializable
 data class WeatherFrequencies(
@@ -138,7 +134,9 @@ data class WeatherFrequencies(
 
     fun summary(): String =
         "day " + DAY_ORDER.joinToString("/") { "${it.key} ${dayWeight(it)}" } +
-            " | night " + NIGHT_ORDER.joinToString("/") { "${it.key} ${nightWeight(it)}" }
+            " | night " + NIGHT_ORDER.joinToString("/") { "${it.key} ${nightWeight(it)}" } +
+            " // day order: " + DAY_ORDER.joinToString("/") { it.key } +
+            " | night order: " + NIGHT_ORDER.joinToString("/") { it.key }
 
     companion object {
         val DEFAULT_DAY: Map<String, Int> = mapOf(
@@ -162,39 +160,95 @@ data class WeatherFrequencies(
     }
 }
 
+/** Effort rounds and the deterministic loose-head slip chance. */
+@Serializable
+data class EffortRules(
+    /** Exact rounds per recipe id. Missing ids fall back to the TechTree default. */
+    val recipeRounds: Map<String, Int> = TechTree.BY_ID.mapValues { it.value.defaultRounds },
+    /** Seeded chance per use of a loose sharp-head stick (0.0 - 1.0). */
+    val slipChance: Double = 0.20,
+) {
+    init {
+        require(recipeRounds.values.all { it >= 1 }) { "Effort rounds must be positive." }
+        require(slipChance in 0.0..1.0) { "Slip chance must be 0..1." }
+    }
+}
+
+/** Generation and yield numbers that arrive with Phase 2B. */
+@Serializable
+data class EconomyRules(
+    val regrowthCap: Double = 10.0,
+    val treeLogYield: Int = 1,
+    val treeStickYield: Int = 2,
+    val seedGrowthHours: Double = 24.0,
+    val seedGrowthStages: Int = 4,
+    val pebblesFromRock: Int = 3,
+) {
+    init {
+        require(regrowthCap >= 0.0) { "Regrowth cap must not be negative." }
+        require(treeLogYield >= 1 && treeStickYield >= 0) { "Tree yields must be valid." }
+        require(seedGrowthHours > 0.0) { "Seed growth hours must be positive." }
+        require(seedGrowthStages >= 2) { "Seed growth stages must be at least two." }
+    }
+}
+
+/** Fire, smoke, sparks, and heat timing. Rounds are 15-minute action steps. */
+@Serializable
+data class FireRules(
+    val sparkRounds: Int = 2,
+    val smokeRounds: Int = 3,
+    val heatRounds: Int = 3,
+    val groundBurningRounds: Int = 4,
+    val fireStartRounds: Int = 8,
+    val fireMaxRounds: Int = 16,
+    val stickFuelRounds: Int = 2,
+    val bundleFuelRounds: Int = 4,
+    val logFuelRounds: Int = 6,
+    val rainLossPerRound: Int = 1,
+    val warmthRadius: Int = 2,
+    val cookingRounds: Int = 2,
+) {
+    init {
+        require(listOf(sparkRounds, smokeRounds, heatRounds, groundBurningRounds, fireStartRounds, fireMaxRounds, stickFuelRounds, bundleFuelRounds, logFuelRounds, rainLossPerRound, warmthRadius, cookingRounds).all { it >= 0 }) {
+            "Fire rules must not be negative."
+        }
+        require(fireStartRounds <= fireMaxRounds) { "Fire start rounds must fit under the fire cap." }
+    }
+
+    fun fuelRounds(itemId: String): Int = when (itemId) {
+        "fallen_stick", "burning_stick" -> stickFuelRounds
+        "stick_bundle" -> bundleFuelRounds
+        "fallen_log", "lashed_log" -> logFuelRounds
+        else -> 0
+    }
+}
+
 /**
- * World generation and world-rule parameters locked at world creation. Defaults equal the
- * values used before Phase 2A, except the new size/yield/depletion/regrowth/scarcity fields,
- * whose systems arrive in Phase 2B; those values are stored now and enforced in 2B.
+ * World generation and world-rule parameters locked at world creation. Defaults for 2B:
+ * yield 6, regrowth 1.0 per hour, depletion on, pack capacity 30, carry limit 20.
  */
 @Serializable
 data class WorldGenConfig(
     val names: ThingNames = ThingNames(),
     val food: FoodConfig = FoodConfig(),
     val weatherFrequencies: WeatherFrequencies = WeatherFrequencies(),
-    /** Stored in 2A, enforced in 2B: scales resource yield by (1 - scarcity). */
+    /** Scales resource yield by (1 - scarcity). */
     val resourceScarcity: Double = 0.0,
-    /** Stored in 2A, enforced in 2B: regrowth amount per in-world hour. */
-    val regrowthRate: Double = 0.0,
-    /** Stored in 2A, enforced in 2B: units yielded per take before scarcity. */
-    val yieldPerTake: Double = 1.0,
-    /** Stored in 2A, enforced in 2B: whether taking reduces a resource node. */
+    /** Regrowth amount per whole in-world hour. */
+    val regrowthRate: Double = 1.0,
+    /** Units yielded per take before scarcity. */
+    val yieldPerTake: Double = 6.0,
+    /** Whether taking reduces a resource node. */
     val depletionEnabled: Boolean = true,
-    /** Energy recovery penalty multiplier in cold weather outside home: 1.0, 1.5, or 2.0. */
     val coldEnergyMultiplier: Double = 1.0,
-    /** Energy recovery penalty multiplier in wet weather outside home: 1.0, 1.5, or 2.0. */
     val wetEnergyMultiplier: Double = 1.0,
-    /** In-world minutes one action reply advances. Must be 15, 30, 45, or 60. */
     val minutesPerActionReply: Int = 15,
-    /** Stored in 2A, enforced in 2B: size per item id. */
-    val itemSizes: Map<String, String> = mapOf(
-        "berries" to ItemSize.SMALL.name,
-        "wood" to ItemSize.MEDIUM.name,
-        "fiber" to ItemSize.SMALL.name,
-        "stone" to ItemSize.MEDIUM.name,
-    ),
-    /** Stored in 2A, enforced in 2B: pack capacity, carry limit, and not-takeable size. */
+    /** Stored size per item id. Missing ids use the ItemCatalog default. */
+    val itemSizes: Map<String, String> = ItemCatalog.ALL.associate { it.id to it.defaultSize.name },
     val sizeRules: SizeRules = SizeRules(),
+    val effort: EffortRules = EffortRules(),
+    val economy: EconomyRules = EconomyRules(),
+    val fire: FireRules = FireRules(),
 ) {
     init {
         require(resourceScarcity in 0.0..1.0) { "Resource scarcity must be 0..1." }
@@ -207,31 +261,51 @@ data class WorldGenConfig(
         }
     }
 
-    fun sizeOf(itemId: String): ItemSize = ItemSize.fromStored(itemSizes[itemId])
+    fun sizeOf(itemId: String): ItemSize =
+        itemSizes[itemId]?.let { ItemSize.fromStored(it) } ?: ItemCatalog.defaultSize(itemId)
 
     fun withSize(itemId: String, size: ItemSize): WorldGenConfig =
         copy(itemSizes = itemSizes + (itemId to size.name))
+
+    /** Effective whole-item yield after scarcity. */
+    fun effectiveYield(): Int = kotlin.math.floor(yieldPerTake * (1.0 - resourceScarcity) + 0.5).toInt().coerceAtLeast(0)
+
+    fun roundsFor(recipeId: String): Int = effort.recipeRounds[recipeId]?.coerceAtLeast(1) ?: TechTree.BY_ID[recipeId]?.defaultRounds ?: 1
 
     /** Full parameter summary for the run-log world parameters header. */
     fun summary(body: BodyRuleConfig = BodyRuleConfig()): String {
         val labels = ThingNames.EDITABLE_LABELS.joinToString(", ") { (key, default) ->
             "$key=${names.label(key, default)}"
         }
-        val foodText = listOf("berries", "wood", "fiber", "stone").joinToString(", ") { id ->
-            val h = food.hungerDelta[id] ?: if (id == "berries") body.berryHungerDelta else 0
-            val hp = food.healthDelta[id] ?: if (id == "berries") body.berryHealthDelta else 0
-            "$id edible=${food.isEdible(id)} hunger=$h health=$hp"
+        val foodIds = (listOf("berries", "wood", "fiber", "stone") + ItemCatalog.DEFAULT_EDIBLE.keys + food.edible.keys + food.hungerDelta.keys).distinct()
+        val foodText = foodIds.joinToString(", ") { id ->
+            "id=$id edible=${food.isEdible(id)} hunger=${food.hungerFor(id, body)} health=${food.healthFor(id, body)}"
         }
-        val sizes = listOf("berries", "wood", "fiber", "stone").joinToString(", ") { id ->
-            "$id ${sizeOf(id).label}"
+        val legacySizes = listOf("berries", "wood", "fiber", "stone").joinToString(", ") { id ->
+            val mapped = when (id) {
+                "wood" -> "fallen_stick"
+                "fiber" -> "fiber_strands"
+                "stone" -> "pebble"
+                else -> id
+            }
+            "$id ${sizeOf(mapped).label}"
         }
-        return "thing names: $labels || food: $foodText || weather weights: ${weatherFrequencies.summary()} || " +
+        val sizes = ItemCatalog.ALL.joinToString(", ") { def -> "${def.id} ${sizeOf(def.id).label}" }
+        val rounds = TechTree.RECIPES.joinToString(", ") { "${it.id}=${roundsFor(it.id)}" }
+        return "thing names: $labels || food: $foodText || cooked berries are a designed incentive (more filling than raw) || " +
+            "weather weights: ${weatherFrequencies.summary()} || " +
             "cold energy multiplier ${coldEnergyMultiplier}x, wet energy multiplier ${wetEnergyMultiplier}x || " +
             "minutes per action reply $minutesPerActionReply || " +
-            "stored for 2B: resource scarcity $resourceScarcity, regrowth rate $regrowthRate/hour, " +
-            "yield per take $yieldPerTake, depletion ${if (depletionEnabled) "on" else "off"}, " +
-            "item sizes [$sizes], pack capacity ${sizeRules.packCapacity}, carry limit ${sizeRules.carryLimit}, " +
-            "not-takeable ${sizeRules.notTakeable.label} and larger"
+            "phase 2B: resource scarcity $resourceScarcity, regrowth rate $regrowthRate/hour, " +
+            "yield per take $yieldPerTake, depletion ${if (depletionEnabled) "on" else "off"}, effective yield ${effectiveYield()}, " +
+            "item sizes [$sizes], legacy sizes [$legacySizes], pack capacity ${sizeRules.packCapacity}, carry limit ${sizeRules.carryLimit}, " +
+            "not-takeable ${sizeRules.notTakeable.label} and larger || " +
+            "effort rounds: $rounds | slip chance ${effort.slipChance} || " +
+            "economy: regrowth cap ${economy.regrowthCap}, tree logs ${economy.treeLogYield}, tree sticks ${economy.treeStickYield}, " +
+            "seed growth ${economy.seedGrowthHours}h in ${economy.seedGrowthStages} stages, pebbles from rock ${economy.pebblesFromRock} || " +
+            "fire: sparks ${fire.sparkRounds}, smoke ${fire.smokeRounds}, heat ${fire.heatRounds}, ground burning ${fire.groundBurningRounds}, " +
+            "fire start ${fire.fireStartRounds}, fire cap ${fire.fireMaxRounds}, fuel stick ${fire.stickFuelRounds}/bundle ${fire.bundleFuelRounds}/log ${fire.logFuelRounds}, " +
+            "rain loss ${fire.rainLossPerRound}/round, warmth radius ${fire.warmthRadius}, cooking ${fire.cookingRounds}"
     }
 
     companion object {

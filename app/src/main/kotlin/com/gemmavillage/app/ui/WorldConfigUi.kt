@@ -61,6 +61,7 @@ import com.gemmavillage.core.config.WeatherFrequencies
 import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.config.WorldGenConfig
 import com.gemmavillage.core.world.BodySensations
+import com.gemmavillage.core.world.ItemCatalog
 import com.gemmavillage.core.world.ItemKind
 import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.ResidentVoice
@@ -741,34 +742,35 @@ fun WorldGenerationPanel(
         }
         Text("What is safe to eat and food values", style = MaterialTheme.typography.labelLarge)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (item in ItemKind.entries) {
-                val edible = gen.food.isEdible(item.id)
+            for (def in ItemCatalog.ALL) {
+                val item = def.id
+                val edible = gen.food.isEdible(item)
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CompactSwitchRow(
-                        label = "${gen.itemLabel(item)} (${item.id}) safe to eat",
+                        label = "${gen.itemLabel(item)} ($item) safe to eat",
                         checked = edible,
                         enabled = enabled,
                     ) { on ->
-                        updateGen { gen.copy(food = gen.food.withEdible(item.id, on)) }
+                        updateGen { gen.copy(food = gen.food.withEdible(item, on)) }
                     }
                     if (edible) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CompactNumberField(
-                                label = "${item.id} hunger delta",
-                                value = gen.food.hungerFor(item.id, bodyConfig),
+                                label = "$item hunger delta",
+                                value = gen.food.hungerFor(item, bodyConfig),
                                 enabled = enabled,
                                 modifier = Modifier.width(100.dp),
                                 onChange = { value ->
-                                    updateGen { gen.copy(food = gen.food.withHunger(item.id, value)) }
+                                    updateGen { gen.copy(food = gen.food.withHunger(item, value)) }
                                 },
                             )
                             CompactNumberField(
-                                label = "${item.id} health delta",
-                                value = gen.food.healthFor(item.id, bodyConfig),
+                                label = "$item health delta",
+                                value = gen.food.healthFor(item, bodyConfig),
                                 enabled = enabled,
                                 modifier = Modifier.width(100.dp),
                                 onChange = { value ->
-                                    updateGen { gen.copy(food = gen.food.withHealth(item.id, value)) }
+                                    updateGen { gen.copy(food = gen.food.withHealth(item, value)) }
                                 },
                             )
                         }
@@ -845,12 +847,12 @@ fun WorldGenerationPanel(
             )
         }
         CompactSwitchRow(
-            label = "Depletion on take (stored for 2B)",
+            label = "Depletion on take",
             checked = gen.depletionEnabled,
             enabled = enabled,
         ) { on -> updateGen { gen.copy(depletionEnabled = on) } }
         ConfigSliderRow(
-            label = "Resource scarcity (stored for 2B)",
+            label = "Resource scarcity",
             valueText = String.format(Locale.US, "%.0f%%", gen.resourceScarcity * 100.0),
             value = (gen.resourceScarcity * 100.0).toFloat(),
             min = 0f,
@@ -859,7 +861,7 @@ fun WorldGenerationPanel(
             steps = 9,
         ) { raw -> updateGen { gen.copy(resourceScarcity = (raw.roundToInt() / 100.0)) } }
         ConfigSliderRow(
-            label = "Replenishment / regrowth rate per hour (stored for 2B)",
+            label = "Replenishment / regrowth rate per hour",
             valueText = String.format(Locale.US, "%.1f", gen.regrowthRate),
             value = gen.regrowthRate.toFloat(),
             min = 0f,
@@ -867,24 +869,25 @@ fun WorldGenerationPanel(
             enabled = enabled,
         ) { raw -> updateGen { gen.copy(regrowthRate = ((raw * 2f).roundToInt() / 2f).toDouble()) } }
         ConfigSliderRow(
-            label = "Yield per take (stored for 2B)",
+            label = "Yield per take",
             valueText = String.format(Locale.US, "%.1f", gen.yieldPerTake),
             value = gen.yieldPerTake.toFloat(),
             min = 0f,
-            max = 5f,
+            max = 10f,
             enabled = enabled,
         ) { raw -> updateGen { gen.copy(yieldPerTake = ((raw * 2f).roundToInt() / 2f).toDouble()) } }
         Text(
-            "Item sizes and size conditions (stored for 2B; enforced in Phase 2B)",
+            "Item sizes and size conditions (enforced in Phase 2B)",
             style = MaterialTheme.typography.labelLarge,
         )
-        for (item in ItemKind.entries) {
+        for (def in ItemCatalog.ALL) {
+            val item = def.id
             ChoiceRow(
-                label = "Item size · ${gen.itemLabel(item)} (${item.id})",
+                label = "Item size · ${gen.itemLabel(item)} ($item)",
                 options = ItemSize.entries.map { it.name to it.label },
-                selected = gen.sizeOf(item.id).name,
+                selected = gen.sizeOf(item).name,
                 enabled = enabled,
-            ) { selected -> updateGen { gen.withSize(item.id, ItemSize.fromStored(selected)) } }
+            ) { selected -> updateGen { gen.withSize(item, ItemSize.fromStored(selected)) } }
         }
         ChoiceRow(
             label = "Not-takeable size (this size and larger, 2B)",
@@ -910,7 +913,7 @@ fun WorldGenerationPanel(
         }
         Text(
             "Item sizes, pack capacity, carry limit, not-takeable, yield per take, depletion, scarcity, " +
-                "and regrowth are saved with the world now. Their systems arrive in Phase 2B and are not enforced in 2A.",
+                "and regrowth are saved with the world and enforced in Phase 2B. Cooked berries are more filling than raw berries as a designed incentive.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

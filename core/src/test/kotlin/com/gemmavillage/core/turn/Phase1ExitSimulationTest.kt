@@ -204,7 +204,7 @@ class Phase1ExitSimulationTest {
     private fun plannedAction(state: WorldState): ActionCall {
         val r = state.resident
         val bush = state.nodes.firstOrNull { it.id == "berry_bush_1" }
-        val berries = r.inventory["berries"] ?: 0
+        val berries = com.gemmavillage.core.world.CarryRules.carriedCount(state, "berries")
         val hour = WorldClock.hourOf(state.slot)
         return when {
             r.perception == null -> ActionCall("look_around", emptyMap())

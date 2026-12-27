@@ -20,7 +20,27 @@ object WorldSnapshot {
 
     fun encode(state: WorldState): String = json.encodeToString(WorldState.serializer(), state)
 
-    fun decode(text: String): WorldState = json.decodeFromString(WorldState.serializer(), text)
+    /** Decode without the migration gate, for explicit migration tools and tests only. */
+    fun decodeRaw(text: String): WorldState = json.decodeFromString(WorldState.serializer(), text)
+
+    /**
+     * Decode with the living-world migration gate. Schema-3 LIVING snapshots are refused and
+     * left untouched. Schema-3 TEST snapshots migrate on load under the repository rule.
+     */
+    fun decode(text: String): WorldState {
+        val root = json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
+        val schema = (root?.get("schemaVersion") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 3
+        val state = decodeRaw(text)
+        if (schema < 4 || state.schemaVersion < 4) {
+            if (state.kind == WorldKind.LIVING) {
+                throw WorldMigrationRequiredException(
+                    "Living world schema ${state.schemaVersion} was not migrated. Migration needs explicit approval.",
+                )
+            }
+            return WorldMigration.toV4(state, allowLiving = false)
+        }
+        return state
+    }
 
     fun encodeJournals(journals: List<JournalEntry>): String {
         val sorted = journals.sortedWith(compareBy({ it.worldId }, { it.residentId }, { it.day }, { it.slot }, { it.id }))

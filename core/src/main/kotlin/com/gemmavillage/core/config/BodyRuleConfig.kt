@@ -55,6 +55,12 @@ data class BodyRuleConfig(
     val walkMinEnergy: Int = 1,
     /** Energy cost of one take call. */
     val takeEnergy: Int = 2,
+    /** Energy cost of one accepted combine round (ingredients or tools). */
+    val combineEnergyPerRound: Int = 2,
+    /** Energy cost of one accepted place call. */
+    val placeEnergy: Int = 1,
+    /** Energy cost of one accepted put_in_ground call. */
+    val putInGroundEnergy: Int = 1,
     /** Energy cost of eating a carried item. */
     val eatEnergy: Int = 1,
     /** Extra energy added to walk and take in rain. */

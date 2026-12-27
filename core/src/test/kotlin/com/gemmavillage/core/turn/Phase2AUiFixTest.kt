@@ -180,8 +180,8 @@ class Phase2AUiFixTest {
 
         // Updates are first-person sensation text.
         assertTrue(session.updates[0].startsWith("Result\nWhere I am\nI am in a dry shelter in a meadow."))
-        assertTrue(session.updates[0].contains("- I see a berry bush "))
-        assertTrue(session.updates[1].startsWith("Result\nI take 2 berries from the berry bush."))
+        assertTrue(session.updates[0].contains("- I see a bush at my feet."))
+        assertTrue(session.updates[1].startsWith("Result\nI take from the bush. I add 6 berries to my pack."))
         assertTrue(session.updates[2].startsWith("Result\nI stay still. Nothing happens."))
         assertTrue(session.updates[2].contains("- My stomach feels empty."))
         assertTrue(

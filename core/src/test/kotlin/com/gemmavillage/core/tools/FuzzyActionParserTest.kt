@@ -131,14 +131,14 @@ class FuzzyActionParserTest {
     fun targetsResolveToKnownThingsShelterAndCarriedItems() {
         val state = looked()
         assertEquals("shelter", parse("I walk to the shelter.", state).action!!.arguments["target"])
-        assertEquals("berry_bush_1", parse("I walk to the berry bush.", state).action!!.arguments["target"])
-        assertEquals("berry_bush_2", parse("I walk to berry_bush_2.", state).action!!.arguments["target"])
-        assertEquals("loose_stone_1", parse("I take from the loose stone.", state).action!!.arguments["target"])
-        assertEquals("fiber_plant_1", parse("I take 2 fiber from the fiber plant.", state).action!!.arguments["target"])
-        assertEquals("wood_pile_1", parse("I grab two pieces of wood.", state).action!!.arguments["target"])
-        assertEquals("berry_bush_2", parse("I take 2 berries from berry bush 2.", state).action!!.arguments["target"])
+        assertEquals("bush", parse("I walk to the berry bush.", state).action!!.arguments["target"])
+        assertEquals("bush", parse("I walk to berry_bush_2.", state).action!!.arguments["target"])
+        assertEquals("loose stone", parse("I take from the loose stone.", state).action!!.arguments["target"])
+        assertEquals("fiber plant", parse("I take 2 fiber from the fiber plant.", state).action!!.arguments["target"])
+        assertEquals("pile of wood", parse("I grab two pieces of wood.", state).action!!.arguments["target"])
+        assertEquals("bush", parse("I take 2 berries from berry bush 2.", state).action!!.arguments["target"])
         assertEquals("berries", parse("I eat the berries.", state).action!!.arguments["item"])
-        assertEquals("wood", parse("I eat the wood.", state).action!!.arguments["item"])
+        assertEquals("fallen_stick", parse("I eat the wood.", state).action!!.arguments["item"])
 
         // Unknown place or missing target is low confidence, never an invented target.
         val moon = parse("I walk to the moon.", state)
@@ -160,14 +160,14 @@ class FuzzyActionParserTest {
         assertEquals("2", parse("I grab two pieces of wood.", state).action!!.arguments["count"])
         val indexed = parse("I take 2 berries from berry bush 2.", state)
         assertEquals("2", indexed.action!!.arguments["count"])
-        assertEquals("berry_bush_2", indexed.action!!.arguments["target"])
+        assertEquals("bush", indexed.action!!.arguments["target"])
         assertEquals("1", parse("I take one stone.", state).action!!.arguments["count"])
         val noCount = parse("I take a berry.", state)
         assertNull("No stated count leaves the default", noCount.action!!.arguments["count"])
         assertEquals("0", parse("I take 0 berries.", state).action!!.arguments["count"])
         val indexedOnly = parse("I take berries from berry bush 2.", state)
         assertNull("A node index is not a count", indexedOnly.action!!.arguments["count"])
-        assertEquals("berry_bush_2", indexedOnly.action!!.arguments["target"])
+        assertEquals("bush", indexedOnly.action!!.arguments["target"])
     }
 
     @Test
@@ -253,13 +253,14 @@ class FuzzyActionParserTest {
         assertEquals(0, rest.state.resident.consecutiveRefusals)
         assertTrue(rest.state.resident.pendingResult.startsWith("You rest a while."))
 
-        // The next no-verb reply is free again after the applied action.
+        // Phase 2B: writing in the journal is a normal action on action turns too.
         session.enqueue(textReply("I write in my journal."))
         val afterRest = runFuzzy(rest.state, session)
-        assertEquals("write_journal is not an action verb", TurnPolicy.END_CALL_REFUSED, afterRest.endReason)
-        assertEquals("Nothing happens.", afterRest.state.resident.pendingResult)
-        assertEquals(0, afterRest.timeAdvancedMinutes)
-        assertEquals(1, afterRest.state.resident.consecutiveRefusals)
+        assertEquals(TurnPolicy.END_ACTION_APPLIED, afterRest.endReason)
+        assertEquals("write_journal", afterRest.action!!.tool)
+        assertEquals("The journal entry is written.", afterRest.state.resident.pendingResult)
+        assertEquals(15, afterRest.timeAdvancedMinutes)
+        assertEquals(0, afterRest.state.resident.consecutiveRefusals)
         assertEquals(1, afterRest.attempts.size)
     }
 
@@ -322,7 +323,7 @@ class FuzzyActionParserTest {
             assertFalse("Fuzzy frame must not contain \"$forbidden\": ${frame.text}", lower.contains(forbidden))
         }
         assertTrue(frame.text.contains("How you act"))
-        assertTrue(frame.text.contains("look, check body, check pack, walk, take, eat, rest, sleep, do nothing"))
+        assertTrue(frame.text.contains("look, check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing"))
         assertFalse("Nap is absent from the fuzzy verb list", frame.text.contains("nap"))
         assertTrue(frame.text.contains("write journal: your reply is your journal entry, in plain words"))
         assertEquals(frame.text, outcome.promptSentText)

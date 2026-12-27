@@ -170,7 +170,14 @@ class FuzzyComparisonTest {
     )
 
     private fun runMode(format: ResidentActionFormat, script: List<Intent>): ModeResult {
-        var state = WorldGenerator.create("test_village", WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
+        // Round 9 compares action formats; a raised carry limit keeps the fixed script focused
+        // on parsing and wording instead of the Phase 2B pack limit tested elsewhere.
+        val config = com.gemmavillage.core.config.WorldConfig.DEFAULT.withGeneration(
+            com.gemmavillage.core.config.WorldGenConfig(
+                sizeRules = com.gemmavillage.core.config.SizeRules(packCapacity = 30, carryLimit = 40),
+            ),
+        )
+        var state = WorldGenerator.create("test_village", WorldKind.TEST, 7L, config, BodyRuleConfig(restRefusalAboveEnergy = 100))
         val session = ScriptedSession(format)
         val loop = TurnLoop()
         val journals = ArrayList<JournalEntry>()
@@ -265,14 +272,14 @@ class FuzzyComparisonTest {
         assertEquals("Native fails the two narration-only replies", 2, native.failedRounds)
         assertEquals("Native completes all other rounds", 39, native.roundsCompleted)
         assertEquals("Native valid actions include the impossible walk as a physics refusal", 39, native.validActions)
-        assertEquals("Native refusals: two empty-bush takes and the moon walk", 3, native.refusals)
+        assertEquals("Native refusals: the moon walk (berries regrow before the later takes)", 1, native.refusals)
         assertEquals(7, native.infoReplies)
         assertEquals("Native compression writes one journal entry", 1, native.compressions)
 
         assertEquals("Fuzzy never fails a reply", 0, fuzzy.failedRounds)
         assertEquals("Fuzzy completes every round, including Nothing happens replies", 41, fuzzy.roundsCompleted)
         assertEquals("Fuzzy valid actions exclude the low-confidence moon walk", 38, fuzzy.validActions)
-        assertEquals("Fuzzy refusals: two prose no-ops, the moon walk, and two empty-bush takes", 5, fuzzy.refusals)
+        assertEquals("Fuzzy refusals: two prose no-ops and the moon walk", 3, fuzzy.refusals)
         assertEquals(7, fuzzy.infoReplies)
         assertEquals("Fuzzy compression writes one journal entry", 1, fuzzy.compressions)
 

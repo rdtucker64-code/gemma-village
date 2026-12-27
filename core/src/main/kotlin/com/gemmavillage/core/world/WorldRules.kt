@@ -1,6 +1,7 @@
 package com.gemmavillage.core.world
 
 import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.ItemSize
 import com.gemmavillage.core.config.Phenomenon
 import com.gemmavillage.core.tools.V1Tools
 import java.util.Locale
@@ -23,10 +24,9 @@ data class CallResult(
     val endTurn: Boolean = false,
     /** True when the call was malformed, unknown, inactive in this turn, or missing arguments. */
     val invalid: Boolean = false,
+    /** Observer-only detail: recipe id, progress rounds, slip result, refusal reason. */
+    val observerDetail: String = "",
 )
-
-/** A resolved walk destination. */
-data class WalkTarget(val pos: TilePos, val label: String)
 
 data class SleepResult(
     val state: WorldState,
@@ -53,8 +53,8 @@ data class TimeResult(
 object WorldRules {
     fun mapOf(state: WorldState): WorldMap = WorldGenerator.map(state.seed)
 
-    private fun refuse(state: WorldState, text: String, invalid: Boolean = false): CallResult =
-        CallResult(state, false, text, invalid = invalid)
+    private fun refuse(state: WorldState, text: String, invalid: Boolean = false, observerDetail: String = ""): CallResult =
+        CallResult(state, false, text, invalid = invalid, observerDetail = observerDetail)
 
     private fun result(
         original: WorldState,
@@ -64,8 +64,9 @@ object WorldRules {
         applied: Boolean = true,
         journalEntry: JournalEntry? = null,
         endTurn: Boolean = false,
+        observerDetail: String = "",
     ): CallResult {
-        if (!applied) return CallResult(original, false, text)
+        if (!applied) return CallResult(original, false, text, observerDetail = observerDetail)
         var state = updated
         val alerts = ArrayList<String>()
         alerts += AlertRules.bodyAlerts(
@@ -95,6 +96,7 @@ object WorldRules {
             event = event,
             journalEntry = journalEntry,
             endTurn = endTurn,
+            observerDetail = observerDetail,
         )
     }
 
@@ -197,6 +199,7 @@ object WorldRules {
                 "look_around" -> handleLookAround(state)
                 "check_body" -> handleCheckBody(state)
                 "check_pack" -> handleCheckPack(state)
+                "examine" -> handleExamine(state, call)
                 else -> refuse(state, "Nothing happens. That act does nothing here.")
             }
         }
@@ -207,15 +210,19 @@ object WorldRules {
             "walk_to" -> handleWalkTo(state, call)
             "take" -> handleTake(state, call)
             "eat" -> handleEat(state, call)
+            "examine" -> handleExamine(state, call)
+            "combine" -> handleCombine(state, call)
+            "place" -> handlePlace(state, call)
+            "put_in_ground" -> handlePutInGround(state, call)
             "rest" -> restRefusal(state) ?: if (spentEnergy(state)) handleSleep(state) else handleRest(state)
             "do_nothing" -> handleDoNothing(state)
             "sleep" -> restRefusal(state) ?: handleSleep(state)
-            "write_journal" -> handleWriteJournal(state, call, nowEpochMs)
+            "write_journal" -> handleWriteJournal(state, call, nowEpochMs, turnKind)
             else -> refuse(state, "Nothing happens. That act does nothing here.")
         }
     }
 
-    private fun visibleNodes(state: WorldState, max: Int = 12): List<ResourceNode> {
+    private fun visibleNodes(state: WorldState, max: Int = 24): List<ResourceNode> {
         val resident = state.resident
         val radius = state.body.sightRadius
         return state.nodes
@@ -270,32 +277,10 @@ object WorldRules {
     }
 
     /**
-     * Resolves a walk target from memory: the shelter, or a thing remembered from the last look.
-     * Live node positions never resolve a target the resident has not perceived. "home" remains
-     * an accepted input alias for old scripts, but all resident-facing labels say the shelter.
+     * Resolves compass directions, landmarks, and plain thing names. Internal ids are hidden
+     * input aliases only and need a prior look. Unknown targets refuse with one plain line.
      */
-    fun resolveWalkTarget(state: WorldState, raw: String): WalkTarget? {
-        val clean = raw.trim()
-        if (clean.isEmpty()) return null
-        val lower = clean.lowercase(Locale.US).removePrefix("the ").trim()
-        if (lower in setOf("home", "shelter", "dry shelter", "home shelter", "my home")) {
-            return WalkTarget(state.home, "the shelter")
-        }
-        val gen = state.config.generation
-        val perceived = state.resident.perception?.nodes.orEmpty()
-        perceived.firstOrNull { it.id.equals(clean, ignoreCase = true) }?.let { node ->
-            return WalkTarget(TilePos(node.x, node.y), "the ${gen.nodeLabel(node.kind)}")
-        }
-        val labelMatches = perceived.filter {
-            val label = gen.nodeLabel(it.kind).lowercase(Locale.US)
-            label == lower || label.replace(" ", "_") == lower.replace(" ", "_")
-        }
-        if (labelMatches.size == 1) {
-            val node = labelMatches.first()
-            return WalkTarget(TilePos(node.x, node.y), "the ${gen.nodeLabel(node.kind)}")
-        }
-        return null
-    }
+    fun resolveWalkTarget(state: WorldState, raw: String): WalkTarget? = ThingResolver.resolveWalk(state, raw)
 
     /** Plain name for a tile: the shelter, the thing there, or the terrain. */
     fun placeNameAt(state: WorldState, pos: TilePos): String {
@@ -307,10 +292,17 @@ object WorldRules {
         return PlaceText.terrainPhrase(state, terrain).removePrefix("in ").removePrefix("on ")
     }
 
+    private fun effortEnergy(state: WorldState, baseCost: Int, rainExtra: Boolean = false): Int {
+        if (!state.config.body.energyEnabled) return state.resident.energy
+        val extra = if (rainExtra && WeatherExposure.isExposedToRain(state)) state.body.rainEffortExtra else 0
+        return (state.resident.energy - baseCost - extra).coerceAtLeast(0)
+    }
+
     private fun handleWalkTo(state: WorldState, call: ActionCall): CallResult {
         val raw = call.arguments.getValue("target")!!.trim()
         val target = resolveWalkTarget(state, raw)
-            ?: return refuse(state, "There is no place called \"$raw\" that you know.")
+            ?: return refuse(state, "You do not know that place.")
+        if (target.blocked != null) return refuse(state, target.blocked)
         val x = target.pos.x
         val y = target.pos.y
         val map = mapOf(state)
@@ -320,7 +312,7 @@ object WorldRules {
 
         val resident = clearActivity(state.resident)
         val path = Pathfinder.find(map, resident.pos, target.pos)
-            ?: return refuse(state, "There is no path from here to ${target.label}. The water is too deep to cross.")
+            ?: return refuse(state, "There is no path from here to ${target.label}.")
         val remainingBefore = path.size - 1
         if (remainingBefore == 0) {
             val updated = state.copy(resident = resident)
@@ -352,104 +344,183 @@ object WorldRules {
         )
         val updated = state.copy(resident = movedResident)
         val text = if (arrived) {
-            "You walk to ${target.label}."
+            if (target.direction) "You walk ${target.label}." else "You walk to ${target.label}."
         } else {
             val left = remainingBefore - moved
             val where = PlaceText.whereYouAre(updated, map).firstOrNull().orEmpty()
-            "You walk toward ${target.label}. $where $left ${if (left == 1) "step remains" else "steps remain"}."
+            val toward = if (target.direction) target.label else target.label
+            "You walk toward $toward. $where $left ${if (left == 1) "step remains" else "steps remain"}."
         }
         val event = if (arrived) {
-            "${resident.name} walked to ${target.label}."
+            "${resident.name} walked ${if (target.direction) target.label else "to ${target.label}"}."
         } else {
-            "${resident.name} walked toward ${target.label}."
+            "${resident.name} walked toward ${if (target.direction) target.label else target.label}."
         }
         return result(state, updated, text, event)
     }
+
+    private fun carriedRaw(state: WorldState, raw: String): Pair<String, Int>? {
+        val gen = state.config.generation
+        val clean = raw.trim().lowercase(Locale.US)
+        if (clean.isEmpty()) return null
+        // Legacy inventory exact key first (old fixtures use "wood" and "stone").
+        if (state.resident.pack.isEmpty() && state.resident.hand == null) {
+            val legacyKey = state.resident.inventory.keys.firstOrNull { it.equals(raw.trim(), ignoreCase = true) }
+            if (legacyKey != null) {
+                val n = state.resident.inventory[legacyKey] ?: 0
+                if (n > 0) return legacyKey to n
+            }
+        }
+        for (stack in CarryRules.allStacks(state.resident)) {
+            val id = ItemCatalog.normalizeId(stack.itemId)
+            if (ItemCatalog.aliasesFor(id, gen.itemLabel(id)).any { it == clean }) return stack.itemId to stack.count
+        }
+        val found = gen.findItemId(raw) ?: return null
+        val norm = ItemCatalog.normalizeId(found)
+        val count = CarryRules.carriedCount(state, norm)
+        if (count > 0) return norm to count
+        return null
+    }
+
+    private fun packMessage(state: WorldState, itemId: String, taken: Int): String =
+        "You add ${state.config.generation.itemCount(itemId, taken)} to your pack."
 
     private fun handleTake(state: WorldState, call: ActionCall): CallResult {
         val target = call.arguments.getValue("target")!!.trim()
         val count = call.arguments["count"]?.trim()?.toInt() ?: 1
         if (count < 1) return refuse(state, "The count must be at least 1.")
-        val remembered = state.resident.perception?.nodes?.firstOrNull { it.id.equals(target, ignoreCase = true) }
-        if (remembered == null) {
-            return refuse(state, "Nothing is within reach to take.")
-        }
         val gen = state.config.generation
-        val rememberedLabel = gen.nodeLabel(remembered.kind)
-        if (!remembered.inReach) {
-            return refuse(state, "The $rememberedLabel was not within reach when you last looked.")
-        }
-        val node = state.nodes.firstOrNull { it.id.equals(target, ignoreCase = true) }
-            ?: return refuse(state, "Nothing is within reach to take.")
         val resident = state.resident
         val reach = state.body.takeReachTiles
-        val distance = max(abs(node.x - resident.x), abs(node.y - resident.y))
-        if (distance > reach) {
-            val dx = node.x - resident.x
-            val dy = node.y - resident.y
-            val where = PlaceText.lookRelation(dx, dy)
-            return refuse(state, "The $rememberedLabel is $where. It is out of reach.")
+        val looksInternal = target.contains('_') || state.nodes.any { it.id.equals(target, ignoreCase = true) }
+        val ref = if (looksInternal) {
+            ThingResolver.find(state, target, requirePerceivedId = true)
+        } else {
+            ThingResolver.find(state, target, requirePerceivedId = false)
         }
-        if (node.amount <= 0) {
-            return refuse(state, "The $rememberedLabel has nothing left to take.")
+        if (ref == null) {
+            return if (target.contains('_') || state.nodes.any { it.id.equals(target, ignoreCase = true) }) {
+                refuse(state, "Nothing is within reach to take.")
+            } else {
+                refuse(state, "Nothing is within reach to take.")
+            }
         }
-        val taken = min(count, node.amount)
-        val left = node.amount - taken
-        val item = node.kind.item
-        val inventory = resident.inventory.toMutableMap()
-        inventory[item.id] = (inventory[item.id] ?: 0) + taken
-
-        var energy = resident.energy
-        if (state.config.body.energyEnabled) {
-            val rainExtra = if (WeatherExposure.isExposedToRain(state)) state.body.rainEffortExtra else 0
-            energy = (energy - state.body.takeEnergy - rainExtra).coerceAtLeast(0)
+        val distance = max(abs(ref.x - resident.x), abs(ref.y - resident.y))
+        val node = ref.node
+        if (node != null) {
+            val nodeLabel = gen.nodeLabel(node.kind)
+            if (!node.kind.takeable) return refuse(state, "The $nodeLabel is too large to lift.")
+            val itemId = node.yieldItem
+            if (!CarryRules.canTakeItem(state, itemId)) return refuse(state, "The $nodeLabel is too large to lift.")
+            if (distance > reach) return refuse(state, "The $nodeLabel is out of reach.")
+            if (node.amount <= 0) {
+                return refuse(
+                    state,
+                    if (node.kind == NodeKind.BERRY_BUSH) "The $nodeLabel has no berries on it." else "The $nodeLabel has been picked clean.",
+                )
+            }
+            val effective = gen.effectiveYield()
+            if (effective <= 0) return refuse(state, "Nothing comes free.")
+            val size = CarryRules.effectiveSize(state, itemId)
+            var taken = if (node.kind.takeAll) min(node.amount, effective) else min(min(count, node.amount), effective)
+            if (size == ItemSize.MEDIUM) taken = min(taken, 1)
+            if (taken <= 0) return refuse(state, "Nothing comes free.")
+            if (size == ItemSize.SMALL) {
+                if (!CarryRules.canAddToPack(state, itemId, taken)) {
+                    return refuse(state, if (CarryRules.packUnits(state) + taken > CarryRules.packCapacity(state)) "The pack is full." else "Your arms are full.")
+                }
+            } else if (size == ItemSize.MEDIUM) {
+                if (!CarryRules.handFree(resident)) return refuse(state, "Your hands are full.")
+            } else {
+                return refuse(state, "The ${gen.itemLabel(itemId)} is too large to lift.")
+            }
+            val left = if (gen.depletionEnabled) node.amount - taken else node.amount
+            var s = if (size == ItemSize.SMALL) {
+                CarryRules.addToPack(state, itemId, taken)
+            } else {
+                CarryRules.addToHand(state, itemId)
+            }
+            s = s.copy(
+                resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.takeEnergy, rainExtra = true)),
+                nodes = s.nodes.map { if (it.id == node.id) it.copy(amount = left) else it },
+            )
+            val carryText = if (size == ItemSize.SMALL) packMessage(s, itemId, taken) else "You pick up the ${gen.itemLabel(itemId)}."
+            val leftText = when {
+                left > 0 -> ""
+                node.kind == NodeKind.BERRY_BUSH -> " The $nodeLabel has no berries on it."
+                else -> " The $nodeLabel is picked clean."
+            }
+            val text = "You take from the $nodeLabel. $carryText$leftText"
+            return result(
+                state,
+                s,
+                text,
+                "${resident.name} took ${gen.itemCount(itemId, taken)} from the $nodeLabel (${gen.nodeAmountWords(node.kind, left)}).",
+            )
         }
-        val updatedResident = clearActivity(resident).copy(
-            energy = energy,
-            inventory = inventory.toMap(),
+        val placed = ref.placed ?: return refuse(state, "Nothing is within reach to take.")
+        if (placed.kind == PlacedKind.PLANTED_SEEDS) return refuse(state, "The seeds are planted in the ground.")
+        if (placed.kind != PlacedKind.GROUND_ITEM && placed.kind != PlacedKind.BURIED_ITEM) {
+            val label = PlaceText.placedName(state, placed)
+            return refuse(state, "The $label cannot be lifted.")
+        }
+        val itemId = placed.itemId ?: return refuse(state, "Nothing is within reach to take.")
+        val label = gen.itemLabel(itemId)
+        if (!CarryRules.canTakeItem(state, itemId)) return refuse(state, "The $label is too large to lift.")
+        if (distance > reach) return refuse(state, "The $label is out of reach.")
+        val size = CarryRules.effectiveSize(state, itemId)
+        var taken = min(count, placed.count)
+        if (size == ItemSize.MEDIUM) taken = min(taken, 1)
+        if (taken <= 0) return refuse(state, "Nothing is there to take.")
+        if (size == ItemSize.SMALL && !CarryRules.canAddToPack(state, itemId, taken)) {
+            return refuse(state, if (CarryRules.packUnits(state) + taken > CarryRules.packCapacity(state)) "The pack is full." else "Your arms are full.")
+        }
+        if (size == ItemSize.MEDIUM && !CarryRules.handFree(resident)) return refuse(state, "Your hands are full.")
+        var s = if (size == ItemSize.SMALL) CarryRules.addToPack(state, itemId, taken) else CarryRules.addToHand(state, itemId)
+        val left = placed.count - taken
+        s = s.copy(
+            resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.takeEnergy, rainExtra = true)),
+            placed = if (left > 0) s.placed.map { if (it.id == placed.id) it.copy(count = left) else it } else s.placed.filterNot { it.id == placed.id },
         )
-        val updatedNodes = state.nodes.map { if (it.id == node.id) it.copy(amount = left) else it }
-        val updated = state.copy(resident = updatedResident, nodes = updatedNodes)
-        val nodeLabel = gen.nodeLabel(node.kind)
-        val leftPhrase = if (left <= 0) "None remain." else "${gen.itemCount(item, left).replaceFirstChar { it.uppercase() }} ${if (left == 1) "remains" else "remain"}."
-        val text = "You take ${gen.itemCount(item, taken)} from the $nodeLabel. $leftPhrase"
-        return result(
-            state,
-            updated,
-            text,
-            "${resident.name} took ${gen.itemCount(item, taken)} from the $nodeLabel (${gen.nodeAmountWords(node.kind, left)}).",
-        )
+        val carryText = if (size == ItemSize.SMALL) packMessage(s, itemId, taken) else "You pick up the $label."
+        return result(state, s, "You take from the ground. $carryText", "${resident.name} took ${gen.itemCount(itemId, taken)} from the ground.")
     }
 
     private fun handleEat(state: WorldState, call: ActionCall): CallResult {
         val raw = call.arguments.getValue("item")!!.trim()
         val gen = state.config.generation
-        val kind = gen.findItem(raw) ?: return refuse(state, "You do not carry anything called \"$raw\".")
-        val itemLabel = gen.itemLabel(kind)
+        val found = carriedRaw(state, raw)
+        if (found == null) {
+            val label = gen.findItemId(raw)?.let { gen.itemLabel(it) }
+            return refuse(state, if (label != null) "You do not carry any $label." else "You do not carry anything like that.")
+        }
+        val itemId = found.first
+        val norm = ItemCatalog.normalizeId(itemId)
+        val itemLabel = gen.itemLabel(itemId).let { if (it == itemId && ItemCatalog.BY_ID[itemId] != null) ItemCatalog.defaultLabel(itemId) else it }
         val resident = clearActivity(state.resident)
-        val held = resident.inventory[kind.id] ?: 0
-        if (held <= 0) return refuse(state, "You do not carry any $itemLabel.")
 
-        if (gen.food.isEdible(kind.id)) {
-            val inventory = resident.inventory.toMutableMap()
-            if (held == 1) inventory.remove(kind.id) else inventory[kind.id] = held - 1
-            val hungerBefore = resident.hunger
+        if (gen.food.isEdible(itemId) || gen.food.isEdible(norm)) {
+            val foodId = if (gen.food.isEdible(itemId)) itemId else norm
+            val (removedState, removed) = CarryRules.removeCarried(state, itemId, 1)
+            if (removed <= 0) return refuse(state, "You do not carry any $itemLabel.")
+            val r = removedState.resident
+            val hungerBefore = r.hunger
             var hunger = hungerBefore
             if (state.config.body.hungerEnabled) {
-                hunger = (hunger - gen.food.hungerFor(kind.id, state.body)).coerceAtLeast(0)
+                hunger = (hunger - gen.food.hungerFor(foodId, state.body)).coerceAtLeast(0)
             }
-            val health = (resident.health + gen.food.healthFor(kind.id, state.body)).coerceAtMost(100)
-            var energy = resident.energy
+            val health = (r.health + gen.food.healthFor(foodId, state.body)).coerceAtMost(100)
+            var energy = r.energy
             if (state.config.body.energyEnabled) {
                 energy = (energy - state.body.eatEnergy).coerceAtLeast(0)
             }
-            val updatedResident = resident.copy(
-                inventory = inventory.toMap(),
-                hunger = hunger,
-                health = health,
-                energy = energy,
+            val updated = removedState.copy(
+                resident = clearActivity(removedState.resident).copy(
+                    hunger = hunger,
+                    health = health,
+                    energy = energy,
+                ),
             )
-            val updated = state.copy(resident = updatedResident)
             val delta = BodySensations.hungerDeltaLine(
                 hungerBefore,
                 hunger,
@@ -466,8 +537,148 @@ object WorldRules {
             energy = (energy - state.body.nonFoodEatEnergy).coerceAtLeast(0)
         }
         val updated = state.copy(resident = resident.copy(energy = energy))
-        val text = "You bite the $itemLabel. It is ${kind.property}; your teeth do not break it. It stays in your pack."
+        val property = ItemCatalog.byId(norm)?.property ?: "solid"
+        val text = if (norm in setOf("fallen_log", "rock", "boulder", "standing_tree", "wood", "stone") || property == "solid" || property == "hard" && norm !in setOf("berries")) {
+            "You bite the $itemLabel. It is hard; your teeth do not break it. It stays in your pack."
+        } else {
+            "You bite the $itemLabel. It is $property; your teeth do not break it. It stays in your pack."
+        }
         return result(state, updated, text, "${resident.name} tried to eat $itemLabel.")
+    }
+
+    private fun handleExamine(state: WorldState, call: ActionCall): CallResult {
+        val raw = call.arguments.getValue("target")!!.trim()
+        val ref = ThingResolver.find(state, raw, requirePerceivedId = false, maxDistance = state.body.sightRadius)
+            ?: return refuse(state, "Nothing like that is in view.")
+        val line = ThingResolver.examineLine(state, raw) ?: return refuse(state, "Nothing like that is in view.")
+        // Examining refreshes perception for the target node.
+        val node = ref.node
+        var updated = state
+        if (node != null) {
+            val existing = state.resident.perception?.nodes.orEmpty()
+            val distance = max(abs(node.x - state.resident.x), abs(node.y - state.resident.y))
+            val entry = PerceivedNode(node.id, node.kind, node.x, node.y, node.amount, distance <= state.body.takeReachTiles)
+            val next = existing.filterNot { it.id == node.id } + entry
+            updated = state.copy(resident = state.resident.copy(perception = PerceptionMemory(state.slot, next)))
+        }
+        return result(state, updated, line, "${state.resident.name} examined something nearby.")
+    }
+
+    private fun handleCombine(state: WorldState, call: ActionCall): CallResult {
+        val a = call.arguments.getValue("a")!!.trim()
+        val b = call.arguments.getValue("b")!!.trim()
+        val outcome = CombineResolver.tryCombine(state, a, b)
+        if (!outcome.applied) {
+            return refuse(state, outcome.text, observerDetail = outcome.observerDetail)
+        }
+        var s = outcome.state
+        if (state.config.body.energyEnabled) {
+            val cost = state.body.combineEnergyPerRound
+            s = s.copy(resident = clearActivity(s.resident).copy(energy = (s.resident.energy - cost).coerceAtLeast(0)))
+        } else {
+            s = s.copy(resident = clearActivity(s.resident))
+        }
+        return result(
+            state,
+            s,
+            outcome.text,
+            "${state.resident.name} combined two things.",
+            observerDetail = outcome.observerDetail,
+        )
+    }
+
+    private fun occupiedSpot(state: WorldState, x: Int, y: Int): Boolean =
+        state.placed.any { (it.kind == PlacedKind.FIRE || it.kind == PlacedKind.PLATFORM) && it.x == x && it.y == y }
+
+    private fun handlePlace(state: WorldState, call: ActionCall): CallResult {
+        val raw = call.arguments.getValue("item")!!.trim()
+        val onto = call.arguments["onto"]?.trim().orEmpty()
+        val gen = state.config.generation
+        val found = carriedRaw(state, raw) ?: return refuse(state, "You do not carry anything like that.")
+        val itemId = ItemCatalog.normalizeId(found.first)
+        val label = gen.itemLabel(itemId)
+        val resident = state.resident
+
+        if (itemId == "burning_stick") {
+            if (onto.isNotBlank() && onto.lowercase(Locale.US) != "ground" && onto.lowercase(Locale.US) != "the ground") {
+                // Fuel under the burning stick: a carried small fuel or a ground fuel within reach.
+                val radius = max(1, state.body.takeReachTiles)
+                val groundFuel = state.placed.firstOrNull { placed ->
+                    placed.kind == PlacedKind.GROUND_ITEM && placed.x == state.resident.x && placed.y == state.resident.y ||
+                        (placed.kind == PlacedKind.GROUND_ITEM && max(abs(placed.x - state.resident.x), abs(placed.y - state.resident.y)) <= radius)
+                }?.let { placed ->
+                    placed.itemId?.takeIf { ItemCatalog.hasTag(it, ItemCatalog.TAG_FUEL) || it == "stick_bundle" || it == "burning_stick" }
+                }
+                val carriedFuel = carriedRaw(state, onto)?.let { pair -> ItemCatalog.normalizeId(pair.first).takeIf { ItemCatalog.hasTag(it, ItemCatalog.TAG_FUEL) } }
+                val fuelId = groundFuel ?: carriedFuel
+                if (fuelId == null) return refuse(state, "There is no fuel there.")
+                var s = CarryRules.removeCarried(state, itemId, 1).first
+                if (groundFuel != null) {
+                    val gf = s.placed.firstOrNull { placed ->
+                        placed.kind == PlacedKind.GROUND_ITEM && placed.itemId == groundFuel &&
+                            max(abs(placed.x - state.resident.x), abs(placed.y - state.resident.y)) <= radius
+                    }
+                    if (gf != null) {
+                        val left = gf.count - 1
+                        s = s.copy(placed = if (left > 0) s.placed.map { if (it.id == gf.id) it.copy(count = left) else it } else s.placed.filterNot { it.id == gf.id })
+                    }
+                } else {
+                    s = CarryRules.removeCarried(s, fuelId, 1).first
+                }
+                val fireId = "thing_${s.nextThingSeq}"
+                val fire = PlacedThing(fireId, state.resident.x, state.resident.y, PlacedKind.FIRE, burnRounds = gen.fire.fireStartRounds)
+                s = s.copy(nextThingSeq = s.nextThingSeq + 1, placed = s.placed + fire)
+                s = s.copy(resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.placeEnergy)))
+                return result(state, s, "The fuel catches. A fire burns here.", "${resident.name} placed a burning stick on fuel.", observerDetail = "place=fire startRounds=${gen.fire.fireStartRounds}")
+            }
+            // Bare ground: a short-lived ground burning stick, not a fire.
+            var s = CarryRules.removeCarried(state, itemId, 1).first
+            val id = "thing_${s.nextThingSeq}"
+            val placed = PlacedThing(id, state.resident.x, state.resident.y, PlacedKind.GROUND_ITEM, "burning_stick", 1, burnRounds = gen.fire.groundBurningRounds)
+            s = s.copy(nextThingSeq = s.nextThingSeq + 1, placed = s.placed + placed)
+            s = s.copy(resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.placeEnergy)))
+            return result(state, s, "The burning stick lies on the ground.", "${resident.name} set down a burning stick.", observerDetail = "place=ground burning stick rounds=${gen.fire.groundBurningRounds}")
+        }
+
+        if (occupiedSpot(state, state.resident.x, state.resident.y)) {
+            return refuse(state, "There is already something there.")
+        }
+        var s = CarryRules.removeCarried(state, found.first, 1).first
+        val id = "thing_${s.nextThingSeq}"
+        val placed = if (itemId == "flat_wood_stack") {
+            PlacedThing(id, state.resident.x, state.resident.y, PlacedKind.PLATFORM, "platform", 1)
+        } else {
+            PlacedThing(id, state.resident.x, state.resident.y, PlacedKind.GROUND_ITEM, itemId, 1)
+        }
+        s = s.copy(nextThingSeq = s.nextThingSeq + 1, placed = s.placed + placed)
+        s = s.copy(resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.placeEnergy)))
+        val text = if (placed.kind == PlacedKind.PLATFORM) "You place the $label on the ground." else "You place the $label on the ground."
+        return result(state, s, text, "${resident.name} placed $label.", observerDetail = "place=${placed.kind.name}")
+    }
+
+    private fun handlePutInGround(state: WorldState, call: ActionCall): CallResult {
+        val raw = call.arguments.getValue("item")!!.trim()
+        val gen = state.config.generation
+        val map = mapOf(state)
+        val terrain = map.terrainAt(state.resident.x, state.resident.y)
+        if (terrain != Terrain.MEADOW && terrain != Terrain.WOODS) {
+            return refuse(state, "The ground here will not take it.")
+        }
+        if (occupiedSpot(state, state.resident.x, state.resident.y)) return refuse(state, "That spot is occupied.")
+        val found = carriedRaw(state, raw) ?: return refuse(state, "You do not carry anything like that.")
+        val itemId = ItemCatalog.normalizeId(found.first)
+        val label = gen.itemLabel(itemId)
+        var s = CarryRules.removeCarried(state, found.first, 1).first
+        val id = "thing_${s.nextThingSeq}"
+        val placed = if (itemId == "seeds") {
+            PlacedThing(id, state.resident.x, state.resident.y, PlacedKind.PLANTED_SEEDS, "seeds", 1)
+        } else {
+            PlacedThing(id, state.resident.x, state.resident.y, PlacedKind.BURIED_ITEM, itemId, 1)
+        }
+        s = s.copy(nextThingSeq = s.nextThingSeq + 1, placed = s.placed + placed)
+        s = s.copy(resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.putInGroundEnergy)))
+        val text = if (placed.kind == PlacedKind.PLANTED_SEEDS) "You put the seeds in the ground." else "You put the $label in the ground."
+        return result(state, s, text, "${state.resident.name} put $label in the ground.", observerDetail = "putInGround=${placed.kind.name}")
     }
 
     private fun handleRest(state: WorldState): CallResult {
@@ -542,7 +753,7 @@ object WorldRules {
         return result(state, updated, "You lie down to sleep.", "${resident.name} began a long rest.")
     }
 
-    private fun handleWriteJournal(state: WorldState, call: ActionCall, nowEpochMs: Long): CallResult {
+    private fun handleWriteJournal(state: WorldState, call: ActionCall, nowEpochMs: Long, turnKind: TurnKind): CallResult {
         val raw = call.arguments.getValue("entry")!!
         val clean = raw.trim()
         if (clean.isEmpty()) return refuse(state, "A journal entry cannot be blank.")
@@ -563,6 +774,24 @@ object WorldRules {
             y = resident.y,
             place = PlaceText.placeForJournal(state, map),
         )
+        if (turnKind == TurnKind.ACTION) {
+            // Action-turn journal writing is a normal action: it never resets compression,
+            // conversation seeding, refusal state, or a pending sleep.
+            val updated = state.copy(
+                resident = clearActivity(resident).copy(
+                    journaledDay = day,
+                    journalCount = nextCount,
+                ),
+            )
+            return result(
+                state,
+                updated,
+                "The journal entry is written.",
+                "${resident.name} wrote a journal entry.",
+                journalEntry = entry,
+                observerDetail = "journal=action",
+            )
+        }
         var updatedResident = resident.copy(
             journaledDay = day,
             journalCount = nextCount,
@@ -592,6 +821,7 @@ object WorldRules {
             "${resident.name} wrote a prompted journal entry.",
             journalEntry = entry,
             endTurn = true,
+            observerDetail = "journal=compression",
         )
     }
 
@@ -778,6 +1008,7 @@ object WorldRules {
                 s = appendEvent(s, text, newSlot)
             }
         }
+        s = WorldTick.tick(s, newSlot)
         return QuarterStep(s, woke, wakeReason)
     }
 
@@ -897,7 +1128,7 @@ object WorldRules {
         null -> null
     }
 
-    /** Look result: place, nearby things without use-labels, light, and weather on skin. */
+    /** Look result: place, nearby things without use-labels, placed things, light, and weather on skin. */
     fun describeLookAround(state: WorldState, map: WorldMap = mapOf(state)): String {
         return buildString {
             appendLine("Where you are")
@@ -905,7 +1136,25 @@ object WorldRules {
             appendLine(SkyText.lightLine(state))
             SkyText.weatherOnSkinLines(state).forEach { appendLine(it) }
             appendLine("What you see")
-            val lines = visibleNodes(state).map { PlaceText.nodeLine(state, it) }
+            val lines = visibleNodes(state).map { PlaceText.nodeLine(state, it) }.toMutableList()
+            val radius = state.body.sightRadius
+            val placedLines = state.placed.filter { placed ->
+                val dx = placed.x - state.resident.x
+                val dy = placed.y - state.resident.y
+                dx * dx + dy * dy <= radius * radius
+            }.sortedBy { it.id }.mapNotNull { PlaceText.placedLine(state, it) }
+            lines += placedLines
+            for (effect in state.effects) {
+                if (effect.roundsLeft <= 0) continue
+                val dx = effect.x - state.resident.x
+                val dy = effect.y - state.resident.y
+                if (dx * dx + dy * dy > radius * radius) continue
+                lines += when (effect.kind) {
+                    EffectKind.SPARKS -> "Small sparks jump in the air."
+                    EffectKind.SMOKE -> "A thin thread of smoke rises."
+                    EffectKind.HEAT -> "The air shimmers with heat."
+                }
+            }
             if (lines.isEmpty()) appendLine("- Nothing comes into view.") else lines.forEach { appendLine("- $it") }
         }.trimEnd()
     }
@@ -915,21 +1164,40 @@ object WorldRules {
         val map = mapOf(state)
         return buildString {
             val lines = BodySensations.lines(state)
-            if (lines.isEmpty()) appendLine("Nothing feels wrong.") else lines.forEach { appendLine(it) }
+            if (lines.isEmpty()) {
+                appendLine("You aren't tired.")
+            } else {
+                lines.forEach { appendLine(it) }
+            }
             activityLine(state, map)?.let { appendLine(it) }
         }.trimEnd()
     }
 
     /** Plain counted inventory words, such as "2 berries, 1 piece of wood". No raw ids. */
     fun inventorySummary(state: WorldState): String {
-        val byId = HashMap<String, Int>()
-        for ((key, count) in state.resident.inventory) {
-            val kind = ItemKind.byName(key) ?: continue
-            byId[kind.id] = (byId[kind.id] ?: 0) + count
+        val gen = state.config.generation
+        val parts = ArrayList<String>()
+        val seen = HashSet<String>()
+        // Hand item first, then pack stacks, then any leftover legacy inventory.
+        state.resident.hand?.let { stack ->
+            if (stack.count > 0) {
+                val id = ItemCatalog.normalizeId(stack.itemId)
+                parts += gen.itemCount(id, stack.count)
+                seen += id
+                seen += stack.itemId
+            }
         }
-        val parts = ItemKind.entries.mapNotNull { kind ->
-            val count = byId[kind.id] ?: 0
-            if (count > 0) state.config.generation.itemCount(kind, count) else null
+        for (stack in CarryRules.packStacks(state.resident)) {
+            if (stack.count <= 0) continue
+            val id = ItemCatalog.normalizeId(stack.itemId)
+            parts += gen.itemCount(id, stack.count)
+            seen += id
+        }
+        for ((key, count) in state.resident.inventory) {
+            if (count <= 0) continue
+            val norm = ItemCatalog.normalizeId(key)
+            if (key in seen || norm in seen) continue
+            parts += gen.itemCount(key, count)
         }
         if (parts.isEmpty()) return "nothing"
         return parts.joinToString(", ")
@@ -954,10 +1222,17 @@ object WorldRules {
         activityLine(state, map)?.let { lines += it }
         lines += "What you see"
         val nearby = visibleNodes(state)
-        if (nearby.isEmpty()) {
+        val seenLines = nearby.map { PlaceText.nodeLine(state, it) }.toMutableList()
+        val radius = state.body.sightRadius
+        seenLines += state.placed.filter { placed ->
+            val dx = placed.x - state.resident.x
+            val dy = placed.y - state.resident.y
+            dx * dx + dy * dy <= radius * radius
+        }.sortedBy { it.id }.mapNotNull { PlaceText.placedLine(state, it) }
+        if (seenLines.isEmpty()) {
             lines += "- Nothing comes into view."
         } else {
-            nearby.forEach { lines += "- ${PlaceText.nodeLine(state, it)}" }
+            seenLines.forEach { lines += "- $it" }
         }
         return lines
     }

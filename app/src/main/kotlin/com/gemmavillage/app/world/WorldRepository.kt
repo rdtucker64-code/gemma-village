@@ -256,7 +256,12 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                 put("tool", call.call.tool)
                 put("args_json", json.encodeToString(call.call.arguments ?: emptyMap<String, String>()))
                 put("applied", if (call.result.applied) 1 else 0)
-                put("result_text", call.result.resultText)
+                val observerDetail = call.result.observerDetail
+                put(
+                    "result_text",
+                    if (observerDetail.isBlank()) call.result.resultText
+                    else "${call.result.resultText}\n[observer: $observerDetail]",
+                )
                 put("created_at", nowMs)
             }
             val inserted = db.insertWithOnConflict("tool_calls", null, values, SQLiteDatabase.CONFLICT_IGNORE)

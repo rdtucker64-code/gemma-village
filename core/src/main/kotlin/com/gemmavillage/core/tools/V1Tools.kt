@@ -1,5 +1,7 @@
 package com.gemmavillage.core.tools
 
+import com.gemmavillage.core.world.CarryRules
+import com.gemmavillage.core.world.ItemCatalog
 import com.gemmavillage.core.world.ItemKind
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WORLD_SIZE
@@ -68,7 +70,7 @@ object V1Tools {
             ToolPhase.PHASE_1,
             "Walk toward a known place by name. Moves a short way each call and costs effort.",
             listOf(
-                ToolParam("target", "string", "Place name: the shelter, or a thing name you saw such as berry_bush_1."),
+                ToolParam("target", "string", "A direction, a landmark, the shelter, or a plain thing name such as the berry bush."),
             ),
         ),
         V1Tool(
@@ -76,7 +78,7 @@ object V1Tools {
             ToolPhase.PHASE_1,
             "Take from a thing you saw within reach. The thing decides what comes free.",
             listOf(
-                ToolParam("target", "string", "Name of a thing within reach, such as berry_bush_1."),
+                ToolParam("target", "string", "Plain name of a thing within reach, such as the berry bush."),
                 ToolParam("count", "integer", "How many to take. Default one.", required = false),
             ),
         ),
@@ -111,8 +113,8 @@ object V1Tools {
         V1Tool(
             "examine",
             ToolPhase.PHASE_4,
-            "Report the properties of one visible thing by id. Describes only.",
-            listOf(ToolParam("target", "string", "Id of a visible thing, such as berry_bush_1.")),
+            "Report the plain physical properties of one thing in view. Describes only. Free unless repeated back-to-back.",
+            listOf(ToolParam("target", "string", "Plain name of a thing in view, such as the berry bush or the pile of wood.")),
         ),
         V1Tool(
             "read",
@@ -145,31 +147,25 @@ object V1Tools {
         V1Tool(
             "place",
             ToolPhase.PHASE_5,
-            "Put a carried item on a tile, on a surface, or into a container; assemble a structure from carried materials.",
+            "Put a carried item on the ground here, or onto a reachable thing when relevant.",
             listOf(
-                ToolParam("item", "string", "Carried item name."),
-                ToolParam("x", "integer", "Tile x from 0 to 63."),
-                ToolParam("y", "integer", "Tile y from 0 to 63."),
-                ToolParam("onto", "string", "Surface, container, or structure id, if any.", required = false),
+                ToolParam("item", "string", "Plain name of a carried item."),
+                ToolParam("onto", "string", "A reachable thing to put it onto, if any.", required = false),
             ),
         ),
         V1Tool(
             "put_in_ground",
             ToolPhase.PHASE_5,
-            "Put a carried thing into soil or earth.",
-            listOf(
-                ToolParam("item", "string", "Carried item name."),
-                ToolParam("x", "integer", "Tile x from 0 to 63."),
-                ToolParam("y", "integer", "Tile y from 0 to 63."),
-            ),
+            "Put a carried thing into the soil at your feet.",
+            listOf(ToolParam("item", "string", "Plain name of a carried item.")),
         ),
         V1Tool(
             "combine",
             ToolPhase.PHASE_5,
-            "Combine carried things with each other or with a reachable thing or tile; properties decide the result. Failure gives a physics fact.",
+            "Combine two things you carry or can reach; properties decide the result. Failure gives a plain physics fact.",
             listOf(
-                ToolParam("a", "string", "First carried thing or reachable thing id."),
-                ToolParam("b", "string", "Second carried thing or reachable thing id."),
+                ToolParam("a", "string", "First plain thing name."),
+                ToolParam("b", "string", "Second plain thing name."),
             ),
         ),
         // Phase 6
@@ -257,15 +253,15 @@ object V1Tools {
     val BY_NAME: Map<String, V1Tool> = ALL.associateBy { it.name }
 
     /** Information verbs: free unless repeated back-to-back. */
-    val INFO_VERBS: Set<String> = setOf("look_around", "check_body", "check_pack")
+    val INFO_VERBS: Set<String> = setOf("look_around", "check_body", "check_pack", "examine")
 
     /**
      * Stable action-turn verb set for the current phase. The offered list never depends on
      * situation: take/eat/walk_to are always present and refuse with physics when impossible.
      */
     val PHASE_5_ACTION_VERBS: Set<String> = setOf(
-        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep",
-        "do_nothing",
+        "look_around", "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
+        "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
     )
 
     /** Journal/compression turns offer write_journal only. */
@@ -295,7 +291,7 @@ object V1Tools {
 
     /** Verbs that always work, even at zero energy. */
     val ALWAYS_WORK_VERBS: Set<String> = setOf(
-        "rest", "sleep", "do_nothing", "talk_to", "write_journal", "look_around", "check_body", "check_pack",
+        "rest", "sleep", "do_nothing", "talk_to", "write_journal", "look_around", "check_body", "check_pack", "examine",
     )
 
     /** Verbs excluded from v1. Adding any of them back needs a new ruling. */
@@ -315,10 +311,13 @@ object V1Tools {
     }
 
     /** True when the pack holds at least one edible item (configured food rules). */
-    fun hasEdibleCarried(state: WorldState): Boolean =
-        state.resident.inventory.any { (key, count) ->
-            count > 0 && state.config.generation.food.isEdible(key)
+    fun hasEdibleCarried(state: WorldState): Boolean {
+        val food = state.config.generation.food
+        if (state.resident.inventory.any { (key, count) -> count > 0 && (food.isEdible(key) || food.isEdible(ItemCatalog.normalizeId(key))) }) return true
+        return CarryRules.allStacks(state.resident).any { stack ->
+            stack.count > 0 && (food.isEdible(stack.itemId) || food.isEdible(ItemCatalog.normalizeId(stack.itemId)))
         }
+    }
 
     /**
      * Home is always known from habit. Other walk destinations come only from the last look,

@@ -323,8 +323,8 @@ class Phase2ALogAndRoundTripTest {
         val turnByTurn = log.substring(i3, i4)
         for (needle in listOf(
             "ROUND 1 |", "action: look_around", "-> applied:", "You are in a dry shelter in a grassland.",
-            "ROUND 2 |", "action: take", "You take 2 nightberries from the berry bush.",
-            "ROUND 3 |", "action: walk_to", "-> refused/not applied:", "There is no place called \"moon\"",
+            "ROUND 2 |", "action: take", "You take from the bush. You add 2 nightberries to your pack.",
+            "ROUND 3 |", "action: walk_to", "-> refused/not applied:", "You do not know that place.",
             "ROUND 4 |", "action: rest", "time advanced 30 min",
         )) assertTrue("turn-by-turn missing <<$needle>>\n$turnByTurn", turnByTurn.contains(needle))
         assertFalse("Seed prompt text is not repeated in the turn-by-turn section", turnByTurn.contains("HOW THINGS WORK"))
@@ -338,8 +338,8 @@ class Phase2ALogAndRoundTripTest {
             "World-state change / action taken:", "Action taken: look_around", "Duration: ",
             "Trigger sent: Nova, you are awake.",
             "==== ROUND 2 ====", "Prompt sent (environment update):", "Result\nNova — Where you are\nYou are in a dry shelter in a grassland.",
-            "==== ROUND 3 ====", "Result\nNova — you take 2 nightberries from the berry bush.",
-            "Action taken: rest", "Prompt sent (environment update):\nResult\nNova — there is no place called \"moon\" that you know.",
+            "==== ROUND 3 ====", "Result\nNova — you take from the bush. You add 2 nightberries to your pack.",
+            "Action taken: rest", "Prompt sent (environment update):\nResult\nNova — you do not know that place.",
         )) assertTrue("verbose missing <<$needle>>\n$verbose", verbose.contains(needle))
         assertTrue("Duration ms is shown", Regex("Duration: \\d+ ms").containsMatchIn(verbose))
         for (absent in listOf("Attempt 1:", "Generation diagnostics", "Raw model output:", "Raw output:", "Role sequence", "thinking tokens", "context seed", "context total", "Message tokens:", "Finish reason:", "Tokens: thinking")) {

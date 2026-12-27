@@ -145,19 +145,20 @@ class PerceptionRainCoverTest {
         val look = act(state, "look_around")
         assertTrue(look.applied)
         val text = look.resultText
-        assertTrue(text, text.contains("A berry bush is at your feet, with 5 berries. Its name is band_1."))
-        assertTrue(text, text.contains("A berry bush east, a few steps away, with 5 berries. Its name is band_2."))
-        assertTrue(text, text.contains("A berry bush east, a few steps away, with 5 berries. Its name is band_4."))
-        assertTrue(text, text.contains("A berry bush east, a short distance away, with 5 berries. Its name is band_5."))
-        assertTrue(text, text.contains("A berry bush east, a short distance away, with 5 berries. Its name is band_9."))
-        assertTrue(text, text.contains("A berry bush east, further away, with 5 berries. Its name is band_10."))
-        assertTrue(text, text.contains("A berry bush east, further away, with 5 berries. Its name is band_15."))
-        assertFalse("Outside sight radius 15", text.contains("band_16"))
+        val bushLines = text.lines().filter { it.startsWith("- A bush") }
+        assertEquals("One thing at your feet", 1, bushLines.count { it == "- A bush at your feet." })
+        assertEquals("Distances 2 and 4 share the few-steps band", 2, bushLines.count { it == "- A bush east, a few steps away." })
+        assertEquals("Distances 5 and 9 share the short-distance band", 2, bushLines.count { it == "- A bush east, a short distance away." })
+        assertEquals("Distances 10 and 15 share the further-away band", 2, bushLines.count { it == "- A bush east, further away." })
+        assertEquals("Sight radius 15 shows 7 bushes inside, 16 outside", 7, bushLines.size)
+        assertFalse("No internal ids in look text", text.contains("band_"))
+        assertFalse("No item counts in look text", text.contains("with 5"))
         assertFalse("No tile counts in look text", Regex("\\b\\d+\\s+(tile|step)").containsMatchIn(text))
 
         val narrow = act(state.copy(body = BodyRuleConfig(sightRadius = 2)), "look_around")
-        assertTrue(narrow.resultText.contains("band_2"))
-        assertFalse("Editable sight radius hides distance 4", narrow.resultText.contains("band_4"))
+        val narrowBushLines = narrow.resultText.lines().filter { it.startsWith("- A bush") }
+        assertEquals("Sight radius 2 shows distances 1 and 2 only", 2, narrowBushLines.size)
+        assertEquals("Editable sight radius hides distance 4", 1, narrowBushLines.count { it == "- A bush east, a few steps away." })
 
         val fuzzy = FuzzyActionParser.parse("I look around.", state, TurnKind.ACTION).action
         assertNotNull("Fuzzy format parses look", fuzzy)
@@ -183,15 +184,15 @@ class PerceptionRainCoverTest {
 
         val node = ResourceNode("berry_bush_far", NodeKind.BERRY_BUSH, state.resident.x + 5, state.resident.y, 6)
         val look = act(state.copy(nodes = state.nodes + node), "look_around").resultText
-        assertTrue(look, look.contains("berry bush east, a short distance away"))
+        assertTrue(look, look.contains("A bush east, a short distance away."))
         val first = ResidentVoice.toFirstPerson(look)
-        assertTrue(first, first.contains("I see a berry bush east, a short distance away"))
+        assertTrue(first, first.contains("I see a bush east, a short distance away."))
         assertTrue("No second-person leftovers in first-person look", ResidentVoice.leftoverSecondPerson(first).isEmpty())
         val named = ResidentVoice.residentText(look, ResidentUpdateVoice.NAME_ADDRESSED, "Calla")
-        assertTrue(named, named.contains("berry bush east, a short distance away"))
+        assertTrue(named, named.contains("A bush east, a short distance away."))
         assertEquals(
-            "I see a berry bush at my feet, with 2 berries. Its name is berry_bush_1.",
-            ResidentVoice.toFirstPerson("A berry bush is at your feet, with 2 berries. Its name is berry_bush_1."),
+            "I see a bush at my feet.",
+            ResidentVoice.toFirstPerson("A bush at your feet."),
         )
 
         // Remembered and known places beyond sight keep the older walk words.

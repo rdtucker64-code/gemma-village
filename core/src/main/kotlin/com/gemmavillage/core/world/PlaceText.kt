@@ -5,9 +5,8 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * Plain-words place, direction, and perception text for the resident. No raw coordinates and
- * no tile counts in resident-facing lines. Internal node ids appear only as tool argument names
- * ("its name is berry_bush_1").
+ * Plain-words place, direction, and perception text for the resident. No raw coordinates,
+ * tile counts, item counts, or internal ids in resident-facing look lines.
  */
 object PlaceText {
     /** Eight-way compass direction from a tile offset. North is -y. */
@@ -24,7 +23,6 @@ object PlaceText {
             else -> ""
         }
         if (ns.isEmpty() && ew.isEmpty()) {
-            // Close diagonal or straight one-step offset keeps its main axis.
             return when {
                 abs(dx) > abs(dy) -> if (dx > 0) "east" else "west"
                 abs(dy) > abs(dx) -> if (dy > 0) "south" else "north"
@@ -70,7 +68,7 @@ object PlaceText {
         else -> "a long walk"
     }
 
-    /** Look-result distance band. No tile counts: reach, 2-4, 5-9, 10-15. */
+    /** Look-result distance band. No tile counts: reach, 2-4, 5-9, 10+. */
     fun distanceBand(distance: Int): String = when {
         distance <= 1 -> "at your feet"
         distance <= 4 -> "a few steps away"
@@ -78,7 +76,7 @@ object PlaceText {
         else -> "further away"
     }
 
-    /** Direction and look distance for a tile offset, such as "south-east, a short distance away". */
+    /** Direction and look distance for a tile offset. */
     fun lookRelation(dx: Int, dy: Int): String {
         val distance = max(abs(dx), abs(dy))
         if (distance <= 1) return "at your feet"
@@ -101,7 +99,6 @@ object PlaceText {
     fun terrainPhrase(state: WorldState, terrain: Terrain): String =
         state.config.generation.terrainPhrase(terrain)
 
-    /** Relation to a tile in plain words, such as "a short walk east". */
     fun relativeTo(from: TilePos, to: TilePos): String {
         val dx = to.x - from.x
         val dy = to.y - from.y
@@ -110,7 +107,6 @@ object PlaceText {
         return "${band(distance)} ${directionWord(dx, dy)}"
     }
 
-    /** Relation of the resident to the shelter in plain words, such as "a short walk east of the shelter". */
     fun shelterRelation(state: WorldState): String {
         val dx = state.resident.x - state.homeX
         val dy = state.resident.y - state.homeY
@@ -138,7 +134,6 @@ object PlaceText {
         } else {
             lines += "You are ${gen.terrainPhrase(terrain)}, ${shelterRelation(state)}."
         }
-        // Nearby terrain landmarks within sight.
         val radius = state.body.sightRadius
         val nearest = LinkedHashMap<Terrain, Pair<Int, TilePos>>()
         for (dy in -radius..radius) {
@@ -182,20 +177,53 @@ object PlaceText {
         return lines
     }
 
-    /** Plain-words line for one visible resource node. The name is the tool argument. */
+    private fun article(label: String): String =
+        if (label.firstOrNull()?.lowercaseChar() in setOf('a', 'e', 'i', 'o', 'u')) "An" else "A"
+
+    /** Plain-words line for one visible resource node. No counts and no internal id. */
     fun nodeLine(state: WorldState, node: ResourceNode): String {
         val dx = node.x - state.resident.x
         val dy = node.y - state.resident.y
-        val distance = max(abs(dx), abs(dy))
         val gen = state.config.generation
-        val nodeLabel = gen.nodeLabel(node.kind)
-        val article = if (nodeLabel.firstOrNull()?.lowercaseChar() in setOf('a', 'e', 'i', 'o', 'u')) "An" else "A"
-        val where = if (distance <= 1) {
-            "is at your feet"
-        } else {
-            "${directionWord(dx, dy)}, ${distanceBand(distance)}"
+        val label = gen.nodeLabel(node.kind)
+        val where = lookRelation(dx, dy)
+        if (label.endsWith("s")) return "${label.replaceFirstChar { it.uppercase() }} $where."
+        return "${article(label)} $label $where."
+    }
+
+    /** Plain-words line for a placed thing. */
+
+    fun placedName(state: WorldState, placed: PlacedThing): String {
+        val gen = state.config.generation
+        return when (placed.kind) {
+            PlacedKind.FIRE -> "fire"
+            PlacedKind.PLATFORM -> "platform"
+            PlacedKind.SHELTER_IMPROVEMENT -> "shelter improvement"
+            PlacedKind.PLANTED_SEEDS -> "planted seeds"
+            PlacedKind.BURIED_ITEM -> "buried ${gen.itemLabel(placed.itemId.orEmpty())}"
+            PlacedKind.GROUND_ITEM -> gen.itemLabel(placed.itemId.orEmpty())
         }
-        return "$article $nodeLabel $where, ${gen.nodeAmountWords(node.kind, node.amount)}. Its name is ${node.id}."
+    }
+
+    fun placedLine(state: WorldState, placed: PlacedThing): String {
+        val dx = placed.x - state.resident.x
+        val dy = placed.y - state.resident.y
+        val label = placedName(state, placed)
+        val where = lookRelation(dx, dy)
+        val descriptor = when (placed.kind) {
+            PlacedKind.FIRE -> if (placed.burnRounds > 0) "A fire burns" else "The remains of a fire lie"
+            PlacedKind.PLATFORM -> "A low platform rests"
+            PlacedKind.SHELTER_IMPROVEMENT -> "The shelter looks sturdier"
+            PlacedKind.PLANTED_SEEDS -> "Planted seeds lie"
+            PlacedKind.BURIED_ITEM -> "Something is buried"
+            PlacedKind.GROUND_ITEM -> "${article(label)} $label lies"
+        }
+        return when (placed.kind) {
+            PlacedKind.FIRE -> "$descriptor $where."
+            PlacedKind.PLATFORM -> "$descriptor $where."
+            PlacedKind.SHELTER_IMPROVEMENT -> "$descriptor."
+            else -> "$descriptor $where.".replace("lies at your feet", "lies at your feet")
+        }
     }
 
     fun weatherLabel(state: WorldState): String =

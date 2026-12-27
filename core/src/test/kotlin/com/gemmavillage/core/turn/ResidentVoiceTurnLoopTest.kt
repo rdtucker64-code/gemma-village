@@ -140,16 +140,18 @@ class ResidentVoiceTurnLoopTest {
                     SECOND_PERSON -> {
                         assertTrue(update.startsWith("Result\nWhere you are\nYou are in a dry shelter in a meadow."))
                         assertTrue(update.contains("What you see"))
-                        assertTrue(update.contains("- A berry bush is "))
+                        assertTrue(update.contains("- A bush at your feet."))
+                        assertFalse("Phase 2B look hides internal ids", update.contains("berry_bush_1"))
                     }
                     NAME_ADDRESSED -> {
                         assertTrue("Look update is name-prefixed: $update", update.startsWith("Result\nCalla — Where you are\nYou are in a dry shelter in a meadow."))
-                        assertTrue(update.contains("- A berry bush is "))
+                        assertTrue(update.contains("- A bush at your feet."))
+                        assertFalse("Phase 2B look hides internal ids", update.contains("berry_bush_1"))
                     }
                     FIRST_PERSON -> {
                         assertTrue("First-person look update: $update", update.startsWith("Result\nWhere I am\nI am in a dry shelter in a meadow."))
                         assertTrue(update.contains("What I see"))
-                        assertTrue(update.contains("- I see a berry bush "))
+                        assertTrue(update.contains("- I see a bush at my feet."))
                         assertTrue(ResidentVoice.leftoverSecondPerson(update).isEmpty())
                     }
                 }
@@ -192,15 +194,15 @@ class ResidentVoiceTurnLoopTest {
                 } else {
                     ActionCall("take", mapOf("target" to "berry_bush_1", "count" to "3"))
                 }
-                val refusalReply = if (format == NATIVE_TOOL_CALLS) "I walk to the moon." else "I take 3 berries from the berry bush."
+                val refusalReply = "I walk to the moon."
                 refusalSession.reply = callReply(refusalCall, refusalReply)
                 val refusal = run(state().copy(resident = state().resident.copy(conversationSeeded = true)), TurnKind.ACTION, refusalSession, format, voice, 2)
                 assertFalse(refusal.failed)
                 assertEquals(TurnPolicy.END_CALL_REFUSED, refusal.endReason)
                 val canonicalRefusal = if (format == NATIVE_TOOL_CALLS) {
-                    "There is no place called \"moon\" that you know."
+                    "You do not know that place."
                 } else {
-                    "Nothing is within reach to take."
+                    "Nothing happens."
                 }
                 assertEquals(canonicalRefusal, refusal.state.resident.pendingResult)
                 refusalSession.reply = callReply(ActionCall("do_nothing", emptyMap()), "I stay still.")
@@ -208,15 +210,15 @@ class ResidentVoiceTurnLoopTest {
                 val refusalUpdate = refusalSession.updates.last().text
                 val expectedRefusal = if (format == NATIVE_TOOL_CALLS) {
                     when (voice) {
-                        SECOND_PERSON -> "Result\nThere is no place called \"moon\" that you know."
-                        NAME_ADDRESSED -> "Result\nCalla — there is no place called \"moon\" that you know."
-                        FIRST_PERSON -> "Result\nThere is no place called \"moon\" that I know."
+                        SECOND_PERSON -> "Result\nYou do not know that place."
+                        NAME_ADDRESSED -> "Result\nCalla — you do not know that place."
+                        FIRST_PERSON -> "Result\nI do not know that place."
                     }
                 } else {
                     when (voice) {
-                        SECOND_PERSON -> "Result\nNothing is within reach to take."
-                        NAME_ADDRESSED -> "Result\nCalla — nothing is within reach to take."
-                        FIRST_PERSON -> "Result\nNothing is within reach to take."
+                        SECOND_PERSON -> "Result\nNothing happens."
+                        NAME_ADDRESSED -> "Result\nCalla — nothing happens."
+                        FIRST_PERSON -> "Result\nNothing happens."
                     }
                 }
                 assertEquals("Refusal update ($format $voice)", expectedRefusal, refusalUpdate)

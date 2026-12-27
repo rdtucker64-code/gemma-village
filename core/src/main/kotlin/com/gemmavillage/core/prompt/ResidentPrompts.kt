@@ -57,7 +57,7 @@ data class EnvironmentUpdate(
 
 /** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "phase2a-round-2026-12-27.1"
+    const val VERSION = "phase2b-round-2026-12-27.1"
     const val RULES_TOKENS = 560
     const val JOURNAL_TOKENS = 760
     const val EVENTS_TOKENS = 760
@@ -94,7 +94,7 @@ object ResidentPrompts {
     const val RULES_HEADER = "How things work"
     const val ACTION_HEADER = "How you act"
     const val FUZZY_JOURNAL_LINE = "Write your journal entry in plain words in your reply."
-    const val FUZZY_VERBS_LINE = "look, check body, check pack, walk, take, eat, rest, sleep, do nothing"
+    const val FUZZY_VERBS_LINE = "look, check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing"
 
     /**
      * Plain-words action frame for fuzzy mode. No schemas, no JSON, no function language, and no
@@ -107,7 +107,7 @@ object ResidentPrompts {
             appendLine("You act by writing what you do in plain words at the start of your reply.")
             appendLine("You can write: $words.")
             appendLine("On a journal turn, write journal: your reply is your journal entry, in plain words.")
-            appendLine("For a walk, name the place. For a take, name the thing and how many. For food, name what you eat.")
+            appendLine("For a walk, name the place. For a take, name the thing and how many. For food, name what you eat. For examine, name a thing. For combine, name two things. For place, name the thing and where.")
             appendLine("If you write something that cannot be done here, nothing happens.")
         }.trimEnd()
     }
@@ -276,9 +276,9 @@ object ResidentPrompts {
         val toggles = state.config.body
         val rules = ArrayList<String>()
         rules += "Time passes because you act. Each action takes a while."
-        rules += "Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back."
+        rules += "Looking around, checking your body, checking your pack, or examining something takes no time unless repeated back-to-back."
         if (toggles.energyEnabled) {
-            rules += "Effort uses energy. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero energy, walking, taking, and eating fail."
+            rules += "Effort uses energy. Walking costs more over distance; taking, eating, combining, placing, and putting things in the ground cost a little; resting restores a little. At zero energy those actions fail."
             rules += "Rest restores a little and then no more until you sleep. Rest and sleep work only when energy is low; when energy is high the body will not settle. Sleep is a long rest, and a rest when energy is spent becomes a long rest. Sleeping restores energy."
         } else {
             rules += "Energy does not change here."

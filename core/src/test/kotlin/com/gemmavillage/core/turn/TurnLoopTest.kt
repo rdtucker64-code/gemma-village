@@ -129,9 +129,10 @@ class TurnLoopTest {
         assertEquals("Result\n$lookUpdateText", session.updates.single().text)
         assertEquals(15, take.timeAdvancedMinutes)
         assertEquals(base.slot + 1, take.state.slot)
-        assertEquals(2, take.state.resident.inventory["berries"])
+        assertEquals("Phase 2B take-all berries puts 6 berries in the pack", 6, com.gemmavillage.core.world.CarryRules.carriedCount(take.state, "berries"))
         assertEquals(0, take.state.resident.consecutiveInfoReplies)
-        assertTrue(take.state.resident.pendingResult.contains("You take 2 berries"))
+        assertTrue(take.state.resident.pendingResult.contains("You add 6 berries to your pack."))
+        assertFalse("Phase 2B still writes no legacy inventory", take.state.resident.inventory.containsKey("berries"))
         assertTrue(take.promptLayerTokens.containsKey("result"))
         assertFalse(take.promptLayerTokens.containsKey("rules"))
     }
@@ -604,7 +605,7 @@ class TurnLoopTest {
         assertFalse(frame.text.contains("Call exactly one tool now."))
         assertEquals(
             "Tool list stays complete so calling stays reliable",
-            setOf("look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep", "do_nothing"),
+            com.gemmavillage.core.tools.V1Tools.PHASE_5_ACTION_VERBS,
             frame.options.offeredTools,
         )
         assertEquals(frame.text, outcome.promptSentText)

@@ -227,18 +227,18 @@ class UpdateVoiceComparisonTest {
 
         val u = results.associate { it.voice to it.session.updates.take(3) }
         assertTrue(u.getValue(SECOND_PERSON)[0].startsWith("Result\nWhere you are\nYou are in a dry shelter in a meadow."))
-        assertTrue(u.getValue(SECOND_PERSON)[1].startsWith("Result\nYou take 2 berries from the berry bush."))
+        assertTrue(u.getValue(SECOND_PERSON)[1].startsWith("Result\nYou take from the bush. You add 6 berries to your pack."))
         assertTrue(u.getValue(SECOND_PERSON)[2].startsWith("Result\nYou stay still. Nothing happens."))
         assertTrue(u.getValue(SECOND_PERSON)[2].contains("- Your stomach feels empty."))
 
         assertTrue(u.getValue(NAME_ADDRESSED)[0].startsWith("Result\nCalla — Where you are\nYou are in a dry shelter in a meadow."))
-        assertTrue(u.getValue(NAME_ADDRESSED)[1].startsWith("Result\nCalla — you take 2 berries from the berry bush."))
+        assertTrue(u.getValue(NAME_ADDRESSED)[1].startsWith("Result\nCalla — you take from the bush. You add 6 berries to your pack."))
         assertTrue(u.getValue(NAME_ADDRESSED)[2].startsWith("Result\nCalla — you stay still. Nothing happens."))
         assertTrue(u.getValue(NAME_ADDRESSED)[2].contains("- Calla — your stomach feels empty."))
 
         assertTrue(u.getValue(FIRST_PERSON)[0].startsWith("Result\nWhere I am\nI am in a dry shelter in a meadow."))
-        assertTrue(u.getValue(FIRST_PERSON)[0].contains("- I see a berry bush "))
-        assertTrue(u.getValue(FIRST_PERSON)[1].startsWith("Result\nI take 2 berries from the berry bush."))
+        assertTrue(u.getValue(FIRST_PERSON)[0].contains("- I see a bush at my feet."))
+        assertTrue(u.getValue(FIRST_PERSON)[1].startsWith("Result\nI take from the bush. I add 6 berries to my pack."))
         assertTrue(u.getValue(FIRST_PERSON)[2].startsWith("Result\nI stay still. Nothing happens."))
         assertTrue(u.getValue(FIRST_PERSON)[2].contains("- My stomach feels empty."))
         assertTrue("No second-person leftovers in first three updates", u.getValue(FIRST_PERSON).all { ResidentVoice.leftoverSecondPerson(it).isEmpty() })

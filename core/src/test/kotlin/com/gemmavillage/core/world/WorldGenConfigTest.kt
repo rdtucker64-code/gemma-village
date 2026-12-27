@@ -31,20 +31,24 @@ class WorldGenConfigTest {
         assertEquals(15, gen.minutesPerActionReply)
         assertTrue(gen.depletionEnabled)
         assertEquals(0.0, gen.resourceScarcity, 0.0)
-        assertEquals(0.0, gen.regrowthRate, 0.0)
-        assertEquals(1.0, gen.yieldPerTake, 0.0)
+        assertEquals(1.0, gen.regrowthRate, 0.0)
+        assertEquals(6.0, gen.yieldPerTake, 0.0)
+        assertEquals(20, gen.food.hungerFor("cooked_berries", BodyRuleConfig()))
+        assertEquals(0.20, gen.effort.slipChance, 0.0)
         assertTrue(gen.food.isEdible("berries"))
         assertFalse(gen.food.isEdible("wood"))
         assertEquals(12, gen.food.hungerFor("berries", BodyRuleConfig()))
         assertEquals(1, gen.food.healthFor("berries", BodyRuleConfig()))
         val summary = gen.summary()
         for (needle in listOf(
-            "thing names:", "item.berries=berries", "node.berry_bush=berry bush", "terrain.woods=woods",
+            "thing names:", "item.berries=berries", "node.berry_bush=bush", "terrain.woods=woods",
             "food:", "berries edible=true hunger=12 health=1", "wood edible=false hunger=0 health=0",
+            "cooked berries are a designed incentive", "cooked_berries edible=true hunger=20 health=2",
             "weather weights: day clear 42/rain 20/warm_day 20/storm 9/snow 9", "night clear 34/cold_night 32/rain 16/snow 10/storm 8",
             "cold energy multiplier 1.0x, wet energy multiplier 1.0x", "minutes per action reply 15",
-            "resource scarcity 0.0", "regrowth rate 0.0/hour", "yield per take 1.0", "depletion on",
-            "berries small, wood medium, fiber small, stone medium", "pack capacity 30", "carry limit 20", "not-takeable large",
+            "resource scarcity 0.0", "regrowth rate 1.0/hour", "yield per take 6.0", "depletion on",
+            "berries small, wood small, fiber small, stone small", "pack capacity 30", "carry limit 20", "not-takeable large",
+            "effort rounds:", "slip chance 0.2", "sparks 2", "smoke 3", "l3_feed_fire=1",
         )) assertTrue("summary missing $needle\n$summary", summary.contains(needle))
     }
 
@@ -131,17 +135,19 @@ class WorldGenConfigTest {
         var state = WorldGenerator.create("renamed", WorldKind.TEST, 7L, config)
         val look = act(state, "look_around")
         assertTrue(look.resultText, look.resultText.contains("You are in a dry shelter in a grassland."))
-        assertTrue(look.resultText, look.resultText.contains("A grape vine is at your feet, with 5 grapes. Its name is berry_bush_1."))
+        assertTrue(look.resultText, look.resultText.contains("A grape vine at your feet."))
         assertFalse(look.resultText, look.resultText.contains("berry bush"))
+        assertFalse("Phase 2B look has no internal ids", look.resultText.contains("berry_bush_1"))
+        assertFalse("Phase 2B look has no counts", look.resultText.contains("with 5"))
         state = look.state
         val fuzzyTake = com.gemmavillage.core.tools.FuzzyActionParser.parse("I take 2 from the grape vine", state, TurnKind.ACTION)
         assertEquals("take", fuzzyTake.verb)
-        assertEquals("berry_bush_1", fuzzyTake.action?.arguments?.get("target"))
+        assertEquals("grape vine", fuzzyTake.action?.arguments?.get("target"))
         val fuzzyEat = com.gemmavillage.core.tools.FuzzyActionParser.parse("I take 2 grapes", state, TurnKind.ACTION)
         assertEquals("take", fuzzyEat.verb)
         val take = act(state, "take", mapOf("target" to "berry_bush_1", "count" to "2"))
         assertTrue(take.applied)
-        assertEquals("You take 2 grapes from the grape vine. 3 grapes remain.", take.resultText)
+        assertEquals("You take from the grape vine. You add 6 grapes to your pack.", take.resultText)
         state = take.state
         val fuzzyEatNow = com.gemmavillage.core.tools.FuzzyActionParser.parse("I eat the grapes", state, TurnKind.ACTION)
         assertEquals("eat", fuzzyEatNow.verb)
@@ -149,7 +155,7 @@ class WorldGenConfigTest {
         val eat = act(state, "eat", mapOf("item" to "grapes"))
         assertTrue(eat.applied)
         assertTrue(eat.resultText, eat.resultText.contains("You ate the grapes."))
-        assertEquals("grapes", WorldRules.inventorySummary(take.state.copy(resident = take.state.resident.copy(inventory = mapOf("berries" to 2)))).let {
+        assertEquals("grapes", WorldRules.inventorySummary(take.state.copy(resident = take.state.resident.copy(pack = emptyList(), hand = null, inventory = mapOf("berries" to 2)))).let {
             if (it.contains("2 grapes")) "grapes" else it
         })
         assertEquals("in the trees", gen.terrainPhrase(Terrain.WOODS))
@@ -178,7 +184,7 @@ class WorldGenConfigTest {
         assertEquals(45, eaten.state.resident.hunger)
         assertEquals(88, eaten.state.resident.health)
         assertEquals(1, eaten.state.resident.inventory["wood"])
-        assertTrue(eaten.resultText.contains("You ate the wood."))
+        assertTrue(eaten.resultText, eaten.resultText.contains("You ate the wood."))
 
         // Default: wood is not food, so eating it is a mild fact and the item stays.
         val plainBase = WorldGenerator.create("food_plain", WorldKind.TEST, 7L)
@@ -313,8 +319,10 @@ class WorldGenConfigTest {
         // 2A behavior is unchanged: taking still depletes the node, and config stays intact.
         val looked = act(reopened, "look_around")
         val taken = act(looked.state, "take", mapOf("target" to "berry_bush_1", "count" to "2"))
-        assertTrue(taken.resultText, taken.applied)
-        assertEquals(3, taken.state.nodes.first { it.id == "berry_bush_1" }.amount)
+        // Phase 2B enforcement: berries are configured LARGE, so they cannot be taken.
+        assertFalse(taken.resultText, taken.applied)
+        assertTrue(taken.resultText, taken.resultText.contains("too large to lift"))
+        assertEquals(8, taken.state.nodes.first { it.id == "berry_bush_1" }.amount)
         assertEquals(reopened.config, taken.state.config)
         assertEquals(reopened.body, taken.state.body)
     }

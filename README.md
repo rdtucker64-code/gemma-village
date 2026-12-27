@@ -77,6 +77,17 @@ Phase 2A UI fix round:
 - Journal entries returned to her context in seed and compression frames are marked as past: each entry appears under `Earlier you wrote:` with a bullet. The journal layer never uses goal, task, or instruction wording. Observer log text is unchanged.
 - Version `0.2.7-phase2a-ui-fix` (`versionCode = 10`, addendum r2). Sample first-person run with journal framing: `dist/phase2a-ui-fix-first-person-sample.txt`. Round notes: `dist/phase2a-ui-fix-report.md`.
 
+Phase 2B material and fire rules:
+
+- Fire effort is 2-3 rounds, not 5: sparks 2, smoking fiber 2, friction 3, burning stick 2, cooked berries 2. Striking tools (sharp stone, rock) and friction wood (stick, log) survive their steps; only ingredients are consumed. Fire is hard to discover, not hard to repeat.
+- Woven hollow shapes (and the bigger shape) are passive pack items: +6 / +12 pack capacity, carried in the pack, never occupying the hand.
+- Cooked berries give 20 hunger and raw berries give 12. This is recorded as a designed incentive, not neutral physics.
+- Plain look lines carry no ids or counts; `examine` gives detail; walk resolves compass directions, landmarks, and plain thing names; free-first info timing and hidden ids remain internal aliases only.
+- New verbs `examine`, `combine`, `place`, `put_in_ground`; declarative `TechTree` recipe table with fixed precedence (conditional exact pair, then most specific exact pair, then family/tag), no top ties, multi-round persisted progress, and seeded 20% loose-head slip.
+- Small results go to the pack, medium to the free hand, overflow to the ground at her feet; overflow is never deleted. Take-all berries and fiber ignore the stated count. Depletion and hourly regrowth follow the stored yield/scarcity/regrowth settings.
+- `check_body` above the first thresholds with no sensations says plainly `You aren't tired.` (`I am not tired.` in first person); below thresholds the sensation lines are unchanged.
+- Schema 3 to 4 migration never runs on a living world on load. `WorldSnapshot.decode` refuses schema-3 LIVING snapshots, TEST fixtures migrate on load, and explicit `WorldMigration.toV4(state, allowLiving = true)` is reserved for Ryan's explicit go. Seed 3 was not opened or migrated. Version `0.3.0-phase2b` (`versionCode = 13`). Sample and report: `dist/phase2b-sample.txt`, `dist/phase2b-report.md`.
+
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 
 ## Build and test

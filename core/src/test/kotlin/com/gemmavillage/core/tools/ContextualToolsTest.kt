@@ -9,12 +9,14 @@ import com.gemmavillage.core.world.WorldState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContextualToolsTest {
     private val stable = setOf(
-        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep", "do_nothing",
+        "look_around", "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
+        "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
     )
 
     private fun world(): WorldState = WorldGenerator.create("test_world", WorldKind.TEST, 7L)
@@ -48,13 +50,7 @@ class ContextualToolsTest {
         assertTrue("sleep is a long rest", V1Tools.BY_NAME.getValue("sleep").description.contains("long rest"))
         assertTrue("rest works only when energy is low", V1Tools.BY_NAME.getValue("rest").description.contains("energy is low"))
         assertTrue("sleep works only when energy is low", V1Tools.BY_NAME.getValue("sleep").description.contains("energy is low"))
-        assertEquals(
-            setOf(
-                "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep",
-                "do_nothing", "write_journal",
-            ),
-            V1Tools.PHASE_5_STABLE_VERBS,
-        )
+        assertEquals(stable, V1Tools.PHASE_5_STABLE_VERBS)
     }
 
     @Test
@@ -76,11 +72,13 @@ class ContextualToolsTest {
         assertFalse(walk.applied)
         assertFalse(walk.invalid)
         assertEquals(state, walk.state)
-        assertTrue(walk.resultText.contains("that you know"))
+        assertTrue(walk.resultText.contains("do not know"))
 
         val write = WorldRules.apply(state, TurnKind.ACTION, ActionCall("write_journal", mapOf("entry" to "x")))
-        assertFalse(write.applied)
-        assertTrue("write_journal is offered only on journal/compression turns", write.invalid)
+        assertTrue("Phase 2B: action-turn journal writing is a normal action", write.applied)
+        assertFalse(write.invalid)
+        assertEquals("The journal entry is written.", write.resultText)
+        assertNull("Action-turn journal writing does not reset compression", write.endTurn.takeIf { it })
     }
 
     @Test
@@ -163,7 +161,7 @@ class ContextualToolsTest {
             V1Tools.offeredTools(world(), TurnKind.ACTION) +
                 V1Tools.offeredTools(world(), TurnKind.JOURNAL)
             ).distinctBy { it.name }
-        assertEquals(stable + "write_journal", offered.map { it.name }.toSet())
+        assertEquals(stable, offered.map { it.name }.toSet())
         for (tool in offered) {
             val text = tool.description + " " + tool.params.joinToString(" ") { it.description }
             for (word in banned) {

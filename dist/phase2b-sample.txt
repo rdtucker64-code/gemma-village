@@ -1,0 +1,52 @@
+PHASE 2B SCRIPTED TEST WORLD SAMPLE (WorldKind.TEST, seed 7)
+world=test_village kind=TEST seed=7 schema=4
+
+LOOK (result, plain names only):
+Where you are
+You are in a dry shelter in a meadow.
+Woods begin to the west, a few steps away.
+The sun is low in the east.
+The air feels mild on your skin.
+What you see
+- A bush at your feet.
+- A boulder at your feet.
+- A fallen log at your feet.
+- A fiber plant at your feet.
+- A loose stone at your feet.
+- A rock at your feet.
+- Seed heads at your feet.
+- A pile of wood at your feet.
+- A rock south-east, a few steps away.
+- A standing tree east, a few steps away.
+- A fiber plant south-east, a few steps away.
+- A bush south-east, a few steps away.
+- A pile of wood north-west, a short distance away.
+- A fallen log north-west, a short distance away.
+- A loose stone south-west, a short distance away.
+- A standing tree south-west, a short distance away.
+- A bush north-east, a short distance away.
+- A pile of wood south-east, a short distance away.
+- A pile of wood south-east, a short distance away.
+- A fallen log north-west, a short distance away.
+- A fiber plant south-east, a short distance away.
+- A bush north-west, further away.
+- Seed heads north-west, further away.
+- Seed heads south-west, further away.
+
+EXAMINE bush: The bush has red berries on it.
+
+FIRE / COMBINE SCRIPT (defaults: spark 2, smoking fiber 2, burning stick 2, cooked berries 2):
+  round 1 sharp stone + rock: You work the stone and wood. The fiber darkens. [rule=l3_smoking_fiber progress=1/2 slip=false]
+  round 2 sharp stone + rock: A thin thread of smoke rises from the fiber. [rule=l3_smoking_fiber progress=2/2 slip=false]
+  round 1 smoking twisted fiber + fallen stick: You work the stick against the smoking fiber. [rule=l3_burning_stick progress=1/2 slip=false]
+  round 2 smoking twisted fiber + fallen stick: The stick catches fire. You pick up the burning stick. [rule=l3_burning_stick progress=2/2 slip=false]
+  place burning stick on stick: The fuel catches. A fire burns here. [place=fire startRounds=8]
+  round 1 berries + fire: The berries grow warm over the fire. [rule=l3_cooked_berries progress=1/2 slip=false]
+  round 2 berries + fire: The berries are warm and soft. You add 1 cooked berry to your pack. [rule=l3_cooked_berries progress=2/2 slip=false]
+  pack after cooking: 1 sharp stone, 1 cooked berry
+  cooked hunger 20 vs raw 12 (designed incentive)
+
+MIGRATION:
+  living schema-3 load: blocked -> Living world schema 3 was not migrated. Migration needs explicit approval.
+  raw decode keeps schema 3 and legacy inventory {wood=2, berries=1}
+  TEST schema-3 load: schema=4 pack=2 fallen sticks, 1 berry note=Explicit schema 3 to 4 migration (TEST).

@@ -47,7 +47,10 @@ object ResidentVoice {
     private val YOU_CAP = Regex("\\bYou\\b")
     private val YOU = Regex("\\byou\\b")
     private val I_ARE = Regex("\\bI are\\b")
+    private val I_ARENT = Regex("\\bI aren't\\b")
     private val I_WERE = Regex("\\bI were\\b")
+    private val PLAIN_THING_LINE = Regex("^(- )?(A|An) (.+?) (is|lies|rests|burns|stands|sits|looks) (.+?)\\.$")
+    private val PLAIN_NOUN_LINE = Regex("^(- )?(A|An) (.+?)\\.$")
     private val NODE_LINE = Regex("^(- )?(A|An) (.+?) is (.+?)\\. Its name is (.+?)\\.$")
     private val NODE_LINE_BAND = Regex("^(- )?(A|An) (.+?) ([a-z]+(?:-[a-z]+)?), (.+?)\\. Its name is (.+?)\\.$")
     private val SECOND_PERSON_WORD = Regex("(?i)\\b(you|your|yours|yourself)\\b")
@@ -132,6 +135,7 @@ object ResidentVoice {
         out = YOU_CAP.replace(out, "I")
         out = YOU.replace(out, "I")
         out = I_ARE.replace(out, "I am")
+        out = I_ARENT.replace(out, "I am not")
         out = I_WERE.replace(out, "I was")
         val node = NODE_LINE.matchEntire(out)
         if (node != null) {
@@ -151,6 +155,32 @@ object ResidentVoice {
             val rest = band.groupValues[5]
             val id = band.groupValues[6]
             return "${dash}I see $article $noun $direction, $rest. Its name is $id."
+        }
+        val plain = PLAIN_THING_LINE.matchEntire(out)
+        if (plain != null) {
+            val dash = plain.groupValues[1]
+            val article = plain.groupValues[2].lowercase(Locale.US)
+            val noun = plain.groupValues[3]
+            val verb = plain.groupValues[4]
+            val place = plain.groupValues[5]
+            val tail = when (verb) {
+                "is" -> place
+                "lies" -> "lying $place"
+                "rests" -> "resting $place"
+                "burns" -> "burning $place"
+                "stands" -> "standing $place"
+                "sits" -> "sitting $place"
+                "looks" -> "$place"
+                else -> "$verb $place"
+            }
+            return "${dash}I see $article $noun $tail."
+        }
+        val plainNoun = PLAIN_NOUN_LINE.matchEntire(out)
+        if (plainNoun != null) {
+            val dash = plainNoun.groupValues[1]
+            val article = plainNoun.groupValues[2].lowercase(Locale.US)
+            val noun = plainNoun.groupValues[3]
+            return "${dash}I see $article $noun."
         }
         return out
     }

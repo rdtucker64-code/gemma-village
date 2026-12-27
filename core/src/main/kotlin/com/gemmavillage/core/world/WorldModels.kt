@@ -146,15 +146,41 @@ enum class ItemKind(val id: String, val label: String, val edible: Boolean, val 
     }
 }
 
-enum class NodeKind(val idPrefix: String, val label: String, val item: ItemKind, val unitLabel: String) {
-    BERRY_BUSH("berry_bush", "berry bush", ItemKind.BERRIES, "berries"),
-    DEAD_BRANCH("wood_pile", "wood pile", ItemKind.WOOD, "pieces of wood"),
-    FIBER_PLANT("fiber_plant", "fiber plant", ItemKind.FIBER, "handfuls of fiber"),
-    LOOSE_STONE("loose_stone", "loose stone", ItemKind.STONE, "stones");
+enum class NodeKind(
+    val idPrefix: String,
+    val label: String,
+    /** Item id yielded by a take, or the large thing id for targets. */
+    val yieldItemId: String,
+    val unitLabel: String,
+    val takeAll: Boolean = false,
+    val takeable: Boolean = true,
+) {
+    BERRY_BUSH("berry_bush", "bush", "berries", "berries", takeAll = true),
+    DEAD_BRANCH("wood_pile", "pile of wood", "fallen_stick", "fallen sticks"),
+    FIBER_PLANT("fiber_plant", "fiber plant", "fiber_strands", "fiber strands", takeAll = true),
+    LOOSE_STONE("loose_stone", "loose stone", "pebble", "pebbles"),
+    SEED_HEADS("seed_heads", "seed heads", "seeds", "seeds"),
+    ROCK("rock", "rock", "rock", "rocks"),
+    FALLEN_LOG("fallen_log", "fallen log", "fallen_log", "fallen logs"),
+    BOULDER("boulder", "boulder", "boulder", "boulders", takeable = false),
+    STANDING_TREE("standing_tree", "standing tree", "standing_tree", "standing trees", takeable = false);
+
+    /** Legacy compatibility for old callers that expect a base item kind. */
+    val item: ItemKind
+        get() = when (yieldItemId) {
+            "berries" -> ItemKind.BERRIES
+            "fiber_strands" -> ItemKind.FIBER
+            "pebble", "rock", "boulder", "sharp_stone" -> ItemKind.STONE
+            else -> ItemKind.WOOD
+        }
 
     fun amountWords(amount: Int): String = when {
-        amount <= 0 -> "picked clean"
-        else -> "with ${item.plainCount(amount)}"
+        amount <= 0 -> if (this == BERRY_BUSH) "no berries on it" else "picked clean"
+        else -> "with $amount ${unitLabel}"
+    }
+
+    companion object {
+        fun byIdPrefix(prefix: String): NodeKind? = entries.firstOrNull { it.idPrefix == prefix }
     }
 }
 
@@ -165,9 +191,57 @@ data class ResourceNode(
     val x: Int,
     val y: Int,
     val amount: Int,
+    val maxAmount: Int = amount,
+    val regrowthProgress: Double = 0.0,
+    /** Item id this node yields; blank keeps the NodeKind default (used by migrated nodes). */
+    val itemId: String = "",
+) {
+    val pos: TilePos get() = TilePos(x, y)
+    val yieldItem: String get() = itemId.ifBlank { kind.yieldItemId }
+}
+
+@Serializable
+data class ItemStack(val itemId: String, val count: Int = 1)
+
+@Serializable
+enum class PlacedKind { GROUND_ITEM, PLATFORM, FIRE, PLANTED_SEEDS, BURIED_ITEM, SHELTER_IMPROVEMENT }
+
+@Serializable
+data class PlacedThing(
+    val id: String,
+    val x: Int,
+    val y: Int,
+    val kind: PlacedKind,
+    val itemId: String? = null,
+    val count: Int = 1,
+    val burnRounds: Int = 0,
+    val growthStage: Int = 0,
+    val growthHours: Double = 0.0,
 ) {
     val pos: TilePos get() = TilePos(x, y)
 }
+
+@Serializable
+data class WorkProgress(
+    val recipeId: String,
+    val targetRef: String,
+    val inputRefs: List<String>,
+    val roundsDone: Int = 0,
+    val lastSlot: Long = 0L,
+)
+
+@Serializable
+enum class EffectKind { SPARKS, SMOKE, HEAT }
+
+@Serializable
+data class TimedEffect(
+    val id: String,
+    val kind: EffectKind,
+    val x: Int,
+    val y: Int,
+    val anchorId: String? = null,
+    val roundsLeft: Int,
+)
 
 /**
  * Sleep kinds. NAP is a legacy value kept only so old snapshots decode; no new nap starts.
@@ -222,7 +296,14 @@ data class ResidentState(
     val energy: Int = 100,
     val hunger: Int = 30,
     val health: Int = 90,
+    /** Legacy schema-3 inventory; read for migrated fixtures, never written by new rules. */
     val inventory: Map<String, Int> = emptyMap(),
+    /** Small carried items and passive woven shapes. */
+    val pack: List<ItemStack> = emptyList(),
+    /** The one carried medium item. Woven shapes never go here. */
+    val hand: ItemStack? = null,
+    /** Combine and cutting progress that survives interruption. */
+    val work: List<WorkProgress> = emptyList(),
     val activity: Activity? = null,
     /** True while sleeping (long rest or forced collapse sleep). */
     val asleep: Boolean = false,
@@ -273,7 +354,7 @@ data class ResidentState(
 
 @Serializable
 data class WorldState(
-    val schemaVersion: Int = 3,
+    val schemaVersion: Int = 4,
     val worldId: String = "living",
     val kind: WorldKind = WorldKind.LIVING,
     val seed: Long = 1L,
@@ -282,11 +363,18 @@ data class WorldState(
     val nextEventId: Int = 1,
     val events: List<PublicEvent> = emptyList(),
     val nodes: List<ResourceNode> = emptyList(),
+    val placed: List<PlacedThing> = emptyList(),
+    val effects: List<TimedEffect> = emptyList(),
+    val nextThingSeq: Int = 1,
+    /** Deterministic counter for loose-head slip rolls and other seeded world luck. */
+    val rngCounter: Long = 0L,
     val resident: ResidentState = ResidentState(),
     val homeX: Int = 30,
     val homeY: Int = 32,
     val config: WorldConfig = WorldConfig.DEFAULT,
     val body: BodyRuleConfig = BodyRuleConfig(),
+    /** Plain observer note written by an explicit migration; blank on new worlds. */
+    val migrationNote: String = "",
 ) {
     val home: TilePos get() = TilePos(homeX, homeY)
     fun isAtHome(): Boolean = resident.x == homeX && resident.y == homeY
