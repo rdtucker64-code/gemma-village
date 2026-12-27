@@ -64,10 +64,8 @@ import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.WORLD_SIZE
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldGenerator
-import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRecord
 import com.gemmavillage.core.world.WorldRules
-import com.gemmavillage.core.world.WorldSpeed
 import com.gemmavillage.core.world.WorldWeather
 import com.gemmavillage.core.world.WorldState
 import kotlinx.coroutines.Dispatchers
@@ -131,7 +129,7 @@ private fun TestWorldSwitch(testMode: Boolean, onChange: (Boolean) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("Debug: test world", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "Separate database (village_test.db) with the 20 s/slot fast clock and 1 s tick. It cannot touch the living world.",
+                    "Separate database (village_test.db). Uses the reply pacing slider (default 5 s). It cannot touch the living world.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -175,6 +173,9 @@ private fun WorldSetupCard(
     var thinkingBudget by rememberSaveable { mutableIntStateOf(TurnPolicy.LIVE_THINKING_BUDGET_TOKENS) }
     var actionOutput by rememberSaveable { mutableIntStateOf(TurnPolicy.MAX_OUTPUT_TOKENS) }
     var journalOutput by rememberSaveable { mutableIntStateOf(TurnPolicy.MAX_OUTPUT_TOKENS_JOURNAL) }
+    var replyDelaySeconds by rememberSaveable {
+        mutableIntStateOf((WorldClock.DEFAULT_REPLY_DELAY_MS / WorldClock.REPLY_DELAY_STEP_MS).toInt())
+    }
     var showModelPicker by remember { mutableStateOf(false) }
 
     val modelContext = selected?.contextTokens ?: ModelRunSettings.DEFAULT_CONTEXT_TOKENS
@@ -200,6 +201,9 @@ private fun WorldSetupCard(
     )
     val topPNow = topP.coerceIn(ModelRunSettings.MIN_TOP_P.toFloat(), ModelRunSettings.MAX_TOP_P.toFloat())
     val topKNow = topK.coerceIn(ModelRunSettings.MIN_TOP_K, ModelRunSettings.MAX_TOP_K)
+    val minReplyDelay = (WorldClock.MIN_REPLY_DELAY_MS / WorldClock.REPLY_DELAY_STEP_MS).toInt()
+    val maxReplyDelay = (WorldClock.MAX_REPLY_DELAY_MS / WorldClock.REPLY_DELAY_STEP_MS).toInt()
+    val replyDelayNow = replyDelaySeconds.coerceIn(minReplyDelay, maxReplyDelay)
     val settings = ModelRunSettings(
         temperature = temperatureNow.toDouble(),
         topP = topPNow.toDouble(),
@@ -218,8 +222,8 @@ private fun WorldSetupCard(
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                "Action format: LiteRT native tool calls. Clock: " +
-                    (if (testMode) "15-minute turns, 96 turns per day. Fast test clock: next turn starts after the previous round ends." else "15-minute turns, 96 turns per day. Default 5 real minutes per turn (8 real hours per day), configurable."),
+                "Action format: LiteRT native tool calls. Clock: 15-minute turns, 96 turns per day. " +
+                    "Reply pacing: ${replyDelayNow} s delay after each reply ends (real time only; advances no in-world time).",
                 style = MaterialTheme.typography.bodySmall,
             )
             val canCreate = (!ui.hasWorld || testMode) && installed.isNotEmpty()
@@ -344,6 +348,21 @@ private fun WorldSetupCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text("Reply pacing (real time, saved with this world)", style = MaterialTheme.typography.labelLarge)
+            SettingSlider(
+                label = "Reply delay after each reply ends",
+                valueText = "$replyDelayNow s · range $minReplyDelay-$maxReplyDelay s, step 1 s",
+                value = replyDelayNow.toFloat(),
+                min = minReplyDelay.toFloat(),
+                max = maxReplyDelay.toFloat(),
+                enabled = canCreate,
+            ) { raw -> replyDelaySeconds = raw.roundToInt().coerceIn(minReplyDelay, maxReplyDelay) }
+            Text(
+                "The next prompt waits this many real seconds after Gemma finishes a reply. It advances no in-world time. " +
+                    "The value locks when the world is created. Applies to living and test worlds.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             OutlinedTextField(
                 value = seedText,
                 onValueChange = { seedText = it.filter { ch -> ch.isDigit() || ch == '-' }.take(12) },
@@ -357,7 +376,12 @@ private fun WorldSetupCard(
                     val model = selected
                     val chosen = backend
                     if (model != null && chosen != null) {
-                        seedText.toLongOrNull()?.let { coordinator.createWorld(it, model.id, chosen, settings) }
+                        seedText.toLongOrNull()?.let {
+                            coordinator.createWorld(
+                                it, model.id, chosen, settings,
+                                replyDelayNow.toLong() * WorldClock.REPLY_DELAY_STEP_MS,
+                            )
+                        }
                     }
                 },
                 enabled = canCreate && selected != null && backend != null && seedText.toLongOrNull() != null,
@@ -399,7 +423,8 @@ private fun WorldSetupCard(
                 }
                 Text(
                     "World ${rec.meta.worldId} · model ${rec.meta.modelId} · backend ${rec.meta.backend} · " +
-                        "format ${rec.meta.actionFormat} · seed ${rec.state.seed}",
+                        "format ${rec.meta.actionFormat} · seed ${rec.state.seed} · " +
+                        "reply delay ${WorldClock.replyDelayLabel(rec.meta.replyDelayMs)} (locked)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -523,7 +548,7 @@ private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
             Text(
                 "Flat time: each action reply advances 15 in-world minutes · information-only reply +0 · " +
                     "second consecutive information-only reply +15 · sleep resolves to wake in one reply · " +
-                    "${WorldClock.slotDurationRealMs(record.meta.kind, record.meta.speed == WorldSpeed.FAST, record.state.config.clock) / 1000L} s live pacing per reply",
+                    "${WorldClock.replyDelayLabel(record.meta.replyDelayMs)} reply delay after each reply ends (real time only)",
                 style = MaterialTheme.typography.bodySmall,
             )
             ClockTickText(record, ui)
@@ -539,8 +564,6 @@ private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
 @Composable
 private fun ClockTickText(record: WorldRecord, ui: WorldUiState) {
     val meta = record.meta
-    val fastTest = meta.kind == WorldKind.TEST && meta.speed == WorldSpeed.FAST
-    val duration = WorldClock.slotDurationRealMs(meta.kind, meta.speed == WorldSpeed.FAST, record.state.config.clock)
     val now by produceState(initialValue = System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -551,10 +574,10 @@ private fun ClockTickText(record: WorldRecord, ui: WorldUiState) {
         ui.paused -> "World clock paused at ${WorldClock.clockLabel(record.state.slot)}."
         ui.stopped -> "World clock stopped at ${WorldClock.clockLabel(record.state.slot)}."
         now >= meta.nextSlotDueMs -> "World clock ${WorldClock.clockLabel(record.state.slot)} · reply due now"
-        fastTest -> "World clock ${WorldClock.clockLabel(record.state.slot)} · next reply starts right after the current reply ends"
         else -> {
             val remain = (meta.nextSlotDueMs - now + 999L) / 1000L
-            "World clock ${WorldClock.clockLabel(record.state.slot)} · observer time · next reply in $remain sec"
+            "World clock ${WorldClock.clockLabel(record.state.slot)} · next prompt in $remain sec " +
+                "(reply delay ${WorldClock.replyDelayLabel(meta.replyDelayMs)})"
         }
     }
     Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)

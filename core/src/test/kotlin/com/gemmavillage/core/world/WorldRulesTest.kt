@@ -393,6 +393,8 @@ class WorldRulesTest {
         val third = act(state, "nap")
         assertFalse(third.applied)
         assertTrue(third.resultText.contains("already napped twice"))
+        assertTrue("Nap refusal is a descriptive body fact", third.resultText.contains("body will not settle"))
+        assertFalse("Nap refusal has no numbers", third.resultText.any { it.isDigit() })
         assertEquals(state, third.state)
         val longRest = act(state.copy(resident = state.resident.copy(energy = 50)), "sleep")
         assertTrue(longRest.applied)

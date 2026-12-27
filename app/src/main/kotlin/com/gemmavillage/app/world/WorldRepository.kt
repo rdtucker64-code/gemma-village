@@ -58,14 +58,21 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         speed: WorldSpeed,
         nowMs: Long,
         settings: ModelRunSettings = ModelRunSettings(),
+        replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
     ): WorldRecord {
         if (kind == WorldKind.LIVING) {
             require(speed == WorldSpeed.NORMAL) { "Living worlds use the normal 15-minute turn clock." }
             check(!exists()) { "The living world already exists and cannot be overwritten." }
         }
+        require(WorldClock.isValidReplyDelayMs(replyDelayMs)) {
+            "Reply delay must be ${WorldClock.MIN_REPLY_DELAY_MS}-${WorldClock.MAX_REPLY_DELAY_MS} ms in ${WorldClock.REPLY_DELAY_STEP_MS} ms steps."
+        }
         val effective = settings.effective(model)
         val state = WorldGenerator.create(worldId, kind, seed)
         val db = helper.writableDatabase
+        // Only the disposable test database is altered here. An existing living-world database
+        // is never migrated on open; it reads the default pacing without a schema change.
+        if (kind == WorldKind.TEST) ensureReplyDelayColumn(db)
         db.beginTransaction()
         try {
             for (table in listOf("journals", "turns", "chain_of_thought", "tool_calls", "round_details", "interventions")) {
@@ -94,6 +101,7 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                 put("thinking_budget", effective.thinkingBudgetTokens)
                 put("action_max_output", effective.actionMaxOutputTokens)
                 put("journal_max_output", effective.journalMaxOutputTokens)
+                put("reply_delay_ms", replyDelayMs)
             }
             db.insertOrThrow("world_meta", null, meta)
             writeState(db, state, WorldSnapshot.stateHash(state, emptyList()), nowMs)
@@ -106,10 +114,12 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
 
     fun record(): WorldRecord? {
         val db = helper.readableDatabase
+        val hasReplyDelay = columnExists(db, "world_meta", "reply_delay_ms")
+        val replyDelayColumn = if (hasReplyDelay) ", reply_delay_ms" else ""
         val meta = db.rawQuery(
             "SELECT kind, speed, paused, stopped, next_slot_due, last_slot, model_id, model_sha256, backend, action_format, created_at, " +
-                "temperature, top_p, top_k, context_tokens, thinking_budget, action_max_output, journal_max_output " +
-                "FROM world_meta WHERE id = ? AND kind = ?",
+                "temperature, top_p, top_k, context_tokens, thinking_budget, action_max_output, journal_max_output" +
+                replyDelayColumn + " FROM world_meta WHERE id = ? AND kind = ?",
             arrayOf(worldId, kind.name),
         ).use { c ->
             if (!c.moveToFirst()) return null
@@ -135,6 +145,7 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
                     actionMaxOutputTokens = c.getInt(16),
                     journalMaxOutputTokens = c.getInt(17),
                 ),
+                replyDelayMs = if (hasReplyDelay) c.getLong(18) else WorldClock.DEFAULT_REPLY_DELAY_MS,
             )
         }
         val row = db.rawQuery("SELECT json, state_hash FROM world_state WHERE id = ?", arrayOf(worldId)).use { c ->
@@ -683,6 +694,20 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
     private fun tableExists(db: SQLiteDatabase, name: String): Boolean {
         db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1", arrayOf(name)).use { c ->
             return c.moveToFirst()
+        }
+    }
+
+    private fun columnExists(db: SQLiteDatabase, table: String, column: String): Boolean {
+        db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            while (c.moveToNext()) if (c.getString(1) == column) return true
+        }
+        return false
+    }
+
+    /** Test worlds are disposable, so their old table can gain the locked pacing column. */
+    private fun ensureReplyDelayColumn(db: SQLiteDatabase) {
+        if (!columnExists(db, "world_meta", "reply_delay_ms")) {
+            db.execSQL("ALTER TABLE world_meta ADD COLUMN reply_delay_ms INTEGER NOT NULL DEFAULT 5000")
         }
     }
 

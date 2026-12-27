@@ -191,6 +191,39 @@ class TurnLoopTest {
     private fun TurnOutcome.resultOrPendingResult(): String = state.resident.pendingResult.ifBlank { callResult?.resultText.orEmpty() }
 
     @Test
+    fun napIsOfferedAlongsideSleepAndResolvesToWakeInOneGeneration() {
+        val base = world()
+        val quiet = quietSlot(7L, base.body.napTurns) { it != Phenomenon.STORM }
+        val state = base.copy(
+            slot = quiet - 1,
+            resident = base.resident.copy(
+                energy = 40,
+                hunger = 20,
+                pendingCompression = false,
+                pendingSleep = null,
+                awakeTurnsSinceCompression = 0,
+            ),
+        )
+        val session = PersistentTestSession()
+        session.enqueue(ActionCall("nap", emptyMap()), thought = "I choose a short nap.")
+        val outcome = run(state, session)
+        assertFalse(outcome.failed)
+        assertEquals(1, session.startCount)
+        assertEquals(1, session.replies.size)
+        assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
+        val offered = session.frames.single().options.offeredTools
+        assertTrue("nap is offered in the stable action set", "nap" in offered)
+        assertTrue("sleep stays offered in the stable action set", "sleep" in offered)
+        assertFalse(outcome.state.resident.asleep)
+        assertEquals(state.slot + base.body.napTurns, outcome.state.slot)
+        assertEquals(base.body.napTurns * 15, outcome.timeAdvancedMinutes)
+        assertEquals("nap complete", outcome.wakeReason)
+        assertEquals(1, outcome.state.resident.napsSinceLongRest)
+        assertTrue(outcome.state.resident.pendingResult.contains("You wake from your nap."))
+        assertFalse(outcome.state.resident.pendingResult.any { it.isDigit() })
+    }
+
+    @Test
     fun sleepReplyAdvancesToWakeInOneGenerationWithSensationNotClock() {
         val base = world()
         val quiet = quietSlot(7L, base.body.longRestTurns) { it != Phenomenon.STORM }

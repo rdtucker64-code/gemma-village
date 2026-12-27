@@ -23,7 +23,7 @@ class RunLogExporterTest {
         topK = 40,
         contextTokens = 8192,
         clockSpeed = "NORMAL",
-        slotDurationMs = 300_000L,
+        replyDelayMs = 5_000L,
         tickMs = 1000L,
         worldCreatedAtMs = 0L,
         runStartedAtMs = 0L,
@@ -133,17 +133,18 @@ class RunLogExporterTest {
         assertTrue(text.contains("Clock config: 480 real minutes per in-world day | 96 turns per day | 300 s per turn | configurable"))
         assertTrue(text.contains("Body config: thresholds: hunger >=75 aching; pressures: ..."))
         assertTrue(text.contains("Weather config: model seeded-weather-v1 | version 1 | 4-hour blocks"))
-        assertTrue(text.contains("Clock: NORMAL | 300 s per reply | observer poll 1000 ms (1 Hz) | missed turn starts are not replayed and are logged"))
+        assertTrue(text.contains("Reply pacing: 5 s after each reply ends before the next prompt | range 1-60 s, step 1 s | real time only; advances no in-world time"))
+        assertTrue(text.contains("Clock: NORMAL | 5 s reply delay after each reply ends | observer poll 1000 ms (1 Hz) | missed turn starts are not replayed and are logged"))
         assertTrue(text.contains("(no rounds)"))
     }
 
     @Test
     fun fastClockHeaderRecordsTheNoSkipRule() {
-        val fast = meta.copy(clockSpeed = "FAST", slotDurationMs = 5_000L, nextSlotRule = "")
+        val fast = meta.copy(clockSpeed = "FAST", replyDelayMs = 5_000L, nextSlotRule = "")
         val text = RunLogExporter.build(fast, emptyList(), emptyList(), emptyList())
         assertTrue(
             text.contains(
-                "Clock: FAST | 5 s per reply | observer poll 1000 ms (1 Hz) | next reply starts after the previous reply ends; no reply is skipped",
+                "Clock: FAST | 5 s reply delay after each reply ends | observer poll 1000 ms (1 Hz) | next prompt starts after the configured reply delay; no reply is skipped",
             ),
         )
     }
@@ -208,6 +209,47 @@ class RunLogExporterTest {
         val nonJournalRound = beforeJournals.substringAfter("==== ROUND 2 ====")
         assertFalse("Journal text never leaks into another round/public log line", nonJournalRound.contains(secret))
         assertFalse("Journal text is not in world result lines", journalRound.contains("World result: $secret"))
+    }
+
+    @Test
+    fun replyPacingHeaderAndSummaryCountThoughtMentionsContextWakeReasonsAndCompressionEntries() {
+        val seed = appliedRound().copy(
+            thought = "Maybe the user wants berries. The user is quiet.",
+            conversationMode = "seed",
+            contextTotalTokens = 392,
+        )
+        val compressor = appliedRound().copy(
+            order = 3,
+            thought = "I choose what to remember.",
+            conversationMode = "compression",
+            journalEntries = listOf("resident_1: COMPRESSION_ENTRY"),
+            contextTotalTokens = 520,
+            wakeReason = null,
+        )
+        val napWake = appliedRound().copy(
+            order = 4,
+            thought = null,
+            conversationMode = "update",
+            wakeReason = "nap complete",
+            contextTotalTokens = 710,
+        )
+        val sleeper = appliedRound().copy(
+            order = 5,
+            thought = "I wake from a long rest.",
+            conversationMode = "update",
+            wakeReason = "long rest complete",
+            contextTotalTokens = 900,
+        )
+        val text = RunLogExporter.build(meta.copy(replyDelayMs = 5_000L), listOf(seed, compressor, napWake, sleeper), emptyList(), emptyList())
+        assertTrue(text.contains("Reply pacing: 5 s after each reply ends before the next prompt | range 1-60 s, step 1 s | real time only; advances no in-world time"))
+        assertTrue(text.contains("==== SUMMARY ===="))
+        assertTrue(text.contains("Thought mentions of \"the user\": 2 across 3 chain-of-thought lines"))
+        assertTrue(text.contains("Context tokens: max context total 900 | seed frames 1 | updates 2 | compression prompts 1"))
+        assertTrue(text.contains("Wake reasons: nap complete x1 | long rest complete x1"))
+        assertTrue(text.contains("Compression entries: 1 written (listed in JOURNALS)"))
+        assertTrue(text.contains("Wake reason: nap complete"))
+        assertTrue(text.contains("Conversation: compression | context seed 230 | updates 0 | replies 162 | context total 520 | window replies 1"))
+        assertTrue(text.contains("Chain of thought: I choose what to remember."))
     }
 
     @Test

@@ -20,6 +20,7 @@ data class WorldBackup(
     val modelSha256: String,
     val backend: String,
     val actionFormat: String,
+    val replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
     val settings: BackupSettings,
     val state: String,
     val stateHash: String,
@@ -57,6 +58,7 @@ data class WorldBackup(
                 modelSha256 = meta.modelSha256,
                 backend = meta.backend,
                 actionFormat = meta.actionFormat,
+                replyDelayMs = meta.replyDelayMs,
                 settings = BackupSettings(
                     temperature = settings.temperature,
                     topP = settings.topP,

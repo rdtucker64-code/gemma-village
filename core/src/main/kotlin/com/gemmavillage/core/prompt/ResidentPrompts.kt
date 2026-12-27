@@ -49,7 +49,7 @@ data class EnvironmentUpdate(
 
 /** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "phase5-persistent-2026-12-27.1"
+    const val VERSION = "phase6-pacing-nap-2026-12-27.1"
     const val RULES_TOKENS = 560
     const val JOURNAL_TOKENS = 760
     const val EVENTS_TOKENS = 760
@@ -180,7 +180,7 @@ object ResidentPrompts {
         rules += "Looking around, checking your body, or checking your pack takes no time unless repeated back-to-back."
         if (toggles.energyEnabled) {
             rules += "Effort uses strength. Walking costs more over distance, taking and eating cost a little, and resting restores a little. At zero strength, walking, taking, and eating fail."
-            rules += "Rest restores a little and then no more until you sleep. Sleeping restores strength, more when warm, dry, and sheltered. Cold, wet, exposure, and hunger make sleep less restful. Exposed cold or wet sleep can hurt your health."
+            rules += "Rest restores a little and then no more until you sleep. A nap is a short sleep. Sleep is a long rest. At most two naps between long rests. Sleeping restores strength, more when warm, dry, and sheltered. Cold, wet, exposure, and hunger make sleep less restful. Exposed cold or wet sleep can hurt your health."
         } else {
             rules += "Strength does not change here."
         }

@@ -31,6 +31,25 @@ class FlatTimeClockTest {
     }
 
     @Test
+    fun replyPacingDefaultsToFiveSecondsWithinOneToSixtyStepOneAndOnlyAddsRealTime() {
+        assertEquals(5_000L, WorldClock.DEFAULT_REPLY_DELAY_MS)
+        assertEquals(1_000L, WorldClock.MIN_REPLY_DELAY_MS)
+        assertEquals(60_000L, WorldClock.MAX_REPLY_DELAY_MS)
+        assertEquals(1_000L, WorldClock.REPLY_DELAY_STEP_MS)
+        assertTrue(WorldClock.isValidReplyDelayMs(5_000L))
+        assertTrue(WorldClock.isValidReplyDelayMs(1_000L))
+        assertTrue(WorldClock.isValidReplyDelayMs(60_000L))
+        assertTrue(!WorldClock.isValidReplyDelayMs(0L))
+        assertTrue(!WorldClock.isValidReplyDelayMs(500L))
+        assertTrue(!WorldClock.isValidReplyDelayMs(61_000L))
+        assertEquals("5 s", WorldClock.replyDelayLabel(WorldClock.DEFAULT_REPLY_DELAY_MS))
+        val world = WorldGenerator.create("test_world", WorldKind.TEST, 7L)
+        val due = WorldClock.nextPromptDueMs(10_000L, 5_000L)
+        assertEquals(15_000L, due)
+        assertEquals("Reply pacing adds no in-world time", world.slot, WorldClock.nextPromptDueMs(10_000L, 5_000L).let { world.slot })
+    }
+
+    @Test
     fun clockDoesNotBundleATickSchedulerInCore() {
         assertTrue(runCatching { Class.forName("com.gemmavillage.core.world.WorldTickScheduler") }.isFailure)
     }

@@ -27,6 +27,19 @@ object WorldClock {
     const val NORMAL_SLOT_REAL_MS =
         DEFAULT_REAL_MINUTES_PER_DAY * 60L * 1000L / TURNS_PER_DAY
 
+    /** Real-time gap between a finished reply and the next prompt. Never advances in-world time. */
+    const val DEFAULT_REPLY_DELAY_MS = 5_000L
+    const val MIN_REPLY_DELAY_MS = 1_000L
+    const val MAX_REPLY_DELAY_MS = 60_000L
+    const val REPLY_DELAY_STEP_MS = 1_000L
+
+    /** True when [ms] is inside the allowed pacing range and on the one-second step. */
+    fun isValidReplyDelayMs(ms: Long): Boolean =
+        ms in MIN_REPLY_DELAY_MS..MAX_REPLY_DELAY_MS && ms % REPLY_DELAY_STEP_MS == 0L
+
+    /** Short label such as "5 s" for logs and observer text. */
+    fun replyDelayLabel(ms: Long): String = "${ms / 1000L} s"
+
     fun dayOf(slot: Long): Int = 1 + (slot / TURNS_PER_DAY).toInt()
 
     /** Hour of day in 0..23 at the start of the turn. */
@@ -115,4 +128,7 @@ object WorldClock {
 
     fun slotDurationRealMs(kind: WorldKind, fastClock: Boolean, clock: ClockConfig): Long =
         slotDurationRealMs(kind, fastClock, clock.realMinutesPerDay)
+
+    /** Prompt due time after a reply ends, using the locked real-time pacing delay only. */
+    fun nextPromptDueMs(replyEndedMs: Long, replyDelayMs: Long): Long = replyEndedMs + replyDelayMs
 }

@@ -202,6 +202,7 @@ class WorldCoordinator(
         modelId: String,
         backend: BackendKind,
         settings: ModelRunSettings = ModelRunSettings(),
+        replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
     ) {
         scope.launch {
             runCatching {
@@ -222,17 +223,28 @@ class WorldCoordinator(
                 }
                 val chosenBackend = if (entry.backends.contains(backend)) backend else entry.backends.first()
                 val effective = settings.effective(entry)
+                if (!WorldClock.isValidReplyDelayMs(replyDelayMs)) {
+                    setError(
+                        "Reply delay must be ${WorldClock.MIN_REPLY_DELAY_MS / 1000L}-${WorldClock.MAX_REPLY_DELAY_MS / 1000L} s " +
+                            "in ${WorldClock.REPLY_DELAY_STEP_MS / 1000L} s steps.",
+                    )
+                    refresh()
+                    return@launch
+                }
                 val speed = if (repo.kind == WorldKind.TEST) WorldSpeed.FAST else WorldSpeed.NORMAL
-                repo.createWorld(seed, entry, chosenBackend, ActionFormat.NATIVE_TOOL_CALLS, speed, System.currentTimeMillis(), effective)
+                repo.createWorld(
+                    seed, entry, chosenBackend, ActionFormat.NATIVE_TOOL_CALLS, speed, System.currentTimeMillis(), effective, replyDelayMs,
+                )
                 closeModel()
                 stopSimFlag = false
                 stopTurnFlag = false
                 pendingSkippedSlots = 0
+                val delayText = WorldClock.replyDelayLabel(replyDelayMs)
                 setNotice(
                     if (repo.kind == WorldKind.TEST) {
-                        "Test world created with ${entry.displayName} in its own database. Flat time: each action reply advances 15 in-world minutes; information-only replies are free once in a row; sleep resolves to wake in one reply. Fast test runs the next reply right after the previous reply ends."
+                        "Test world created with ${entry.displayName} in its own database. Flat time: each action reply advances 15 in-world minutes; information-only replies are free once in a row; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
                     } else {
-                        "Living world created with ${entry.displayName}. Press Start simulation to begin. Flat time: each action reply advances 15 in-world minutes; default live pacing is 5 real minutes per reply (8 real hours per day), configurable."
+                        "Living world created with ${entry.displayName}. Press Start simulation to begin. Flat time: each action reply advances 15 in-world minutes. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
                     },
                 )
                 refresh()
@@ -357,11 +369,6 @@ class WorldCoordinator(
                 }
                 val now = System.currentTimeMillis()
                 val slot = rec.state.slot
-                val duration = WorldClock.slotDurationRealMs(
-                    repo.kind,
-                    rec.meta.speed == WorldSpeed.FAST,
-                    rec.state.config.clock,
-                )
                 repo.addIntervention(
                     InterventionKind.RESUME, reason.trim(), null, slot,
                     WorldClock.dayOf(slot), WorldClock.hourOf(slot), now,
@@ -428,7 +435,6 @@ class WorldCoordinator(
         }
         val effective = if (entry != null) meta.settings.effective(entry) else meta.settings
         val thinkingEnabled = entry != null && effective.thinkingEnabled(entry)
-        val isFast = meta.speed == WorldSpeed.FAST && meta.kind == WorldKind.TEST
         val logMeta = RunLogMeta(
             worldId = meta.worldId,
             worldKind = meta.kind.name,
@@ -445,7 +451,7 @@ class WorldCoordinator(
             topK = effective.topK,
             contextTokens = effective.contextTokens,
             clockSpeed = meta.speed.name,
-            slotDurationMs = WorldClock.slotDurationRealMs(meta.kind, isFast, state.config.clock),
+            replyDelayMs = meta.replyDelayMs,
             tickMs = POLL_MS,
             worldCreatedAtMs = meta.createdAtMs,
             runStartedAtMs = turns.firstOrNull()?.createdAtMs,
@@ -454,12 +460,9 @@ class WorldCoordinator(
             promptVersion = PromptBudget.VERSION,
             bodyConfig = BodySensations.configSummary(state.body),
             weatherConfig = WorldWeather.configSummary(state.config.weather),
-            clockConfig = com.gemmavillage.core.config.ClockConfig.summary(state.config.clock),
-            nextSlotRule = if (isFast) {
-                "next reply starts after the previous reply ends; zero replies skipped"
-            } else {
-                "live pacing follows the configured real time per reply; missed wall-clock starts are logged and not replayed"
-            },
+            clockConfig = "in-world clock: 96 turns per day at 15 in-world minutes each; real-world prompt pacing is the locked reply delay",
+            nextSlotRule = "next prompt starts ${WorldClock.replyDelayLabel(meta.replyDelayMs)} after the previous reply ends; " +
+                "real time only; zero replies skipped",
         )
         return RunLogExporter.build(
             meta = logMeta,
@@ -486,14 +489,9 @@ class WorldCoordinator(
                         continue
                     }
                     val now = System.currentTimeMillis()
-                    val isFastTest = repo.kind == WorldKind.TEST && meta.speed == WorldSpeed.FAST
-                    val duration = WorldClock.slotDurationRealMs(
-                        repo.kind,
-                        meta.speed == WorldSpeed.FAST,
-                        rec.state.config.clock,
-                    )
+                    val delayMs = meta.replyDelayMs
                     var due = meta.nextSlotDueMs
-                    if (!isFastTest && now - due > duration) {
+                    if (now - due > delayMs) {
                         val slot = rec.state.slot
                         repo.addIntervention(
                             InterventionKind.CLOCK_RESUMED_AFTER_GAP,
@@ -514,17 +512,7 @@ class WorldCoordinator(
                         break
                     }
                     val ended = System.currentTimeMillis()
-                    var nextDue = if (isFastTest) ended else due + duration
-                    if (!isFastTest && nextDue <= ended) {
-                        val missed = ((ended - nextDue) / duration) + 1
-                        nextDue += missed * duration
-                        val slot = processed.state.slot
-                        repo.addIntervention(
-                            InterventionKind.SLOT_OVERRUN,
-                            "Live overrun: generation took ${(ended - now) / 1000L}s; $missed reply start(s) skipped and not replayed.",
-                            processed.lastTurnId, slot, WorldClock.dayOf(slot), WorldClock.hourOf(slot), ended,
-                        )
-                    }
+                    val nextDue = WorldClock.nextPromptDueMs(ended, delayMs)
                     repo.saveClockState(processed.state, processed.state.slot, nextDue, ended)
                     if (stopSimFlag) {
                         stopSimFlag = false

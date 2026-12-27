@@ -14,7 +14,7 @@ import org.junit.Test
 
 class ContextualToolsTest {
     private val stable = setOf(
-        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep", "do_nothing",
+        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "nap", "sleep", "do_nothing",
     )
 
     private fun world(): WorldState = WorldGenerator.create("test_world", WorldKind.TEST, 7L)
@@ -41,10 +41,13 @@ class ContextualToolsTest {
         }
         assertEquals(setOf("write_journal"), V1Tools.offeredIn(world(), TurnKind.JOURNAL))
         assertEquals(listOf("write_journal"), V1Tools.offeredTools(world(), TurnKind.JOURNAL).map { it.name })
-        assertFalse("nap is not in the stable current-phase tool list", "nap" in V1Tools.offeredIn(world(), TurnKind.ACTION))
+        assertTrue("nap is offered alongside sleep", "nap" in V1Tools.offeredIn(world(), TurnKind.ACTION))
+        assertTrue("nap and sleep are both offered tools", V1Tools.offeredTools(world(), TurnKind.ACTION).map { it.name }.containsAll(listOf("nap", "sleep")))
+        assertTrue("nap is a short sleep", V1Tools.BY_NAME.getValue("nap").description.contains("short sleep"))
+        assertTrue("sleep is a long rest", V1Tools.BY_NAME.getValue("sleep").description.contains("long rest"))
         assertEquals(
             setOf(
-                "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep",
+                "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "nap", "sleep",
                 "do_nothing", "write_journal",
             ),
             V1Tools.PHASE_5_STABLE_VERBS,

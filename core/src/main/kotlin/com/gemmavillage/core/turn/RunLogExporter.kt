@@ -22,7 +22,7 @@ data class RunLogMeta(
     val topK: Int = 40,
     val contextTokens: Int = 8192,
     val clockSpeed: String,
-    val slotDurationMs: Long,
+    val replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
     val tickMs: Long,
     val worldCreatedAtMs: Long,
     val runStartedAtMs: Long?,
@@ -132,6 +132,11 @@ object RunLogExporter {
             "Conversation: one persistent conversation per resident | seed/system frame once per window | " +
                 "later replies add only result + new threshold alerts | compression resets the window",
         )
+        appendLine(
+            "Reply pacing: ${WorldClock.replyDelayLabel(meta.replyDelayMs)} after each reply ends before the next prompt | " +
+                "range ${WorldClock.MIN_REPLY_DELAY_MS / 1000L}-${WorldClock.MAX_REPLY_DELAY_MS / 1000L} s, " +
+                "step ${WorldClock.REPLY_DELAY_STEP_MS / 1000L} s | real time only; advances no in-world time",
+        )
         if (meta.clockConfig.isNotBlank()) appendLine("Clock config: ${meta.clockConfig}")
         if (meta.bodyConfig.isNotBlank()) appendLine("Body config: ${meta.bodyConfig}")
         if (meta.weatherConfig.isNotBlank()) appendLine("Weather config: ${meta.weatherConfig}")
@@ -139,13 +144,13 @@ object RunLogExporter {
         val policy = if (meta.nextSlotRule.isNotBlank()) {
             meta.nextSlotRule
         } else if (speed == WorldSpeed.FAST) {
-            "next reply starts after the previous reply ends; no reply is skipped"
+            "next prompt starts after the configured reply delay; no reply is skipped"
         } else {
-            "next reply follows the configured live pacing"
+            "next prompt starts after the configured reply delay; real time only, no in-world time added"
         }
         appendLine(
-            "Clock: ${meta.clockSpeed} | ${meta.slotDurationMs / 1000L} s per reply | observer poll ${meta.tickMs} ms " +
-                "(${meta.tickMs / 1000L} Hz) | $policy",
+            "Clock: ${meta.clockSpeed} | ${WorldClock.replyDelayLabel(meta.replyDelayMs)} reply delay after each reply ends | " +
+                "observer poll ${meta.tickMs} ms (${meta.tickMs / 1000L} Hz) | $policy",
         )
         appendLine("World created: ${time(meta.worldCreatedAtMs)}")
         appendLine("Run start: ${meta.runStartedAtMs?.let { time(it) } ?: "(no rounds yet)"}")
@@ -174,7 +179,8 @@ object RunLogExporter {
                         "updates ${round.contextUpdateTokens} | replies ${round.contextReplyTokens} | " +
                         "context total ${round.contextTotalTokens} | window replies ${round.windowReplies}",
                 )
-                appendLine("Time advanced: ${round.timeAdvancedMinutes} in-world minutes" + (round.wakeReason?.let { " | wake reason: $it" } ?: ""))
+                appendLine("Time advanced: ${round.timeAdvancedMinutes} in-world minutes")
+                if (!round.wakeReason.isNullOrBlank()) appendLine("Wake reason: ${oneLine(round.wakeReason)}")
                 if (round.promptLayerTokens.isNotEmpty() || round.promptTotalTokens > 0) {
                     val known = listOf("rules", "journal", "events", "state", "result", "alerts")
                     val keys = known.filter { it in round.promptLayerTokens } +
@@ -234,6 +240,26 @@ object RunLogExporter {
                 appendLine("${time(item.atMs)} | ${item.kind} | slot ${item.slot} | ${oneLine(item.text)}")
             }
         }
+        appendLine()
+        appendLine("==== SUMMARY ====")
+        val thoughts = rounds.mapNotNull { it.thought?.takeIf { text -> text.isNotBlank() } }
+        val userMentions = thoughts.sumOf { Regex("(?i)the user").findAll(it).count() }
+        val seedFrames = rounds.count { it.conversationMode == "seed" }
+        val updateFrames = rounds.count { it.conversationMode == "update" }
+        val compressionFrames = rounds.count { it.conversationMode == "compression" }
+        val maxContext = rounds.maxOfOrNull { it.contextTotalTokens } ?: 0
+        val compressionEntries = rounds.filter { it.conversationMode == "compression" }.flatMap { it.journalEntries }.size
+        val wakeCounts = rounds.mapNotNull { it.wakeReason?.takeIf { reason -> reason.isNotBlank() } }
+            .groupingBy { it }.eachCount()
+        appendLine("Thought mentions of \"the user\": $userMentions across ${thoughts.size} chain-of-thought lines")
+        appendLine(
+            "Context tokens: max context total $maxContext | seed frames $seedFrames | updates $updateFrames | " +
+                "compression prompts $compressionFrames",
+        )
+        appendLine(
+            "Wake reasons: " + if (wakeCounts.isEmpty()) "(none)" else wakeCounts.entries.joinToString(" | ") { "${it.key} x${it.value}" },
+        )
+        appendLine("Compression entries: $compressionEntries written (listed in JOURNALS)")
     }
 
     @Suppress("unused")

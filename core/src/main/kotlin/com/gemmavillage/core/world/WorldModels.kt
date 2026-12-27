@@ -62,6 +62,8 @@ data class WorldMeta(
     val createdAtMs: Long,
     val settings: ModelRunSettings = ModelRunSettings(),
     val weatherConfig: String = WorldWeather.configSummary(),
+    /** Locked at world creation: real-time delay after a reply ends before the next prompt. */
+    val replyDelayMs: Long = WorldClock.DEFAULT_REPLY_DELAY_MS,
 )
 
 data class WorldRecord(

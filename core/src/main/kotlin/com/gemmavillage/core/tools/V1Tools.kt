@@ -94,12 +94,12 @@ object V1Tools {
         V1Tool(
             "nap",
             ToolPhase.PHASE_1,
-            "Take a short nap. Restores a little strength. At most two naps between long rests.",
+            "Take a short sleep (a nap). Restores a little strength. At most two naps between long rests.",
         ),
         V1Tool(
             "sleep",
             ToolPhase.PHASE_1,
-            "Sleep until you wake. How you feel after depends on warmth, dryness, shelter, and hunger.",
+            "Sleep for a long rest until you wake. How you feel after depends on warmth, dryness, shelter, and hunger.",
         ),
         V1Tool(
             "do_nothing",
@@ -269,7 +269,7 @@ object V1Tools {
      * situation: take/eat/walk_to are always present and refuse with physics when impossible.
      */
     val PHASE_5_ACTION_VERBS: Set<String> = setOf(
-        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "sleep",
+        "look_around", "check_body", "check_pack", "walk_to", "take", "eat", "rest", "nap", "sleep",
         "do_nothing",
     )
 
@@ -279,8 +279,8 @@ object V1Tools {
     /** Stable verb set for the current phase, including the journal verb. */
     val PHASE_5_STABLE_VERBS: Set<String> = PHASE_5_ACTION_VERBS + JOURNAL_VERBS
 
-    /** Legacy action verbs from round 4 kept for body-rule internals; not offered to the model. */
-    val LEGACY_INTERNAL_VERBS: Set<String> = setOf("nap")
+    /** Action verbs kept for body-rule internals but not offered to the model. Nap is offered now. */
+    val LEGACY_INTERNAL_VERBS: Set<String> = emptySet()
 
     /** Verbs that act during a normal awake turn in the Phase 1 slice. */
     val PHASE_1_ACTION_VERBS: Set<String> = PHASE_5_ACTION_VERBS
@@ -290,7 +290,7 @@ object V1Tools {
 
     /** Free information verbs and body actions always offered in an action turn. */
     val PHASE_1_ALWAYS_OFFERED_ACTION_VERBS: Set<String> =
-        setOf("look_around", "check_body", "check_pack", "rest", "sleep", "do_nothing")
+        setOf("look_around", "check_body", "check_pack", "rest", "nap", "sleep", "do_nothing")
 
     /** Every verb offered in a Phase 1 action turn (stable, situation-free). */
     val PHASE_1_OFFERED_ACTION_VERBS: Set<String> = PHASE_5_ACTION_VERBS

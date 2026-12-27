@@ -102,7 +102,8 @@ class WorldDb(context: Context, name: String) : SQLiteOpenHelper(context.applica
                     context_tokens INTEGER NOT NULL DEFAULT 8192,
                     thinking_budget INTEGER NOT NULL DEFAULT 512,
                     action_max_output INTEGER NOT NULL DEFAULT 1024,
-                    journal_max_output INTEGER NOT NULL DEFAULT 1280
+                    journal_max_output INTEGER NOT NULL DEFAULT 1280,
+                    reply_delay_ms INTEGER NOT NULL DEFAULT 5000
                 )
                 """.trimIndent(),
             )
@@ -203,6 +204,7 @@ class WorldDb(context: Context, name: String) : SQLiteOpenHelper(context.applica
                 "thinking_budget INTEGER NOT NULL DEFAULT 512",
                 "action_max_output INTEGER NOT NULL DEFAULT 1024",
                 "journal_max_output INTEGER NOT NULL DEFAULT 1280",
+                "reply_delay_ms INTEGER NOT NULL DEFAULT 5000",
             )
             val existing = HashSet<String>()
             db.rawQuery("PRAGMA table_info(world_meta)", null).use { c ->

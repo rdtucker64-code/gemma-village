@@ -443,7 +443,7 @@ class Phase1ExitSimulationTest {
             topK = 40,
             contextTokens = 8192,
             clockSpeed = "FAST",
-            slotDurationMs = WorldClock.FAST_SLOT_REAL_MS,
+            replyDelayMs = WorldClock.DEFAULT_REPLY_DELAY_MS,
             tickMs = 100L,
             worldCreatedAtMs = 0L,
             runStartedAtMs = turnsSorted.first().createdAtMs,
@@ -452,8 +452,8 @@ class Phase1ExitSimulationTest {
             promptVersion = PromptBudget.VERSION,
             bodyConfig = BodySensations.configSummary(store.state.body),
             weatherConfig = WorldWeather.configSummary(store.state.config.weather),
-            clockConfig = com.gemmavillage.core.config.ClockConfig.summary(store.state.config.clock),
-            nextSlotRule = "next reply starts after the previous reply ends; zero replies skipped",
+            clockConfig = "in-world clock: 96 turns per day at 15 in-world minutes each; real-world prompt pacing is the locked reply delay",
+            nextSlotRule = "next prompt starts 5 s after the previous reply ends; real time only; zero replies skipped",
         )
         val log = RunLogExporter.build(
             meta = meta,
@@ -468,10 +468,15 @@ class Phase1ExitSimulationTest {
         assertTrue(log.contains("Conversation: seed | context seed"))
         assertTrue(log.contains("Conversation: update | context seed"))
         assertTrue(log.contains("Conversation: compression | context seed"))
+        assertTrue(log.contains("Reply pacing: 5 s after each reply ends before the next prompt | range 1-60 s, step 1 s | real time only; advances no in-world time"))
+        assertTrue(log.contains("==== SUMMARY ===="))
+        assertTrue(log.contains("Thought mentions of \"the user\": 0"))
+        assertTrue(log.contains("Compression entries: ${journalTurns.size} written"))
+        assertTrue(log.contains("Wake reason: long rest complete"))
         assertTrue(log.contains("==== JOURNALS (observer only; written when prompted; private from other residents) ===="))
         assertEquals(store.journals.size, Regex("\\[Day \\d \\| slot \\d+\\] resident_1:").findAll(log).count())
 
-        val outDir = File("build/reports/round5-exit-sim").apply { mkdirs() }
+        val outDir = File("build/reports/round6-exit-sim").apply { mkdirs() }
         File(outDir, "run-log.txt").writeText(log, Charsets.UTF_8)
         File(outDir, "prompt-seed.txt").writeText(seedPrompt, Charsets.UTF_8)
         File(outDir, "prompt-mid-window.txt").writeText(midWindow, Charsets.UTF_8)
