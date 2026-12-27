@@ -363,28 +363,34 @@ fun ToggleRow(label: String, checked: Boolean, enabled: Boolean, onChange: (Bool
 }
 
 /**
- * Prompt or sensation text field: shows a small preview of the current text (or the built-in
- * default) with an Edit button. Edit opens the text editor dialog to edit and save.
+ * Prompt or sensation text field. Shows the actual current text, or the actual built-in default
+ * text when no custom text is set, in full with small text. Edit opens the editor pre-filled
+ * with that exact text so small changes can be made to the real default. Saving the default
+ * text unchanged stores blank, so the field keeps following the built-in default.
  */
 @Composable
 fun PreviewEditField(
     label: String,
     value: String,
-    defaultPreview: String,
+    defaultText: String,
     enabled: Boolean,
     supporting: String? = null,
     onSave: (String) -> Unit,
 ) {
     var editing by remember { mutableStateOf(false) }
-    val cleanDefault = defaultPreview.replace(Regex("\\s+"), " ").trim()
-    val cleanValue = value.replace(Regex("\\s+"), " ").trim()
+    val isDefault = value.isBlank()
+    val shown = (if (isDefault) defaultText else value).trim()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(
+                if (isDefault) "$label · default" else "$label · custom",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f),
+            )
             OutlinedButton(
                 onClick = { editing = true },
                 enabled = enabled,
@@ -392,14 +398,19 @@ fun PreviewEditField(
                 modifier = Modifier.height(34.dp),
             ) { Text("Edit", style = MaterialTheme.typography.bodySmall) }
         }
-        Text(
-            if (cleanValue.isEmpty()) "Default: $cleanDefault" else cleanValue,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (cleanValue.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
-            else MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Text(
+                shown.ifEmpty { "(empty)" },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isDefault) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurface,
+            )
+        }
         if (!supporting.isNullOrBlank()) {
             Text(
                 supporting,
@@ -409,7 +420,9 @@ fun PreviewEditField(
         }
     }
     if (editing) {
-        var draft by remember(value) { mutableStateOf(value) }
+        var draft by remember(value, defaultText) {
+            mutableStateOf(if (value.isBlank()) defaultText.trim() else value)
+        }
         AlertDialog(
             onDismissRequest = { editing = false },
             title = { Text(label) },
@@ -424,7 +437,7 @@ fun PreviewEditField(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        "Leave blank to use the default. Default: $cleanDefault",
+                        "The editor starts with the exact current or default text. Leave it blank to follow the default again.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -433,7 +446,8 @@ fun PreviewEditField(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onSave(draft)
+                        val draftText = draft.trim()
+                        onSave(if (draftText == defaultText.trim()) "" else draft)
                         editing = false
                     },
                     enabled = enabled,
@@ -451,6 +465,7 @@ fun PreviewEditField(
 fun AdvancedPromptPanel(
     prompts: PromptConfig,
     voice: ResidentUpdateVoice,
+    defaultSeedFrameText: String,
     defaultTrigger: String,
     enabled: Boolean,
     status: String?,
@@ -469,41 +484,41 @@ fun AdvancedPromptPanel(
         PreviewEditField(
             label = "Seed frame text",
             value = prompts.seedFrameOverride,
-            defaultPreview = "generated seed frame: name, rules, own journal, now, alerts",
+            defaultText = defaultSeedFrameText,
             enabled = enabled,
-            supporting = "A non-blank value replaces the generated seed frame body. {name} becomes the resident name.",
+            supporting = "A custom value replaces the generated seed frame body. {name} becomes the resident name.",
             onSave = { onChange(prompts.copy(seedFrameOverride = it)) },
         )
         PreviewEditField(
             label = "Order line",
             value = prompts.orderLine,
-            defaultPreview = PromptConfig.DEFAULT_ORDER_LINE,
+            defaultText = PromptConfig.DEFAULT_ORDER_LINE,
             enabled = enabled,
-            supporting = "Used in native frames. Blank = default.",
+            supporting = "Used in native frames.",
             onSave = { onChange(prompts.copy(orderLine = it)) },
         )
         PreviewEditField(
             label = "Journal question",
             value = prompts.journalQuestion,
-            defaultPreview = ResidentVoice.journalQuestion(voice),
+            defaultText = ResidentVoice.journalQuestion(voice),
             enabled = enabled,
-            supporting = "Compression frame question, verbatim in every voice. Blank = default for the locked voice.",
+            supporting = "Compression frame question for the locked voice, verbatim in every voice.",
             onSave = { onChange(prompts.copy(journalQuestion = it)) },
         )
         PreviewEditField(
             label = "Journal honesty line",
             value = prompts.journalHonestyLine,
-            defaultPreview = PromptConfig.DEFAULT_HONESTY_LINE,
+            defaultText = PromptConfig.DEFAULT_HONESTY_LINE,
             enabled = enabled,
-            supporting = "Stays exact in first-person voice. Blank = default.",
+            supporting = "Stays exact in first-person voice.",
             onSave = { onChange(prompts.copy(journalHonestyLine = it)) },
         )
         PreviewEditField(
             label = "Trigger text",
             value = prompts.triggerText,
-            defaultPreview = defaultTrigger,
+            defaultText = defaultTrigger,
             enabled = enabled,
-            supporting = "First message after a seed or compression frame, verbatim in every voice. Blank = default for the locked voice.",
+            supporting = "First message after a seed or compression frame, verbatim in every voice.",
             onSave = { onChange(prompts.copy(triggerText = it)) },
         )
         Text("Tools visible / hidden and offered verbs", style = MaterialTheme.typography.labelLarge)
@@ -882,7 +897,7 @@ fun BodyParametersPanel(
             PreviewEditField(
                 label = "sensation · $key",
                 value = body.sensationTexts[key]?.trim()?.takeIf { it.isNotEmpty() } ?: "",
-                defaultPreview = default,
+                defaultText = default,
                 enabled = enabled,
                 onSave = { text ->
                     val next = if (text.isBlank()) body.copy(sensationTexts = body.sensationTexts - key)

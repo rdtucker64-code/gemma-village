@@ -72,10 +72,10 @@ Phase 2A UI fix round:
 
 - Update voice picker: all three voices show as wrapping small buttons, so `First-person sensation` is always visible on a narrow phone screen. First-person updates, trigger, and compression question are covered by the scripted first-person TEST run.
 - World and body parameters use compact label + small field items arranged in wrapping rows. Each food item shows its safe-to-eat toggle with hunger and health delta directly underneath; each weather weight sits directly under its label; sliders, choices, toggles, and sensation text follow the same compact pattern. No full-width text boxes.
-- Prompt builder fields (seed frame text, order line, journal question, journal honesty line, trigger text) show a small preview of the current text or the built-in default with an Edit button. Edit opens a text editor dialog with Save and Cancel.
+- Prompt builder fields (seed frame text, order line, journal question, journal honesty line, trigger text) show the actual current text, or the actual built-in default text (including the full generated seed frame for the current seed and settings), in full with small text and an Edit button. Edit opens the text editor pre-filled with that exact text, so small changes can be made to the real default. Saving the unchanged default text stores blank, so the field keeps following the built-in default.
 - The menu `Advanced model` is renamed to `Prompt builder`.
 - Journal entries returned to her context in seed and compression frames are marked as past: each entry appears under `Earlier you wrote:` with a bullet. The journal layer never uses goal, task, or instruction wording. Observer log text is unchanged.
-- Version `0.2.6-phase2a-ui-fix` (`versionCode = 9`). Sample first-person run with journal framing: `dist/phase2a-ui-fix-first-person-sample.txt`. Round notes: `dist/phase2a-ui-fix-report.md`.
+- Version `0.2.7-phase2a-ui-fix` (`versionCode = 10`, addendum r2). Sample first-person run with journal framing: `dist/phase2a-ui-fix-first-person-sample.txt`. Round notes: `dist/phase2a-ui-fix-report.md`.
 
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 

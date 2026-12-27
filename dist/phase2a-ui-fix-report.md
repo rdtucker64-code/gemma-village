@@ -1,6 +1,7 @@
 # Gemma Village Phase 2A UI fix round
 
 Build: `0.2.6-phase2a-ui-fix` (`versionCode = 9`), based on `0.2.5-phase2a-config` (`4c5ec007f92dfe2769f384890887e3e2457ab8c4`).
+Addendum r2 build: `0.2.7-phase2a-ui-fix` (`versionCode = 10`); see the Addendum section at the end.
 Verified on TEST worlds only (core JVM scripted runs). Nothing was installed on any phone. Seed 3 was not touched.
 
 ## Fixes in this round
@@ -62,3 +63,26 @@ Sample: `dist/phase2a-ui-fix-first-person-sample.txt`
 - Seed 3 / living world was not touched. No `*.db` files exist in this workspace; tests use TEST worlds only.
 - APKs are not committed to Git.
 - GitHub push: this report and the code changes are in the main-branch commit for this round; the commit hash is reported in the round summary.
+
+## Addendum r2: prompt previews show the real text
+
+- `Prompt builder` previews now show the actual current text, or the actual built-in default text when no custom text is set, in full with small text. There is no placeholder text.
+- The seed frame preview is the full generated seed frame for the current seed, action format, voice, resident name, world/body settings, and current prompt settings.
+- The trigger preview uses the recorded name for the current name mode and seed (for example `Nova, you are awake.`).
+- `Edit` opens the editor pre-filled with that exact current or default text. Small changes can be made to the real default.
+- Saving the unchanged default text stores blank, so the field keeps following the built-in default (for example, the default trigger still follows seed or name changes). Saving blank also returns to the default.
+- The same full-preview and pre-filled editor behavior applies to the editable sensation text fields in `Body parameters`.
+
+### Addendum tests
+
+- Core tests: **total 182, passed 182, failed 0, errors 0, skipped 0** (same suite; no core logic changed).
+- App: `:app:compileDebugKotlin` and `:app:assembleDebug` pass. No app unit test sources exist. UI compiled but not viewed on a device; Ryan verifies visually.
+- Failures: 0 in the final run. No test was changed or removed.
+
+### Addendum APK
+
+- Path: `gemma-village-phase2a-ui-fix-r2-debug.apk` (copy in `dist/gemma-village-phase2a-ui-fix-r2-debug.apk`). `gemma-village-phase1-debug.apk` carries the same build.
+- Size: 77,260,673 bytes
+- Version: `versionCode = 10`, `versionName = 0.2.7-phase2a-ui-fix` (checked with `aapt2 dump badging`)
+- SHA-256: `0cd1a59dcf69dc665e0eb0ca1e83104bdd50711e2a6c50d95fc35f9035f2daf8`
+- DEX check: the new editor helper text is present in the APK.

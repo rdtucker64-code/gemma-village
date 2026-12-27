@@ -62,6 +62,7 @@ import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelCatalog
 import com.gemmavillage.core.model.ModelEntry
 import com.gemmavillage.core.model.ModelRunSettings
+import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.turn.RoundCardText
 import com.gemmavillage.core.turn.TurnPolicy
 import com.gemmavillage.core.world.InterventionKind
@@ -73,6 +74,7 @@ import com.gemmavillage.core.world.ResidentVoice
 import com.gemmavillage.core.world.WORLD_SIZE
 import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldGenerator
+import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRecord
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldWeather
@@ -470,7 +472,39 @@ private fun WorldSetupCard(
                 expanded = promptExpanded,
                 onToggle = { promptExpanded = !promptExpanded },
             ) {
-                val defaultTrigger = when (updateVoice) {
+                // Real default seed frame for the current creation values and seed, so the
+                // preview shows the exact text the generated frame will use.
+                val promptPreview = remember(
+                    seedText, worldConfig, bodyConfig, resolvedResidentName, actionFormat, updateVoice, promptConfig,
+                ) {
+                    runCatching {
+                        val seed = seedText.toLongOrNull() ?: 1L
+                        val previewState = runCatching {
+                            WorldGenerator.create(
+                                "test_village",
+                                WorldKind.TEST,
+                                seed,
+                                worldConfig.withPrompts(promptConfig.copy(seedFrameOverride = "")),
+                                bodyConfig,
+                                resolvedResidentName,
+                            )
+                        }.getOrNull() ?: WorldGenerator.create(
+                            "test_village",
+                            WorldKind.TEST,
+                            seed,
+                            residentName = resolvedResidentName,
+                        )
+                        val seedFrame = ResidentPrompts.buildSeedFrame(
+                            previewState,
+                            emptyList(),
+                            actionFormat,
+                            updateVoice,
+                        ).text
+                        seedFrame to ResidentVoice.trigger(updateVoice, WorldGenerator.residentName(previewState))
+                    }.getOrNull()
+                }
+                val defaultSeedFrameText = promptPreview?.first ?: ""
+                val defaultTrigger = promptPreview?.second?.takeIf { it.isNotBlank() } ?: when (updateVoice) {
                     ResidentUpdateVoice.NAME_ADDRESSED -> when (nameMode) {
                         "BLANK" -> ResidentVoice.trigger(updateVoice, "")
                         "CUSTOM" -> ResidentVoice.trigger(updateVoice, customName.trim().ifBlank { "Name" })
@@ -481,6 +515,7 @@ private fun WorldSetupCard(
                 AdvancedPromptPanel(
                     prompts = promptConfig,
                     voice = updateVoice,
+                    defaultSeedFrameText = defaultSeedFrameText,
                     defaultTrigger = defaultTrigger,
                     enabled = canCreate,
                     status = promptStatus,
