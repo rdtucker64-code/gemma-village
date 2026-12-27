@@ -317,6 +317,15 @@ object GenerationDiagnosticsText {
             "Engine token count before send: ${diagnostics.engineTokenCountBefore?.toString() ?: "(unavailable)"} | " +
                 "shadow estimate from message text: ${diagnostics.shadowTokenEstimateBefore} tokens (4 chars/token)",
         )
+        val savedModelTurns = diagnostics.historyBeforeSend.count { it.role == TranscriptRole.MODEL }
+        val savedToolCalls = diagnostics.historyBeforeSend
+            .filter { it.role == TranscriptRole.MODEL }
+            .flatMap { it.toolCalls }
+        appendLine(
+            "Initial history replayed in this conversation: $savedModelTurns saved model replies, " +
+                "${savedToolCalls.size} saved tool calls: " +
+                if (savedToolCalls.isEmpty()) "(none)" else savedToolCalls.joinToString(" | ") { it.toLogText() },
+        )
         val systemMessage = TranscriptMessage(
             TranscriptRole.SYSTEM,
             "system frame (seed/compression; passed as ConversationConfig.systemInstruction)",

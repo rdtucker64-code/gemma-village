@@ -44,7 +44,8 @@ data class TimeResult(
 /**
  * The only code that changes world state. Every verb checks range, terrain, stock, inventory,
  * energy, and perceived knowledge before it changes anything. Refusals carry a descriptive
- * physics fact and change nothing beyond the spent reply (time advances in TurnLoop).
+ * physics fact, cost no effort energy, and change nothing else. TurnLoop advances no in-world
+ * time for the first refusal in a row; the second consecutive refusal advances 15 minutes.
  * Resident-facing text is plain prose: no clock times, no day numbers, no turn counts, no raw
  * coordinates, no numeric body stats, and no advice or goals.
  */
@@ -152,8 +153,9 @@ object WorldRules {
     /**
      * Validate and apply one tool call. Time advancement is not done here: TurnLoop applies the
      * flat-time reply rule (action +15 minutes, first information-only reply +0, second in a row
-     * +15, sleep until wake in one reply). Every offered action verb stays in the stable list;
-     * impossible calls refuse with physics facts.
+     * +15, first physics refusal +0, second consecutive refusal +15, sleep until wake in one
+     * reply). Every offered action verb stays in the stable list; impossible calls refuse with
+     * physics facts and no effort energy cost.
      */
     fun apply(state: WorldState, turnKind: TurnKind, call: ActionCall, nowEpochMs: Long = 0L): CallResult {
         V1Tools.BY_NAME[call.tool]
@@ -554,6 +556,7 @@ object WorldRules {
             pendingCompression = false,
             conversationSeeded = false,
             consecutiveInfoReplies = 0,
+            consecutiveRefusals = 0,
             infoCallsThisTurn = emptyList(),
         )
         val sleepKind = resident.pendingSleep

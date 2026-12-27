@@ -255,6 +255,8 @@ data class ResidentState(
     val conversationSeeded: Boolean = false,
     /** Consecutive information-only replies (look/check_body/check_pack). */
     val consecutiveInfoReplies: Int = 0,
+    /** Consecutive physics-refused action replies (first is free, second advances time). */
+    val consecutiveRefusals: Int = 0,
     /** Total model replies in this world for this resident. */
     val replyCount: Int = 0,
     /** Token bookkeeping for the current conversation window (seed + updates + replies). */

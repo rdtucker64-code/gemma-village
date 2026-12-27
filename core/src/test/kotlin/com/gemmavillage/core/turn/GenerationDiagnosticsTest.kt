@@ -201,6 +201,7 @@ class GenerationDiagnosticsTest {
         assertTrue(text.contains("MaxOutputToken sent to engine: conversation 1024 | per-call override (none)"))
         assertTrue(text.contains("Per-call extraContext: {enable_thinking=true}"))
         assertTrue(text.contains("Engine token count before send: 512 | shadow estimate from message text: 480 tokens (4 chars/token)"))
+        assertTrue(text.contains("Initial history replayed in this conversation: 1 saved model replies, 1 saved tool calls: look_around {}"))
         assertTrue(text.contains("Conversation role sequence before this generation (system included):"))
         assertTrue(text.contains("  [0] SYSTEM \"system frame (seed/compression; passed as ConversationConfig.systemInstruction)\" chars=25 preview=\"HOW THINGS WORK\\n- A rule.\""))
         assertTrue(text.contains("  [1] TOOL \"trigger (role tool, environment payload)\" chars=14 preview=\"You are awake.\""))

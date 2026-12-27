@@ -547,7 +547,8 @@ private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
             Text("Carrying: ${WorldRules.inventorySummary(state)}", style = MaterialTheme.typography.bodySmall)
             Text(
                 "Flat time: each action reply advances 15 in-world minutes · information-only reply +0 · " +
-                    "second consecutive information-only reply +15 · sleep resolves to wake in one reply · " +
+                    "second consecutive information-only reply +15 · physics refusal +0 first, +15 second in a row, " +
+                    "no effort energy cost · sleep resolves to wake in one reply · " +
                     "${WorldClock.replyDelayLabel(record.meta.replyDelayMs)} reply delay after each reply ends (real time only)",
                 style = MaterialTheme.typography.bodySmall,
             )

@@ -57,6 +57,37 @@ private class LiveOpenApiTool(private val tool: V1Tool) : OpenApiTool {
 }
 
 /**
+ * Maps the clean saved transcript to LiteRT-LM messages for a rebuilt conversation. Rebuilt model
+ * messages keep their saved native tool calls (name + arguments) and omit empty text, because
+ * LiteRT-LM 'Message.toJson' emits `tool_calls` for a model message, 'Engine.createConversation'
+ * serializes every 'initialMessages' entry into the native preface, and the Gemma 4 chat template
+ * renders `tool_calls` and the following tool response. The native tool-call path is used, not a
+ * text-turn fallback.
+ */
+internal object LiveConversationMessages {
+    fun contentsFor(text: String): Contents =
+        if (text.isEmpty()) Contents.of(emptyList<Content>()) else Contents.of(text)
+
+    fun environmentMessage(text: String): Message =
+        Message.tool(Contents.of(Content.ToolResponse("environment", mapOf("value" to text))))
+
+    fun toLiteRtMessage(entry: TranscriptMessage): Message = when (entry.role) {
+        TranscriptRole.SYSTEM -> Message.system(entry.text)
+        TranscriptRole.TOOL -> environmentMessage(entry.text)
+        TranscriptRole.MODEL -> Message.model(
+            contentsFor(entry.text),
+            entry.toolCalls.map { call ->
+                ToolCall(call.tool, call.arguments.mapValues { (_, value) -> value as Any? })
+            },
+            entry.channels,
+        )
+    }
+
+    fun rebuildInitialMessages(history: List<TranscriptMessage>): List<Message> =
+        history.map { toLiteRtMessage(it) }
+}
+
+/**
  * LiteRT-LM live adapter. One engine instance serves all residents. Each resident id owns one
  * persistent conversation:
  * - start(frame): opens a fresh conversation with the seed/compression world frame as the
@@ -188,31 +219,13 @@ class LiveResidentModel(
         private fun verbsFor(names: Set<String>): List<String> =
             V1Tools.ALL.filter { it.name in names }.map { it.name }
 
-        private fun toLiteRtMessage(entry: TranscriptMessage): Message = when (entry.role) {
-            TranscriptRole.SYSTEM -> Message.system(entry.text)
-            TranscriptRole.TOOL -> environmentMessage(entry.text)
-            TranscriptRole.MODEL -> Message.model(
-                contentsFor(entry.text),
-                entry.toolCalls.map { call ->
-                    ToolCall(call.tool, call.arguments.mapValues { (_, value) -> value as Any? })
-                },
-                entry.channels,
-            )
-        }
-
-        private fun contentsFor(text: String): Contents =
-            if (text.isEmpty()) Contents.of(emptyList<Content>()) else Contents.of(text)
-
-        private fun environmentMessage(text: String): Message =
-            Message.tool(Contents.of(Content.ToolResponse("environment", mapOf("value" to text))))
-
         private fun createConversation(options: RoundOptions, initialMessages: List<TranscriptMessage>): ConversationBuild {
             val offered = V1Tools.ALL.filter { it.name in offeredNames }
             val (thinkingEnabled, thinkingBudget) = effectiveThinking(options)
             val maxOut = options.maxOutputTokens ?: run.maxOutputTokens(false)
             val config = ConversationConfig(
                 systemInstruction = Contents.of(systemText),
-                initialMessages = initialMessages.map { toLiteRtMessage(it) },
+                initialMessages = LiveConversationMessages.rebuildInitialMessages(initialMessages),
                 tools = if (native) offered.map { liveTool -> tool(LiveOpenApiTool(liveTool)) } else emptyList(),
                 samplerConfig = SamplerConfig(
                     topK = run.topK,
@@ -271,7 +284,7 @@ class LiveResidentModel(
                 reusedConversation = false,
                 incoming = incoming,
                 history = emptyList(),
-                message = environmentMessage(triggerText),
+                message = LiveConversationMessages.environmentMessage(triggerText),
                 options = options,
             )
             if (reply.error == null && reply.calls.isNotEmpty()) {
@@ -292,7 +305,7 @@ class LiveResidentModel(
                 reusedConversation = true,
                 incoming = incoming,
                 history = history,
-                message = environmentMessage(update.text),
+                message = LiveConversationMessages.environmentMessage(update.text),
                 options = options,
             )
             if (reply.error == null && reply.calls.isNotEmpty()) {
@@ -322,7 +335,7 @@ class LiveResidentModel(
                 reusedConversation = false,
                 incoming = incoming,
                 history = cleanHistory,
-                message = environmentMessage(update),
+                message = LiveConversationMessages.environmentMessage(update),
                 options = options,
             )
             if (reply.error == null && reply.calls.isNotEmpty()) {

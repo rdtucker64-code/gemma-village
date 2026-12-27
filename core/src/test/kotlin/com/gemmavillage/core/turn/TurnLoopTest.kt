@@ -464,26 +464,71 @@ class TurnLoopTest {
     }
 
     @Test
-    fun staleTargetRefusalSpendsReplyAdvancesTimeAndChangesNoWorldContent() {
-        val base = world()
+    fun firstPhysicsRefusalIsFreeSecondConsecutiveRefusalAdvancesFifteenWithNoEffortCost() {
+        val base = world().copy(resident = world().resident.copy(energy = 50))
         val looked = WorldRules.apply(base, TurnKind.ACTION, ActionCall("look_around", emptyMap())).state
         val moved = looked.copy(resident = looked.resident.copy(x = WorldGenerator.HOME_X + 3, y = WorldGenerator.HOME_Y, infoCallsThisTurn = emptyList()))
         val session = PersistentTestSession()
+
+        // First refusal in a row: physics fact only, 0 in-world minutes, no effort energy cost.
         session.enqueue(ActionCall("take", mapOf("target" to "berry_bush_1")))
-        val outcome = run(moved, session)
-        assertFalse(outcome.failed)
-        assertTrue(outcome.consumedSlot)
-        assertEquals(TurnPolicy.END_CALL_REFUSED, outcome.endReason)
-        val after = outcome.state
-        assertEquals("Position unchanged", moved.resident.pos, after.resident.pos)
-        assertEquals("Inventory unchanged", moved.resident.inventory, after.resident.inventory)
-        assertEquals("Nodes unchanged", moved.nodes, after.nodes)
-        assertEquals("Perception memory unchanged", moved.resident.perception, after.resident.perception)
-        assertEquals("Energy unchanged on slot 0 -> 1 (no baseline drain)", moved.resident.energy, after.resident.energy)
-        assertEquals("A refused call still spends the reply: +15 minutes", 1L, after.slot)
-        assertEquals(15, outcome.timeAdvancedMinutes)
-        assertEquals(1, after.resident.awakeTurnsSinceCompression)
-        assertTrue(after.resident.pendingResult.contains("out of reach"))
+        val first = run(moved, session)
+        assertFalse(first.failed)
+        assertTrue(first.consumedSlot)
+        assertEquals(TurnPolicy.END_CALL_REFUSED, first.endReason)
+        val afterFirst = first.state
+        assertEquals("Position unchanged", moved.resident.pos, afterFirst.resident.pos)
+        assertEquals("Inventory unchanged", moved.resident.inventory, afterFirst.resident.inventory)
+        assertEquals("Nodes unchanged", moved.nodes, afterFirst.nodes)
+        assertEquals("Perception memory unchanged", moved.resident.perception, afterFirst.resident.perception)
+        assertEquals("First refusal is free: no time advances", moved.slot, afterFirst.slot)
+        assertEquals(0, first.timeAdvancedMinutes)
+        assertEquals("First refusal costs no effort energy", 50, afterFirst.resident.energy)
+        assertEquals(1, afterFirst.resident.consecutiveRefusals)
+        assertEquals("Free refusal does not count as an awake action turn", moved.resident.awakeTurnsSinceCompression, afterFirst.resident.awakeTurnsSinceCompression)
+        assertTrue(afterFirst.resident.pendingResult.contains("out of reach"))
+
+        // Second consecutive refusal: advances 15 minutes, still no effort energy cost.
+        session.enqueue(ActionCall("take", mapOf("target" to "berry_bush_1")))
+        val second = run(afterFirst, session)
+        assertFalse(second.failed)
+        assertEquals(TurnPolicy.END_CALL_REFUSED, second.endReason)
+        val afterSecond = second.state
+        assertEquals("Second consecutive refusal advances 15 minutes", 15, second.timeAdvancedMinutes)
+        assertEquals(moved.slot + 1, afterSecond.slot)
+        assertEquals("Second refusal costs no effort energy on slot 0 -> 1", 50, afterSecond.resident.energy)
+        assertEquals(2, afterSecond.resident.consecutiveRefusals)
+        assertEquals(1, afterSecond.resident.awakeTurnsSinceCompression)
+
+        // An information-only reply breaks the refusal streak and is itself free.
+        session.enqueue(ActionCall("check_pack", emptyMap()))
+        val info = run(afterSecond, session)
+        assertFalse(info.failed)
+        assertEquals(TurnPolicy.END_INFO_CALL, info.endReason)
+        assertEquals(0, info.timeAdvancedMinutes)
+        assertEquals(afterSecond.slot, info.state.slot)
+        assertEquals(0, info.state.resident.consecutiveRefusals)
+
+        // Next refusal starts a new streak: free again.
+        session.enqueue(ActionCall("take", mapOf("target" to "berry_bush_1")))
+        val third = run(info.state, session)
+        assertEquals(TurnPolicy.END_CALL_REFUSED, third.endReason)
+        assertEquals("Refusal after an info reply is free again", 0, third.timeAdvancedMinutes)
+        assertEquals(info.state.slot, third.state.slot)
+        assertEquals(1, third.state.resident.consecutiveRefusals)
+
+        // An applied action also resets the refusal streak.
+        session.enqueue(ActionCall("rest", emptyMap()))
+        val action = run(third.state, session)
+        assertEquals(TurnPolicy.END_ACTION_APPLIED, action.endReason)
+        assertEquals(15, action.timeAdvancedMinutes)
+        assertEquals(0, action.state.resident.consecutiveRefusals)
+        session.enqueue(ActionCall("take", mapOf("target" to "berry_bush_1")))
+        val fourth = run(action.state, session)
+        assertEquals(TurnPolicy.END_CALL_REFUSED, fourth.endReason)
+        assertEquals("Refusal after an applied action is free again", 0, fourth.timeAdvancedMinutes)
+        assertEquals(action.state.slot, fourth.state.slot)
+        assertEquals(1, fourth.state.resident.consecutiveRefusals)
     }
 
     @Test

@@ -246,7 +246,7 @@ class WorldCoordinator(
                 val delayText = WorldClock.replyDelayLabel(replyDelayMs)
                 setNotice(
                     if (repo.kind == WorldKind.TEST) {
-                        "Test world created with ${entry.displayName} in its own database. Flat time: each action reply advances 15 in-world minutes; information-only replies are free once in a row; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
+                        "Test world created with ${entry.displayName} in its own database. Flat time: each action reply advances 15 in-world minutes; information-only replies are free once in a row; the first physics refusal is free and the second in a row advances 15 minutes with no effort energy cost; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
                     } else {
                         "Living world created with ${entry.displayName}. Press Start simulation to begin. Flat time: each action reply advances 15 in-world minutes. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
                     },

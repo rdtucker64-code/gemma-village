@@ -219,8 +219,10 @@ object TurnPolicy {
  * instruction when a window opens; later replies receive only the last result and new threshold
  * alerts as an environment/tool update. Flat time: action replies advance 15 in-world minutes,
  * the first information-only reply advances 0, a second consecutive information-only reply
- * advances 15, and a sleep reply resolves to wake/interruption in one generation. Bounded retries
- * lower thinking; failed compression keeps the detailed events and pending journal ask.
+ * advances 15, the first physics refusal in a row advances 0 (no effort energy cost), the second
+ * consecutive refusal advances 15, and a sleep reply resolves to wake/interruption in one
+ * generation. Bounded retries lower thinking; failed compression keeps the detailed events and
+ * pending journal ask.
  */
 class TurnLoop(
     private val clock: () -> Long = System::currentTimeMillis,
@@ -289,6 +291,7 @@ class TurnLoop(
         val replyCountBefore = initialState.resident.replyCount
         val priorInfoReplies = initialState.resident.consecutiveInfoReplies
         val maxFreeInfo = initialState.body.maxConsecutiveFreeInfoReplies
+        val priorRefusals = initialState.resident.consecutiveRefusals
 
         val attemptsLimit = maxAttempts.coerceAtLeast(1)
         var actionAttempt = 0
@@ -414,6 +417,7 @@ class TurnLoop(
                                     pendingResult = resultText,
                                     conversationSeeded = true,
                                     consecutiveInfoReplies = (priorInfoReplies + 1).coerceAtMost(1_000_000),
+                                    consecutiveRefusals = 0,
                                     awakeTurnsSinceCompression = if (charged) {
                                         (resident.awakeTurnsSinceCompression + 1).coerceAtMost(1_000_000)
                                     } else {
@@ -470,6 +474,7 @@ class TurnLoop(
                                             pendingResult = "",
                                             conversationSeeded = false,
                                             consecutiveInfoReplies = 0,
+                                            consecutiveRefusals = 0,
                                             infoCallsThisTurn = emptyList(),
                                             replyCount = replyCountBefore + 1,
                                             contextSeedTokens = 0,
@@ -484,6 +489,10 @@ class TurnLoop(
                                     ctxReplies = 1
                                     endReason = TurnPolicy.END_JOURNAL_WRITTEN
                                 } else {
+                                    val physicsRefusal = !journalTurn && !res.invalid && !res.applied
+                                    val refusalCharged = physicsRefusal &&
+                                        priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
+                                    val advanceTime = res.applied || journalTurn || refusalCharged
                                     val isSleepCall = call.tool == "sleep" || call.tool == "nap"
                                     if (isSleepCall && res.applied && state.resident.asleep) {
                                         val sleepRes = WorldRules.completeSleep(state)
@@ -491,7 +500,7 @@ class TurnLoop(
                                         resultText = sleepRes.resultText
                                         wakeReason = sleepRes.wakeReason
                                         timeAdvanced = sleepRes.minutes
-                                    } else {
+                                    } else if (advanceTime) {
                                         val timeRes = WorldRules.advanceActionTime(state)
                                         state = timeRes.state
                                         if (timeRes.resultText.isNotBlank()) {
@@ -499,6 +508,9 @@ class TurnLoop(
                                         }
                                         wakeReason = timeRes.wakeReason
                                         timeAdvanced = timeRes.minutes
+                                    } else {
+                                        wakeReason = null
+                                        timeAdvanced = 0
                                     }
                                     val replyTokens = thinkingTokens + outputTokens
                                     if (mode == "seed") {
@@ -519,8 +531,16 @@ class TurnLoop(
                                             pendingResult = resultText,
                                             conversationSeeded = true,
                                             consecutiveInfoReplies = 0,
-                                            awakeTurnsSinceCompression =
-                                                (resident.awakeTurnsSinceCompression + 1).coerceAtMost(1_000_000),
+                                            consecutiveRefusals = if (physicsRefusal) {
+                                                (priorRefusals + 1).coerceAtMost(1_000_000)
+                                            } else {
+                                                0
+                                            },
+                                            awakeTurnsSinceCompression = if (advanceTime) {
+                                                (resident.awakeTurnsSinceCompression + 1).coerceAtMost(1_000_000)
+                                            } else {
+                                                resident.awakeTurnsSinceCompression
+                                            },
                                             infoCallsThisTurn = emptyList(),
                                             replyCount = replyCountBefore + 1,
                                             contextSeedTokens = ctxSeed,

@@ -139,7 +139,8 @@ object BodySensations {
             "start energy ${body.startEnergy}, baseline awake -${body.awakeEnergyDrain} every ${body.awakeEnergyDrainEveryTurns} turns | " +
                 "hunger +${body.hungerPerTurn} every ${body.hungerGainEveryTurns} awake turns, berry -${body.berryHungerDelta} | " +
                 "walk ${body.walkEnergyPerTile}/tile at ${body.walkTilesPerTurn} tiles/turn, take ${body.takeEnergy}, eat ${body.eatEnergy}, " +
-                "do_nothing ${body.doNothingEnergyCost}, max ${body.maxConsecutiveFreeInfoReplies} free info reply in a row | " +
+                "do_nothing ${body.doNothingEnergyCost}, max ${body.maxConsecutiveFreeInfoReplies} free info reply in a row, " +
+                "max ${body.maxConsecutiveFreeRefusals} free refusal in a row | " +
                 "take ${body.takeDurationTurns} turn, eat ${body.eatDurationTurns} turn, combine ${body.combineDurationTurns} turns, place ${body.placeDurationTurns} turn | " +
                 "rest +${body.restEnergyPerTurn}/turn capped +${body.restMaxEnergyPerAwakePeriod}/awake period | " +
                 "nap ${body.napTurns} turns +${body.napEnergyPerTurn}/turn, max ${body.maxNapsBetweenLongRests} between long rests | " +

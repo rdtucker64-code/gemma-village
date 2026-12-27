@@ -63,6 +63,8 @@ data class BodyRuleConfig(
     val doNothingEnergyCost: Int = 0,
     /** Free information replies allowed in a row before the next information-only reply costs time. */
     val maxConsecutiveFreeInfoReplies: Int = 1,
+    /** Free physics-refusal replies allowed in a row before the next refusal costs time. */
+    val maxConsecutiveFreeRefusals: Int = 1,
     val berryHungerDelta: Int = 12,
     val berryHealthDelta: Int = 1,
     /** Energy restored on one turn of plain rest, before the per-awake-period cap below. */
@@ -132,6 +134,7 @@ data class BodyRuleConfig(
         require(maxNapsBetweenLongRests >= 0) { "Nap cap must not be negative." }
         require(doNothingEnergyCost >= 0) { "do_nothing cost must not be negative." }
         require(maxConsecutiveFreeInfoReplies >= 1) { "At least one free information reply must be allowed." }
+        require(maxConsecutiveFreeRefusals >= 1) { "At least one free refusal reply must be allowed." }
         require(collapseWakeEnergy in 1..100) { "Collapse wake energy must be 1..100." }
         require(spentEnergyThreshold in 1..100) { "Spent energy threshold must be 1..100." }
         require(compressionIntervalTurns > 0) { "Compression interval must be positive." }

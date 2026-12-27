@@ -132,7 +132,8 @@ object RunLogExporter {
         appendLine("Context: ${meta.contextTokens} tokens")
         appendLine(
             "Flat time: 15 in-world minutes per action reply | information-only reply +0 | " +
-                "second consecutive information-only reply +15 | sleep resolves to wake in one reply",
+                "second consecutive information-only reply +15 | physics refusal +0 first, +15 second in a row, no effort energy cost | " +
+                "sleep resolves to wake in one reply",
         )
         appendLine(
             "Conversation: one persistent conversation per resident | seed/system frame once per window | " +
