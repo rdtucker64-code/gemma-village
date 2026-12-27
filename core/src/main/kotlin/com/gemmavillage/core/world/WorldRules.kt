@@ -129,6 +129,12 @@ object WorldRules {
         }
         validateArgs(call)?.let { return refuse(state, it, invalid = true) }
 
+        // Tool availability is physics: a verb not offered for this situation is refused with
+        // a plain state fact and changes nothing.
+        if (turnKind == TurnKind.ACTION && call.tool !in V1Tools.offeredIn(state, turnKind)) {
+            return refuse(state, notOfferedFact(call.tool))
+        }
+
         // Zero energy stops effort verbs, never rest, sleep, check verbs, or journal writing.
         zeroEnergyRefusal(state, call.tool)?.let { return refuse(state, it) }
 
@@ -144,6 +150,16 @@ object WorldRules {
             "write_journal" -> handleWriteJournal(state, call, nowEpochMs)
             else -> refuse(state, "Nothing happens. That act does nothing here.")
         }
+    }
+
+    /** Plain state fact for a verb that the current situation does not offer. */
+    private fun notOfferedFact(tool: String): String = when (tool) {
+        "take" -> "Nothing is within reach to take."
+        "eat" -> "You are not carrying anything to eat."
+        "walk_to" -> "There is no place you know how to walk to."
+        "check_self" -> "You cannot check your body right now."
+        "check_inventory" -> "You cannot check your pack right now."
+        else -> "Nothing happens. That act does nothing here."
     }
 
     private fun handleLookAround(state: WorldState): CallResult {
@@ -232,7 +248,7 @@ object WorldRules {
         var energy = resident.energy
         if (state.config.body.energyEnabled) {
             var cost = max(body.walkMinEnergy, moved * body.walkEnergyPerTile)
-            if (WorldClock.weatherFor(WorldClock.hourOf(state.slot)) == Phenomenon.RAIN) cost += body.rainEffortExtra
+            if (WorldWeather.weatherAt(state) == Phenomenon.RAIN) cost += body.rainEffortExtra
             energy = (energy - cost).coerceAtLeast(0)
         }
         val arrived = moved == remainingBefore
@@ -283,7 +299,7 @@ object WorldRules {
 
         var energy = resident.energy
         if (state.config.body.energyEnabled) {
-            val rainExtra = if (WorldClock.weatherFor(WorldClock.hourOf(state.slot)) == Phenomenon.RAIN) state.body.rainEffortExtra else 0
+            val rainExtra = if (WorldWeather.weatherAt(state) == Phenomenon.RAIN) state.body.rainEffortExtra else 0
             energy = (energy - state.body.takeEnergy - rainExtra).coerceAtLeast(0)
         }
         val updatedResident = clearActivity(resident).copy(
@@ -382,7 +398,7 @@ object WorldRules {
         var energy = resident.energy
         var healthLoss = 0
         for (s in state.slot until untilSlot) {
-            when (WorldClock.weatherFor(WorldClock.hourOf(s))) {
+            when (WorldWeather.weatherFor(state.seed, s)) {
                 Phenomenon.RAIN -> if (state.config.body.energyEnabled) energy -= body.rainSleepEnergyPerHour
                 Phenomenon.COLD_NIGHT -> {
                     if (state.config.body.energyEnabled) energy -= body.coldNightSleepEnergyPerHour
@@ -478,7 +494,6 @@ object WorldRules {
         var resident = s.resident
         val hour = WorldClock.hourOf(newSlot)
         val day = WorldClock.dayOf(newSlot)
-        val previousHour = WorldClock.hourOf(state.slot)
         val body = s.body
 
         val newEvents = ArrayList<String>()
@@ -488,8 +503,8 @@ object WorldRules {
             woke = true
         }
         if (WorldClock.isWakeSlot(newSlot)) newEvents += "Day $day begins."
-        val weather = WorldClock.weatherFor(hour)
-        if (weather != WorldClock.weatherFor(previousHour)) {
+        val weather = WorldWeather.weatherFor(s.seed, newSlot)
+        if (weather != WorldWeather.weatherFor(s.seed, state.slot)) {
             newEvents += "The weather changes to ${s.config.phenomena.labelFor(weather)}."
         }
 
@@ -574,7 +589,7 @@ object WorldRules {
     fun describeLookAround(state: WorldState, map: WorldMap = mapOf(state)): String {
         val resident = state.resident
         val hour = WorldClock.hourOf(state.slot)
-        val weather = state.config.phenomena.labelFor(WorldClock.weatherFor(hour))
+        val weather = state.config.phenomena.labelFor(WorldWeather.weatherAt(state))
         return buildString {
             appendLine("WHERE YOU ARE")
             PlaceText.whereYouAre(state, map).forEach { appendLine(it) }

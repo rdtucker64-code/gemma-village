@@ -61,6 +61,7 @@ data class WorldMeta(
     val actionFormat: String,
     val createdAtMs: Long,
     val settings: ModelRunSettings = ModelRunSettings(),
+    val weatherConfig: String = WorldWeather.configSummary(),
 )
 
 data class WorldRecord(

@@ -4,6 +4,7 @@ import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.PromptHistoryEntry
 import com.gemmavillage.core.world.ActionCall
 import com.gemmavillage.core.world.Activity
+import com.gemmavillage.core.tools.V1Tools
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldKind
@@ -205,6 +206,37 @@ class TurnLoopTest {
         assertFalse(outcome.failed)
         assertTrue("A valid call spends the hour", outcome.consumedSlot)
         assertEquals(start, outcome.state)
+    }
+
+    @Test
+    fun nonOfferedToolCallIsRefusedWithAPhysicsFactAndSpendsTheHour() {
+        // Empty-handed at home: eat is not offered. Calling it changes nothing.
+        val session = ScriptedSession(listOf(reply(ActionCall("eat", mapOf("item" to "berries")))))
+        val start = world()
+        val outcome = TurnLoop().run(start, turn(), emptyList(), emptyList(), session)
+        assertEquals(TurnPolicy.END_CALL_REFUSED, outcome.endReason)
+        assertEquals(1, outcome.attempts.size)
+        assertEquals(0, outcome.callsApplied)
+        assertTrue(outcome.consumedSlot)
+        assertFalse(outcome.failed)
+        assertEquals(start, outcome.state)
+        assertEquals("You are not carrying anything to eat.", outcome.callResult!!.resultText)
+        assertFalse(outcome.callResult!!.invalid)
+        assertEquals(V1Tools.offeredIn(start, TurnKind.ACTION), session.sentOptions.single().offeredTools)
+        assertFalse("eat is not offered empty-handed", "eat" in session.sentOptions.single().offeredTools)
+    }
+
+    @Test
+    fun journalRoundOffersOnlyWriteJournalInTheSessionOptions() {
+        val asleep = WorldRules.apply(
+            world().copy(slot = 16L),
+            TurnKind.ACTION,
+            ActionCall("sleep", emptyMap()),
+        ).state
+        val session = ScriptedSession(listOf(reply(ActionCall("write_journal", mapOf("entry" to "A quiet night.")))))
+        val journalTurn = TurnSpec("turn-j", asleep.worldId, asleep.resident.id, asleep.slot, 1, 22, TurnKind.JOURNAL)
+        TurnLoop().run(asleep, journalTurn, emptyList(), emptyList(), session)
+        assertEquals(setOf("write_journal"), session.sentOptions.single().offeredTools)
     }
 
     @Test

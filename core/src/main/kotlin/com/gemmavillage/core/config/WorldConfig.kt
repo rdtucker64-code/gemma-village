@@ -39,6 +39,28 @@ data class BodyRuleToggles(
 )
 
 /**
+ * Stored weather model version. Weather conditions come from the world seed, day, and hour block;
+ * labels in [PhenomenonNames] change words only, never conditions.
+ */
+@Serializable
+data class WeatherConfig(
+    val schemaVersion: Int = SCHEMA_VERSION,
+    val model: String = MODEL,
+    val blockHours: Int = BLOCK_HOURS,
+) {
+    companion object {
+        const val SCHEMA_VERSION = 1
+        const val MODEL = "seeded-weather-v1"
+        const val BLOCK_HOURS = 4
+        val CURRENT = WeatherConfig()
+
+        fun summary(config: WeatherConfig = CURRENT): String =
+            "model ${config.model} | version ${config.schemaVersion} | ${config.blockHours}-hour blocks | " +
+                "deterministic from seed + day + hour block; labels change words only"
+    }
+}
+
+/**
  * Stored, versioned world config. Phase 0 defines it and the rules/prompts read it, so no
  * phenomenon name or body toggle is hardcoded. The experiment UI ships later.
  */
@@ -48,6 +70,7 @@ data class WorldConfig(
     val configVersion: Int = 1,
     val body: BodyRuleToggles = BodyRuleToggles(),
     val phenomena: PhenomenonNames = PhenomenonNames(),
+    val weather: WeatherConfig = WeatherConfig(),
 ) {
     fun withBodyRules(toggles: BodyRuleToggles): WorldConfig =
         copy(configVersion = configVersion + 1, body = toggles)

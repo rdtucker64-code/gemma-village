@@ -3,6 +3,7 @@ package com.gemmavillage.core.turn
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.PromptHistoryEntry
 import com.gemmavillage.core.prompt.ResidentPrompts
+import com.gemmavillage.core.tools.V1Tools
 import com.gemmavillage.core.world.ActionCall
 import com.gemmavillage.core.world.CallResult
 import com.gemmavillage.core.world.JournalEntry
@@ -31,6 +32,8 @@ data class RoundOptions(
     val thinkingEnabled: Boolean? = null,
     val thinkingBudgetTokens: Int? = null,
     val maxOutputTokens: Int? = null,
+    /** Verbs offered for this round's situation. The model session exposes only these. */
+    val offeredTools: Set<String> = emptySet(),
 )
 
 /**
@@ -217,9 +220,11 @@ class TurnLoop(
     ): TurnOutcome {
         val promptBuild = ResidentPrompts.buildLayered(initialState, ownJournal, turn.kind, history)
         val prompt = promptBuild.text
+        val offeredTools = V1Tools.offeredIn(initialState, turn.kind)
         var state = initialState
         val attempts = ArrayList<AttemptRecord>()
         val allWarnings = ArrayList<String>()
+        promptBuild.budgetOverflows.forEach { allWarnings += "prompt budget: $it" }
 
         var finalReason = TurnPolicy.END_NO_TOOL_CALL
         var finalNoAction: String? = null
@@ -247,6 +252,7 @@ class TurnLoop(
                 break
             }
             val options = TurnPolicy.optionsForAttempt(attemptIndex, settings, turn.kind == TurnKind.JOURNAL)
+                .copy(offeredTools = offeredTools)
             val attemptStarted = clock()
             runCatching { session.restart(options) }
             val reply = try {

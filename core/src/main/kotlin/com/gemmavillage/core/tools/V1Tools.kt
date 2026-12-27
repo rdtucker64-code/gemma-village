@@ -1,11 +1,16 @@
 package com.gemmavillage.core.tools
 
+import com.gemmavillage.core.world.ItemKind
 import com.gemmavillage.core.world.TurnKind
+import com.gemmavillage.core.world.WORLD_SIZE
+import com.gemmavillage.core.world.WorldState
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import kotlin.math.abs
+import kotlin.math.max
 
 enum class ToolPhase(val number: Int) {
     PHASE_1(1),
@@ -254,12 +259,15 @@ object V1Tools {
     /** All nine Phase 1 verbs, including write_journal. */
     val PHASE_1_LIVE_VERBS: Set<String> = PHASE_1_ACTION_VERBS + "write_journal"
 
+    /** Verbs always offered in a Phase 1 action turn, whatever the body situation. */
+    val PHASE_1_ALWAYS_OFFERED_ACTION_VERBS: Set<String> = setOf("look_around", "rest", "sleep")
+
     /**
-     * Verbs offered in a Phase 1 action turn. Only verbs that act on the world are offered.
-     * look_around, check_self, and check_inventory repeat facts already in the prompt, so WorldRules
-     * still accepts them, but they do not go into the prompt or the native tool schema.
+     * Every verb that can be offered in a Phase 1 action turn. take, eat, and walk_to are
+     * offered only when the resident's situation allows them. check_self and check_inventory
+     * repeat facts already in the prompt and are never offered.
      */
-    val PHASE_1_OFFERED_ACTION_VERBS: Set<String> = setOf("walk_to", "take", "eat", "rest", "sleep")
+    val PHASE_1_OFFERED_ACTION_VERBS: Set<String> = setOf("look_around", "rest", "sleep", "walk_to", "take", "eat")
 
     /** Verbs that fail at zero energy: the body will not do the work. */
     val EFFORT_VERBS: Set<String> = setOf("take", "combine", "place", "put_in_ground", "walk_to", "eat")
@@ -277,13 +285,53 @@ object V1Tools {
     fun activeIn(turnKind: TurnKind): Set<String> =
         if (turnKind == TurnKind.JOURNAL) setOf("write_journal") else PHASE_1_ACTION_VERBS
 
-    /** Verbs offered to the model in this turn. These alone enter the prompt and tool schema. */
-    fun offeredIn(turnKind: TurnKind): Set<String> =
-        if (turnKind == TurnKind.JOURNAL) setOf("write_journal") else PHASE_1_OFFERED_ACTION_VERBS
+    /** True when a thing with something left to take is within the body's reach. */
+    fun hasGrabbableInReach(state: WorldState): Boolean {
+        val resident = state.resident
+        val reach = state.body.takeReachTiles
+        return state.nodes.any { node ->
+            node.amount > 0 && max(abs(node.x - resident.x), abs(node.y - resident.y)) <= reach
+        }
+    }
+
+    /** True when the pack holds at least one edible item. */
+    fun hasEdibleCarried(state: WorldState): Boolean =
+        state.resident.inventory.any { (key, count) ->
+            count > 0 && ItemKind.byName(key)?.edible == true
+        }
+
+    /** True when home or a visible or known thing gives the resident a place to walk to. */
+    fun hasWalkDestination(state: WorldState): Boolean {
+        val resident = state.resident
+        if (!state.isAtHome() && (state.homeY * WORLD_SIZE + state.homeX) in state.resident.known) return true
+        val radius = state.body.sightRadius
+        val known = state.resident.known.toHashSet()
+        return state.nodes.any { node ->
+            val dx = node.x - resident.x
+            val dy = node.y - resident.y
+            val visible = dx * dx + dy * dy <= radius * radius
+            val knownTile = (node.y * WORLD_SIZE + node.x) in known
+            visible || knownTile
+        }
+    }
+
+    /**
+     * Verbs offered to the model in this turn, from the body's situation. Tool availability is
+     * physics, not steering: it never depends on goals, survival, or what the resident ought to do.
+     */
+    fun offeredIn(state: WorldState, turnKind: TurnKind): Set<String> {
+        if (turnKind == TurnKind.JOURNAL) return setOf("write_journal")
+        val offered = LinkedHashSet<String>()
+        offered += PHASE_1_ALWAYS_OFFERED_ACTION_VERBS
+        if (hasWalkDestination(state)) offered += "walk_to"
+        if (hasGrabbableInReach(state)) offered += "take"
+        if (hasEdibleCarried(state)) offered += "eat"
+        return offered
+    }
 
     /** Tools offered for this turn, in v1 catalog order. */
-    fun offeredTools(turnKind: TurnKind): List<V1Tool> {
-        val offered = offeredIn(turnKind)
+    fun offeredTools(state: WorldState, turnKind: TurnKind): List<V1Tool> {
+        val offered = offeredIn(state, turnKind)
         return ALL.filter { it.name in offered }
     }
 
@@ -310,5 +358,6 @@ object V1Tools {
     }.toString()
 
     /** Native tool schemas for exactly the tools offered in this turn. */
-    fun schemaJsonFor(turnKind: TurnKind): List<String> = offeredTools(turnKind).map { schemaJson(it) }
+    fun schemaJsonFor(state: WorldState, turnKind: TurnKind): List<String> =
+        offeredTools(state, turnKind).map { schemaJson(it) }
 }

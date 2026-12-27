@@ -5,6 +5,7 @@ import com.gemmavillage.core.prompt.PromptBudget
 import com.gemmavillage.core.prompt.PromptHistoryEntry
 import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.tools.ToolCallTextParser
+import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.CallResult
 import com.gemmavillage.core.world.JournalEntry
@@ -19,6 +20,7 @@ import com.gemmavillage.core.world.WorldSnapshot
 import com.gemmavillage.core.world.WorldSpeed
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.WorldTickScheduler
+import com.gemmavillage.core.world.WorldWeather
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -553,7 +555,15 @@ class Phase1ExitSimulationTest {
         assertTrue(firstJournalPrompt.contains("EARLIER TODAY"))
         assertTrue(firstJournalPrompt.contains("You took 2 berries from the berry bush."))
         assertTrue("The action saved by the crashed turn at 16:00 is remembered in the day's events", firstJournalPrompt.contains("16:00 You ate the berries."))
-        assertTrue(firstJournalPrompt.contains("The weather changed to rain."))
+        val expectedWeatherLines = (1L..15L)
+            .filter { WorldWeather.weatherFor(7L, it) != WorldWeather.weatherFor(7L, it - 1) }
+            .map { slot ->
+                val hour = String.format(java.util.Locale.US, "%02d:00", WorldClock.hourOf(slot))
+                val label = WorldConfig.DEFAULT.phenomena.labelFor(WorldWeather.weatherFor(7L, slot))
+                "- $hour The weather changed to $label."
+            }
+        assertTrue("Seeded weather changes appear in the journal prompt", expectedWeatherLines.isNotEmpty())
+        for (line in expectedWeatherLines) assertTrue("Missing seeded weather line: $line", firstJournalPrompt.contains(line))
         assertTrue(firstJournalPrompt.contains("OWN JOURNAL (other residents cannot read this)\n(none)"))
         assertTrue(firstJournalPrompt.endsWith("\nWhat happened today, and what do you want to remember?\nCall exactly one tool now."))
         assertTrue(day2ActionPrompt.contains("OWN JOURNAL (other residents cannot read this)"))
@@ -626,6 +636,7 @@ class Phase1ExitSimulationTest {
             modelSha256 = "simulated-no-model-file",
             promptVersion = PromptBudget.VERSION,
             bodyConfig = BodySensations.configSummary(store.state.body),
+            weatherConfig = WorldWeather.configSummary(store.state.config.weather),
             nextSlotRule = "next slot starts after the previous round ends (+${WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS} ms); every in-world hour gets a turn",
         )
         val log = RunLogExporter.build(
@@ -644,6 +655,7 @@ class Phase1ExitSimulationTest {
         assertTrue(log.contains("Sampling: temperature 0.80 | top_p 0.95 | top_k 40"))
         assertTrue(log.contains("Context: 8192 tokens"))
         assertTrue(log.contains("Prompt version: ${PromptBudget.VERSION}"))
+        assertTrue(log.contains("Weather config: ${WorldWeather.configSummary()}"))
         assertTrue(log.contains("==== JOURNALS"))
         assertTrue(log.contains("[Day 1 | slot 15] resident_1: I walked between home and the berry bush"))
         assertTrue(log.contains("[Day 2 | slot 39] resident_1: I walked between home and the berry bush"))

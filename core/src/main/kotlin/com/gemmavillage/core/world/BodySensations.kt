@@ -39,8 +39,7 @@ object BodySensations {
 
     /** Weather sensations from the current sky. Plain words only; labels come from stored config. */
     fun weatherLines(state: WorldState): List<String> {
-        val hour = WorldClock.hourOf(state.slot)
-        val weather = WorldClock.weatherFor(hour)
+        val weather = WorldWeather.weatherAt(state)
         val label = state.config.phenomena.labelFor(weather)
         val lines = ArrayList<String>()
         when (weather) {

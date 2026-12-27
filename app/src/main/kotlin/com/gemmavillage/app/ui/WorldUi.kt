@@ -68,6 +68,7 @@ import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRecord
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldSpeed
+import com.gemmavillage.core.world.WorldWeather
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.WorldTickScheduler
 import kotlinx.coroutines.Dispatchers
@@ -489,7 +490,7 @@ private fun SettingSlider(
 private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
     val state = record.state
     val hour = WorldClock.hourOf(state.slot)
-    val weather = state.config.phenomena.labelFor(WorldClock.weatherFor(hour))
+    val weather = state.config.phenomena.labelFor(WorldWeather.weatherAt(state))
     val map = remember(state.seed) { WorldGenerator.map(state.seed) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

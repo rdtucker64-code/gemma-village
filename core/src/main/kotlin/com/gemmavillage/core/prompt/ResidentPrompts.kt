@@ -12,6 +12,7 @@ import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldMap
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.WorldWeather
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -29,22 +30,28 @@ data class PromptHistoryEntry(
     val health: Int,
 )
 
-/** Result of building one resident prompt: text, per-layer token counts, and prompt version. */
+/**
+ * Result of building one resident prompt: text, per-layer token counts, prompt version, and any
+ * budget overflows. An overflow means mandatory content alone exceeds its budget; it is reported
+ * so tests and logs surface it as a bug, never hidden by dropping perception or core rules.
+ */
 data class PromptBuild(
     val text: String,
     val layerTokens: Map<String, Int>,
     val totalTokens: Int,
     val version: String = PromptBudget.VERSION,
+    val budgetOverflows: List<String> = emptyList(),
 )
 
 /** Fixed hard token budgets for the prompt layers. One token is estimated as four characters. */
 object PromptBudget {
-    const val VERSION = "phase1-layered-2026-12-26.1"
+    const val VERSION = "phase1-layered-2026-12-27.1"
     const val RULES_TOKENS = 560
     const val BODY_TOKENS = 520
     const val RECENT_TOKENS = 400
     const val TODAY_TOKENS = 540
     const val JOURNAL_TOKENS = 440
+    const val TOTAL_TOKENS = 2600
     const val CHARS_PER_TOKEN = 4
 
     fun estimate(text: String): Int =
@@ -52,12 +59,31 @@ object PromptBudget {
 }
 
 /**
+ * Token limits for one prompt build. Tests use tiny limits to prove the drop priority. The
+ * defaults are the production budgets in [PromptBudget].
+ */
+data class PromptLimits(
+    val rulesTokens: Int = PromptBudget.RULES_TOKENS,
+    val bodyTokens: Int = PromptBudget.BODY_TOKENS,
+    val recentTokens: Int = PromptBudget.RECENT_TOKENS,
+    val todayTokens: Int = PromptBudget.TODAY_TOKENS,
+    val journalTokens: Int = PromptBudget.JOURNAL_TOKENS,
+    val totalTokens: Int = PromptBudget.TOTAL_TOKENS,
+)
+
+/**
  * Builds each round's resident prompt fresh from five capped layers:
- * 1. fixed rules,
- * 2. current body sensations, carried inventory, place, nearby things in plain words,
+ * 1. fixed rules (mandatory),
+ * 2. current body sensations, carried inventory, place, nearby things in plain words (mandatory),
  * 3. the last few hours in detail (action and world result lines only),
  * 4. today's events as a short mechanical list (actions, results, weather changes, body changes),
- * 5. the resident's own journal entries: the newest always, older ones by recency and place.
+ * 5. the resident's own journal entries, chronological oldest to newest.
+ *
+ * Truncation priority: rules and the body/perception/inventory layer are mandatory and are never
+ * truncated first. When room is short, older journal entries are shed first, then earlier-today
+ * detail, then recent-hours detail. Every layer is made of whole lines only: lines and journal
+ * entries are dropped whole, never cut mid-sentence. If mandatory content alone exceeds its
+ * budget, the prompt keeps it whole and reports an overflow for the log and tests.
  *
  * Chain of thought is never an input. No summary, goal, importance ranking, loop flag, or
  * observer warning enters the prompt. Internal ids appear only as tool argument names.
@@ -68,6 +94,8 @@ object ResidentPrompts {
     const val JOURNAL_QUESTION = PromptComposer.EVENING_QUESTION
     const val JOURNAL_HEADER = PromptComposer.JOURNAL_HEADER
     const val RULES_HEADER = "HOW THINGS WORK"
+    const val RECENT_HEADER = "LAST FEW HOURS"
+    const val TODAY_HEADER = "EARLIER TODAY"
 
     /** Convenience: prompt text only. */
     fun build(
@@ -82,17 +110,35 @@ object ResidentPrompts {
         ownJournal: List<JournalEntry>,
         turnKind: TurnKind,
         history: List<PromptHistoryEntry> = emptyList(),
+        limits: PromptLimits = PromptLimits(),
     ): PromptBuild {
         val map = WorldRules.mapOf(state)
-        val layers = LinkedHashMap<String, String>()
-        layers["rules"] = fitLayer(RULES_HEADER, ruleLines(state, turnKind), PromptBudget.RULES_TOKENS)
-        layers["body"] = fitLayer(null, bodyLayerLines(state, map), PromptBudget.BODY_TOKENS)
-        layers["recent"] = fitLayer("LAST FEW HOURS", recentLines(state, history), PromptBudget.RECENT_TOKENS, omitWhenEmpty = true)
-        layers["today"] = fitLayer("EARLIER TODAY", todayLines(state, history), PromptBudget.TODAY_TOKENS, omitWhenEmpty = true)
-        layers["journal"] = journalLayer(state, ownJournal, PromptBudget.JOURNAL_TOKENS)
+        val overflows = ArrayList<String>()
+        val rulesText = mandatoryLayer(RULES_HEADER, ruleLines(state, turnKind), limits.rulesTokens, "rules", overflows)
+        val bodyText = mandatoryLayer(null, bodyLayerLines(state, map), limits.bodyTokens, "body", overflows)
 
-        val text = buildString {
-            for ((_, layer) in layers) {
+        var recentKept = fitOptionalLines(RECENT_HEADER, recentLines(state, history), limits.recentTokens)
+        var todayKept = fitOptionalLines(TODAY_HEADER, todayLines(state, history), limits.todayTokens)
+        val journalKept = ArrayList(fitJournalSuffix(chronologicalOwnJournal(state, ownJournal), limits.journalTokens))
+
+        fun recentLayer(): String =
+            if (recentKept.isEmpty()) "" else (listOf(RECENT_HEADER) + recentKept).joinToString("\n")
+
+        fun todayLayer(): String =
+            if (todayKept.isEmpty()) "" else (listOf(TODAY_HEADER) + todayKept).joinToString("\n")
+
+        fun layers(): LinkedHashMap<String, String> {
+            val result = LinkedHashMap<String, String>()
+            result["rules"] = rulesText
+            result["body"] = bodyText
+            result["recent"] = recentLayer()
+            result["today"] = todayLayer()
+            result["journal"] = renderJournal(journalKept)
+            return result
+        }
+
+        fun compose(layerMap: Map<String, String>): String = buildString {
+            for ((_, layer) in layerMap) {
                 if (layer.isBlank()) continue
                 appendLine(layer)
                 appendLine()
@@ -105,13 +151,35 @@ object ResidentPrompts {
             appendLine()
             append(CALL_TOOL_LINE)
         }
+
+        var builtLayers = layers()
+        var text = compose(builtLayers)
+        // Total budget: shed oldest journal entries first, then earlier-today lines, then recent
+        // hours. Mandatory rules and body/perception are never shed.
+        while (PromptBudget.estimate(text) > limits.totalTokens) {
+            if (journalKept.isNotEmpty()) {
+                journalKept.removeAt(0)
+            } else if (todayKept.isNotEmpty()) {
+                todayKept = todayKept.drop(1)
+            } else if (recentKept.isNotEmpty()) {
+                recentKept = recentKept.drop(1)
+            } else {
+                overflows += "total prompt needs ${PromptBudget.estimate(text)} tokens, over its " +
+                    "${limits.totalTokens} budget; mandatory layers kept whole"
+                break
+            }
+            builtLayers = layers()
+            text = compose(builtLayers)
+        }
+
         val layerTokens = LinkedHashMap<String, Int>()
-        for ((key, value) in layers) layerTokens[key] = PromptBudget.estimate(value)
+        for ((key, value) in builtLayers) layerTokens[key] = PromptBudget.estimate(value)
         return PromptBuild(
             text = text,
             layerTokens = layerTokens,
             totalTokens = PromptBudget.estimate(text),
             version = PromptBudget.VERSION,
+            budgetOverflows = overflows.toList(),
         )
     }
 
@@ -206,14 +274,13 @@ object ResidentPrompts {
             val text = cleanLine(entry.result.ifBlank { entry.action }, 120)
             if (text.isNotBlank()) events += Triple(entry.slot, text, 0)
         }
-        // Mechanical weather changes at each hour of today up to the current slot.
+        // Mechanical weather changes at each hour of today up to the current slot, from the
+        // same seeded weather source that drives perception, body effects, and public events.
         var s = dayStartSlot
         while (s <= state.slot) {
-            if (s > dayStartSlot) {
-                val hour = WorldClock.hourOf(s)
-                val previousHour = WorldClock.hourOf(s - 1)
-                val weather = WorldClock.weatherFor(hour)
-                if (weather != WorldClock.weatherFor(previousHour)) {
+            if (s > 0L) {
+                val weather = WorldWeather.weatherFor(state.seed, s)
+                if (weather != WorldWeather.weatherFor(state.seed, s - 1)) {
                     events += Triple(s, "The weather changed to ${state.config.phenomena.labelFor(weather)}.", 0)
                 }
             }
@@ -253,92 +320,92 @@ object ResidentPrompts {
         return lines
     }
 
-    /**
-     * Own journal layer. The newest [BodyRuleConfig.journalAlwaysEntries] entries are always
-     * included (truncated only to fit the hard cap). Older entries are chosen mechanically by
-     * place distance and recency until the token budget is full.
-     */
-    private fun journalLayer(state: WorldState, ownJournal: List<JournalEntry>, budgetTokens: Int): String {
-        val body = state.body
-        val mine = ownJournal
+    /** Own journal entries in chronological order, oldest first. Other residents never enter. */
+    private fun chronologicalOwnJournal(state: WorldState, ownJournal: List<JournalEntry>): List<JournalEntry> =
+        ownJournal
             .filter { it.worldId == state.worldId && it.residentId == state.resident.id }
             .sortedWith(compareBy({ it.slot }, { it.day }, { it.id }))
+
+    /**
+     * Choose the newest whole journal entries that fit the journal token budget. Older entries are
+     * shed first. Entries are never cut mid-entry; the result stays chronological oldest to newest.
+     */
+    private fun fitJournalSuffix(entries: List<JournalEntry>, budgetTokens: Int): List<JournalEntry> {
+        if (entries.isEmpty()) return emptyList()
+        val kept = ArrayDeque<JournalEntry>()
+        for (i in entries.indices.reversed()) {
+            kept.addFirst(entries[i])
+            if (PromptBudget.estimate(renderJournal(kept.toList())) > budgetTokens) {
+                kept.removeFirst()
+                break
+            }
+        }
+        return kept.toList()
+    }
+
+    /** Journal layer: header plus whole entries oldest to newest, or "(none)". */
+    private fun renderJournal(entries: List<JournalEntry>): String {
         val builder = StringBuilder(JOURNAL_HEADER)
-        if (mine.isEmpty()) {
+        if (entries.isEmpty()) {
             builder.append("\n(none)")
             return builder.toString()
         }
-        val maxChars = budgetTokens * PromptBudget.CHARS_PER_TOKEN
-        val recent = mine.takeLast(body.journalAlwaysEntries)
-        val recentIds = recent.map { it.id }.toSet()
-        val older = mine.filter { it.id !in recentIds }
-        val currentSlot = state.slot
-        val scoredOlder = older.sortedWith(
-            compareBy(
-                { entry ->
-                    val distance = if (entry.x >= 0 && entry.y >= 0) {
-                        max(abs(entry.x - state.resident.x), abs(entry.y - state.resident.y))
-                    } else {
-                        60
-                    }
-                    val ageSlots = max(0L, currentSlot - entry.slot)
-                    val ageDays = (ageSlots / WorldClock.SLOTS_PER_DAY).toInt()
-                    distance + ageDays * 6
-                },
-                { -it.slot },
-            ),
-        )
-        var remaining = maxChars - builder.length
-        for (entry in recent) {
-            val prefix = "\n- Day ${entry.day}: "
-            if (remaining <= prefix.length + 1) continue
-            val room = remaining - prefix.length
-            val text = if (entry.text.length <= room) entry.text else entry.text.take(room.coerceAtLeast(1))
-            builder.append(prefix).append(text)
-            remaining -= prefix.length + text.length
+        for (entry in entries) {
+            val text = entry.text.replace('\n', ' ').replace('\r', ' ').trim()
+            builder.append("\n- Day ${entry.day}: ").append(text)
         }
-        for (entry in scoredOlder) {
-            val prefix = "\n- Day ${entry.day}: "
-            if (remaining <= prefix.length + 12) break
-            val room = remaining - prefix.length
-            val text = if (entry.text.length <= room) entry.text else entry.text.take(room)
-            builder.append(prefix).append(text)
-            remaining -= prefix.length + text.length
-        }
-        val out = builder.toString()
-        return if (PromptBudget.estimate(out) <= budgetTokens) out else truncateTokens(out, budgetTokens)
+        return builder.toString()
     }
 
-    /** Builds a layer with a hard token cap. Drops oldest lines first, then truncates. */
-    private fun fitLayer(header: String?, lines: List<String>, budgetTokens: Int, omitWhenEmpty: Boolean = false): String {
-        val cleaned = lines.map { it.trimEnd() }.toMutableList()
-        while (cleaned.isNotEmpty() && cleaned.last().isEmpty()) cleaned.removeAt(cleaned.size - 1)
-        if (cleaned.isEmpty() && omitWhenEmpty) return ""
-        val maxChars = budgetTokens * PromptBudget.CHARS_PER_TOKEN
-        if (header == null) {
-            val text = cleaned.joinToString("\n")
-            return if (text.length <= maxChars) text else text.take(maxChars)
+    /**
+     * Mandatory layer: kept whole, never truncated. An over-budget mandatory layer is reported
+     * in [overflows] so tests and the run log surface the bug instead of dropping content.
+     */
+    private fun mandatoryLayer(
+        header: String?,
+        lines: List<String>,
+        budgetTokens: Int,
+        name: String,
+        overflows: MutableList<String>,
+    ): String {
+        val cleaned = lines.map { it.trimEnd() }
+        val body = if (header == null) cleaned else listOf(header) + cleaned
+        val text = body.filter { it.isNotEmpty() || header != null }.joinToString("\n")
+        val tokens = PromptBudget.estimate(text)
+        if (tokens > budgetTokens) {
+            overflows += "$name layer needs $tokens tokens, over its $budgetTokens budget; kept whole"
         }
-        val body = ArrayList<String>()
-        body += header
-        body += if (cleaned.isEmpty()) listOf("(none)") else cleaned
-        while (body.size > 2 && PromptBudget.estimate(body.joinToString("\n")) > budgetTokens) {
-            // Keep the header; drop the oldest content line first.
-            body.removeAt(1)
-        }
-        var text = body.joinToString("\n")
-        if (text.length > maxChars) text = text.take(maxChars)
         return text
     }
 
-    private fun truncateTokens(text: String, budgetTokens: Int): String {
-        val maxChars = budgetTokens * PromptBudget.CHARS_PER_TOKEN
-        return if (text.length <= maxChars) text else text.take(maxChars)
+    /**
+     * Optional line layer: keep whole lines from newest to oldest until the token budget is full.
+     * Older lines are shed first and no line is ever cut. An empty result omits the layer.
+     */
+    private fun fitOptionalLines(header: String, lines: List<String>, budgetTokens: Int): List<String> {
+        val cleaned = lines.map { it.trimEnd() }.filter { it.isNotEmpty() }
+        if (cleaned.isEmpty()) return emptyList()
+        val kept = ArrayDeque<String>()
+        for (i in cleaned.indices.reversed()) {
+            kept.addFirst(cleaned[i])
+            val layerText = (listOf(header) + kept).joinToString("\n")
+            if (PromptBudget.estimate(layerText) > budgetTokens) {
+                kept.removeFirst()
+                break
+            }
+        }
+        return kept.toList()
     }
 
+    /** Whole-sentence line shortening for history lines, with no mid-sentence cut. */
     private fun cleanLine(text: String, maxChars: Int): String {
         val one = text.replace('\n', ' ').replace('\r', ' ').trim()
-        return if (one.length <= maxChars) one else one.take(maxChars - 3).trimEnd() + "..."
+        if (one.length <= maxChars) return one
+        val head = one.take(maxChars)
+        val lastStop = head.indexOfLast { it == '.' || it == '!' || it == '?' }
+        if (lastStop >= 0) return head.take(lastStop + 1)
+        val cut = head.lastIndexOf(' ')
+        return if (cut > 0) head.take(cut).trimEnd() + "..." else head.take(maxChars - 3).trimEnd() + "..."
     }
 
     private fun hourLabel(hour: Int): String = String.format(Locale.US, "%02d:00", hour)
@@ -370,7 +437,7 @@ object ResidentPrompts {
             }
         }
         return "Time: ${WorldClock.clockLabel(state.slot)} (${WorldClock.periodLabel(hour)}) | " +
-            "Weather: ${state.config.phenomena.labelFor(WorldClock.weatherFor(hour))} | " +
+            "Weather: ${state.config.phenomena.labelFor(WorldWeather.weatherAt(state))} | " +
             "Place: $where | Visible: $things"
     }
 

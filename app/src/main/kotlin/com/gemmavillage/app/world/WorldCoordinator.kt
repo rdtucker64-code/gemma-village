@@ -31,6 +31,7 @@ import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldSpeed
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.WorldTickScheduler
+import com.gemmavillage.core.world.WorldWeather
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -441,6 +442,7 @@ class WorldCoordinator(
             modelSha256 = meta.modelSha256,
             promptVersion = PromptBudget.VERSION,
             bodyConfig = BodySensations.configSummary(state.body),
+            weatherConfig = WorldWeather.configSummary(state.config.weather),
             nextSlotRule = if (isFast) {
                 "next slot starts after the previous round ends (+${WorldTickScheduler.TEST_NEXT_SLOT_DELAY_MS} ms); every in-world hour gets a turn"
             } else {

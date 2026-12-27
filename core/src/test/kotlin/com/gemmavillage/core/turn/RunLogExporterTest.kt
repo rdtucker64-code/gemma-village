@@ -32,6 +32,7 @@ class RunLogExporterTest {
         modelSha256 = "abc123",
         promptVersion = "phase1-layered-test",
         bodyConfig = "thresholds: hunger >=75 aching; pressures: hunger +2/hour",
+        weatherConfig = "model seeded-weather-v1 | version 1 | 4-hour blocks",
         nextSlotRule = "missed slot starts are not replayed and are logged",
     )
 
@@ -114,6 +115,7 @@ class RunLogExporterTest {
         assertTrue(text.contains("Sampling: temperature 0.80 | top_p 0.95 | top_k 40"))
         assertTrue(text.contains("Context: 8192 tokens"))
         assertTrue(text.contains("Body config: thresholds: hunger >=75 aching; pressures: hunger +2/hour"))
+        assertTrue(text.contains("Weather config: model seeded-weather-v1 | version 1 | 4-hour blocks"))
         assertTrue(text.contains("Clock: NORMAL | 20 s per slot | tick 1000 ms (1 Hz) | missed slot starts are not replayed and are logged"))
         assertTrue(text.contains("(no rounds)"))
     }

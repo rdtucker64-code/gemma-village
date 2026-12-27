@@ -6,6 +6,7 @@ import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.prompt.PromptBudget
 import com.gemmavillage.core.prompt.PromptComposer
 import com.gemmavillage.core.prompt.PromptHistoryEntry
+import com.gemmavillage.core.prompt.PromptLimits
 import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.tools.V1Tools
 import kotlinx.serialization.json.Json
@@ -34,8 +35,8 @@ class ResidentPromptsTest {
         "system", "prompt", "score", "reward", "turn", "round", "tool", "AI",
     )
 
-    private fun schemaNames(kind: TurnKind): Set<String> =
-        V1Tools.schemaJsonFor(kind).map { json ->
+    private fun schemaNames(kind: TurnKind, state: WorldState = world()): Set<String> =
+        V1Tools.schemaJsonFor(state, kind).map { json ->
             Json.parseToJsonElement(json).jsonObject.getValue("name").jsonPrimitive.content
         }.toSet()
 
@@ -52,8 +53,12 @@ class ResidentPromptsTest {
         )
         assertEquals(expected, V1Tools.ALL.map { it.name })
         assertEquals(9, V1Tools.PHASE_1_LIVE_VERBS.size)
-        assertEquals(setOf("walk_to", "take", "eat", "rest", "sleep"), V1Tools.offeredIn(TurnKind.ACTION))
-        assertEquals(setOf("write_journal"), V1Tools.offeredIn(TurnKind.JOURNAL))
+        assertEquals(setOf("look_around", "rest", "sleep"), V1Tools.PHASE_1_ALWAYS_OFFERED_ACTION_VERBS)
+        assertEquals(
+            setOf("look_around", "rest", "sleep", "walk_to", "take", "eat"),
+            V1Tools.PHASE_1_OFFERED_ACTION_VERBS,
+        )
+        assertEquals(setOf("write_journal"), V1Tools.offeredIn(world(), TurnKind.JOURNAL))
         val walk = V1Tools.BY_NAME.getValue("walk_to")
         assertEquals(listOf("target"), walk.params.map { it.name })
         val walkSchema = V1Tools.schemaJson(walk)
@@ -63,7 +68,8 @@ class ResidentPromptsTest {
         for (banned in V1Tools.EXCLUDED) {
             assertFalse("Banned verb $banned must not exist", banned in V1Tools.NAMES)
         }
-        val offeredAction = setOf("walk_to", "take", "eat", "rest", "sleep")
+        // At home with starter nodes in reach and an empty pack: take and walk_to are offered, eat is not.
+        val offeredAction = setOf("look_around", "rest", "sleep", "walk_to", "take")
         assertEquals(offeredAction, schemaNames(TurnKind.ACTION))
         assertEquals(setOf("write_journal"), schemaNames(TurnKind.JOURNAL))
     }
@@ -77,7 +83,7 @@ class ResidentPromptsTest {
         )
         for (kind in listOf(TurnKind.ACTION, TurnKind.JOURNAL)) {
             val prompt = ResidentPrompts.build(world(), emptyList(), kind)
-            val offered = V1Tools.offeredIn(kind)
+            val offered = V1Tools.offeredIn(world(), kind)
             assertFalse("Prompt must not have a TOOLS section", prompt.lines().any { it == "TOOLS" })
             assertFalse("Prompt must not contain tool usage lines", prompt.lines().any { it.contains("=<") })
             for (name in V1Tools.NAMES - offered) {
@@ -97,7 +103,7 @@ class ResidentPromptsTest {
         val actionPrompt = ResidentPrompts.build(world(), emptyList(), TurnKind.ACTION)
         assertFalse("write_journal is not offered in an action turn", Regex("\\bwrite_journal\\b").containsMatchIn(actionPrompt))
         val journalPrompt = ResidentPrompts.build(world(), emptyList(), TurnKind.JOURNAL)
-        for (name in listOf("walk_to", "take", "eat", "rest", "sleep")) {
+        for (name in listOf("walk_to", "take", "eat", "rest", "sleep", "look_around")) {
             assertFalse("$name is not offered in the journal turn", Regex("\\b$name\\b").containsMatchIn(journalPrompt))
         }
     }
@@ -163,7 +169,8 @@ class ResidentPromptsTest {
     fun perceptionShowsPlacePlainThingsAndCarriedInventory() {
         val state = world()
         val prompt = ResidentPrompts.build(state, emptyList(), TurnKind.ACTION)
-        assertTrue(prompt.contains("Day 1, 06:00 (morning). Weather: clear sky."))
+        val weatherLabel = state.config.phenomena.labelFor(WorldWeather.weatherAt(state))
+        assertTrue(prompt.contains("Day 1, 06:00 (morning). Weather: $weatherLabel."))
         assertTrue(prompt.contains("You are at home, a dry shelter in a meadow."))
         assertTrue(prompt.contains("A berry bush is at your feet, with 5 berries. Its name is berry_bush_1."))
         assertTrue(prompt.contains("A wood pile is at your feet, with 5 pieces of wood. Its name is wood_pile_1."))
@@ -233,8 +240,15 @@ class ResidentPromptsTest {
         val today = prompt.substringAfter("EARLIER TODAY\n").substringBefore("\nOWN JOURNAL")
         assertTrue(today.contains("- 06:00 The day began."))
         assertTrue(today.contains("You took 2 berries from the berry bush."))
-        assertTrue(today.contains("The weather changed to rain."))
-        assertTrue(today.contains("The weather changed to cold night."))
+        val expectedWeatherLines = (1L..state.slot)
+            .filter { WorldWeather.weatherFor(state.seed, it) != WorldWeather.weatherFor(state.seed, it - 1) }
+            .map { slot ->
+                val hour = String.format(java.util.Locale.US, "%02d:00", WorldClock.hourOf(slot))
+                val label = state.config.phenomena.labelFor(WorldWeather.weatherFor(state.seed, slot))
+                "- $hour The weather changed to $label."
+            }
+        assertTrue("Seeded weather changes appear today", expectedWeatherLines.isNotEmpty())
+        for (line in expectedWeatherLines) assertTrue("Missing weather change $line", today.contains(line))
         assertTrue("Body changes appear as sensation lines", today.contains("Your stomach feels empty."))
         assertTrue(today.contains("Your limbs feel heavy."))
         assertFalse(today.contains("/100"))
@@ -244,22 +258,22 @@ class ResidentPromptsTest {
         val journal = ResidentPrompts.buildLayered(state, emptyList(), TurnKind.JOURNAL, history)
         assertTrue(journal.text.contains("EARLIER TODAY"))
         assertTrue(journal.text.contains("You took 2 berries from the berry bush."))
-        assertTrue(journal.text.contains("The weather changed to rain."))
+        for (line in expectedWeatherLines) assertTrue("Missing weather change in journal prompt $line", journal.text.contains(line))
         assertTrue(journal.text.endsWith("\nWhat happened today, and what do you want to remember?\nCall exactly one tool now."))
         assertEquals("What happened today, and what do you want to remember?", PromptComposer.EVENING_QUESTION)
         assertFalse("Journal turn has no walk or action offers", journal.text.contains("WALK TARGETS"))
     }
 
     @Test
-    fun journalLayerKeepsNewestAlwaysAndOlderByPlaceAndRecencyWithinTheCap() {
+    fun journalLayerIsChronologicalDropsOldestFirstAndKeepsWholeEntriesOnly() {
         val state = world().copy(slot = 100L, resident = world().resident.copy(x = 28, y = 32))
         val entries = ArrayList<JournalEntry>()
-        entries += JournalEntry("near", "test_world", "resident_1", 1, 1L, "NEAR_OLD_MARKER " + "n".repeat(70), x = 28, y = 32)
+        entries += JournalEntry("near", "test_world", "resident_1", 1, 1L, "OLDEST_MARKER " + "n".repeat(70), x = 28, y = 32)
         for (i in 0 until 40) {
             val slot = 2L + i
             entries += JournalEntry(
                 "far$i", "test_world", "resident_1", 1 + (slot / 24L).toInt(), slot,
-                "FAR_OLD_MARKER_$i " + "f".repeat(70), x = 60, y = 5,
+                "FAR_MARKER_$i " + "f".repeat(70), x = 60, y = 5,
             )
         }
         entries += JournalEntry("recent1", "test_world", "resident_1", 4, 96L, "RECENT_MARKER_ONE " + "a".repeat(60), x = 60, y = 5)
@@ -268,16 +282,28 @@ class ResidentPromptsTest {
 
         val built = ResidentPrompts.buildLayered(state, entries, TurnKind.ACTION)
         val layer = built.text.substringAfter("OWN JOURNAL (other residents cannot read this)\n").substringBefore("\n\nWhat do you do?")
-        assertTrue("Newest entry always kept", layer.contains("RECENT_MARKER_TWO"))
-        assertTrue("Second newest entry always kept", layer.contains("RECENT_MARKER_ONE"))
-        assertTrue("Older entry at the current place is pulled in by place relevance", layer.contains("NEAR_OLD_MARKER"))
-        assertTrue("A recent far entry also fills the remaining room", layer.contains("FAR_OLD_MARKER_39"))
-        assertFalse("The lowest-ranked old entry is dropped by the hard cap", layer.contains("FAR_OLD_MARKER_0 "))
+        assertTrue("Newest entry kept whole", layer.contains("RECENT_MARKER_TWO " + "b".repeat(60)))
+        assertTrue("Second newest entry kept whole", layer.contains("RECENT_MARKER_ONE " + "a".repeat(60)))
+        assertTrue("A whole older entry fits and is kept", layer.contains("FAR_MARKER_39 " + "f".repeat(70)))
+        assertFalse("The oldest entry is shed first", layer.contains("OLDEST_MARKER"))
+        assertFalse("Older entries beyond the cap are shed whole", layer.contains("FAR_MARKER_0 "))
         assertFalse("Another resident's journal never enters the prompt", layer.contains("OTHER_RESIDENT_SECRET"))
+        val farOrder = Regex("FAR_MARKER_(\\d+)").findAll(layer).map { it.value.removePrefix("FAR_MARKER_").toInt() }.toList()
+        assertTrue("Older kept entries stay chronological", farOrder.size >= 2 && farOrder.zipWithNext().all { (a, b) -> a < b })
+        val oneIndex = layer.indexOf("RECENT_MARKER_ONE")
+        val twoIndex = layer.indexOf("RECENT_MARKER_TWO")
+        assertTrue("Kept journal entries are chronological oldest to newest", farOrder.isNotEmpty() && oneIndex > layer.indexOf("FAR_MARKER_${farOrder.last()}") && twoIndex > oneIndex)
+        for (line in layer.lines().filter { it.startsWith("- Day ") }) {
+            assertTrue(
+                "Every journal line is a whole entry: $line",
+                line.contains("f".repeat(70)) || line.contains("a".repeat(60)) || line.contains("b".repeat(60)),
+            )
+        }
         assertTrue(
             "Journal layer respects its token cap: ${built.layerTokens["journal"]}",
             (built.layerTokens["journal"] ?: 0) <= PromptBudget.JOURNAL_TOKENS,
         )
+        assertTrue("Normal limits never overflow", built.budgetOverflows.isEmpty())
     }
 
     @Test
@@ -302,7 +328,8 @@ class ResidentPromptsTest {
         assertTrue((tokens["today"] ?: 9999) <= PromptBudget.TODAY_TOKENS)
         assertTrue((tokens["journal"] ?: 9999) <= PromptBudget.JOURNAL_TOKENS)
         assertTrue(tokens.values.all { it > 0 })
-        assertTrue("Total stays bounded: ${built.totalTokens}", built.totalTokens <= 2600)
+        assertTrue("Total stays bounded: ${built.totalTokens}", built.totalTokens <= PromptBudget.TOTAL_TOKENS)
+        assertTrue("Mandatory layers fit and nothing overflows", built.budgetOverflows.isEmpty())
         assertTrue(built.version.contains("phase1-layered"))
         assertTrue(built.text.contains("OWN JOURNAL (other residents cannot read this)"))
         assertTrue(built.text.endsWith("\nWhat do you do?\nCall exactly one tool now."))
@@ -384,10 +411,227 @@ class ResidentPromptsTest {
     }
 
     @Test
+    fun mandatoryPerceptionAndRulesSurviveTinyBudgetAndOptionalLayersShedFirst() {
+        val state = world().copy(slot = 30L)
+        val journals = listOf(
+            JournalEntry("j1", "test_world", "resident_1", 1, 15L, "OLD_JOURNAL_MARKER one."),
+            JournalEntry("j2", "test_world", "resident_1", 2, 27L, "NEW_JOURNAL_MARKER two."),
+        )
+        val history = listOf(
+            PromptHistoryEntry(2, 6, 24L, TurnKind.ACTION, "rest", "You rested in the morning.", 88, 32, 90),
+            PromptHistoryEntry(2, 8, 26L, TurnKind.ACTION, "take", "You took berries today.", 86, 36, 90),
+        )
+        val tiny = PromptLimits(
+            rulesTokens = 5,
+            bodyTokens = 5,
+            recentTokens = 5,
+            todayTokens = 5,
+            journalTokens = 5,
+            totalTokens = 300,
+        )
+        val built = ResidentPrompts.buildLayered(state, journals, TurnKind.ACTION, history, tiny)
+        val prompt = built.text
+
+        // Mandatory layers are kept whole even when their budget is tiny.
+        assertTrue(prompt.contains(ResidentPrompts.RULES_HEADER))
+        assertTrue(prompt.contains("Energy is spent on effort. At zero energy, walking, taking, and eating fail."))
+        assertTrue(prompt.contains("Home is a dry shelter. Sleeping at home keeps out the cold night."))
+        assertTrue(prompt.contains("BODY"))
+        assertTrue(prompt.contains("IN YOUR PACK"))
+        assertTrue(prompt.contains("WHERE YOU ARE"))
+        assertTrue(prompt.contains("WHAT YOU SEE"))
+        assertTrue(prompt.contains("A berry bush is at your feet, with 5 berries. Its name is berry_bush_1."))
+
+        // Optional layers are shed first.
+        assertFalse(prompt.contains("OLD_JOURNAL_MARKER"))
+        assertFalse(prompt.contains("NEW_JOURNAL_MARKER"))
+        assertFalse(prompt.contains("You rested in the morning."))
+        assertFalse(prompt.contains("You took berries today."))
+        assertFalse(prompt.contains("LAST FEW HOURS"))
+        assertFalse(prompt.contains("EARLIER TODAY"))
+
+        // The overflow is surfaced, not hidden.
+        assertTrue(built.budgetOverflows.any { it.startsWith("rules layer") })
+        assertTrue(built.budgetOverflows.any { it.startsWith("body layer") })
+        assertTrue(built.budgetOverflows.any { it.startsWith("total prompt") })
+    }
+
+    @Test
+    fun totalBudgetShedsOlderJournalThenTodayThenRecent() {
+        val state = world().copy(slot = 30L)
+        val journals = listOf(
+            JournalEntry("j1", "test_world", "resident_1", 1, 15L, "JOURNAL_ONE_MARKER first."),
+            JournalEntry("j2", "test_world", "resident_1", 2, 20L, "JOURNAL_TWO_MARKER second."),
+            JournalEntry("j3", "test_world", "resident_1", 2, 22L, "JOURNAL_THREE_MARKER third."),
+        )
+        val history = listOf(
+            PromptHistoryEntry(2, 6, 24L, TurnKind.ACTION, "rest", "TODAY_EVENT_MARKER You rested.", 88, 32, 90),
+            PromptHistoryEntry(2, 8, 26L, TurnKind.ACTION, "rest", "TODAY_EVENT_MARKER You rested again.", 96, 36, 90),
+        )
+        val roomy = PromptLimits(totalTokens = 100_000)
+        val full = ResidentPrompts.buildLayered(state, journals, TurnKind.ACTION, history, roomy)
+        assertTrue(full.budgetOverflows.isEmpty())
+        assertTrue(full.text.contains("JOURNAL_ONE_MARKER") && full.text.contains("JOURNAL_THREE_MARKER"))
+        assertTrue(full.text.contains("EARLIER TODAY"))
+        assertTrue(full.text.contains("LAST FEW HOURS"))
+
+        // 1. One token short: the oldest journal entry is shed first; today and recent stay.
+        val shedJournal = ResidentPrompts.buildLayered(
+            state, journals, TurnKind.ACTION, history,
+            PromptLimits(totalTokens = full.totalTokens - 1),
+        )
+        assertFalse("Oldest journal entry goes first", shedJournal.text.contains("JOURNAL_ONE_MARKER"))
+        assertTrue(shedJournal.text.contains("JOURNAL_TWO_MARKER"))
+        assertTrue(shedJournal.text.contains("JOURNAL_THREE_MARKER"))
+        assertTrue(shedJournal.text.contains("EARLIER TODAY"))
+        assertTrue(shedJournal.text.contains("LAST FEW HOURS"))
+        assertTrue(shedJournal.budgetOverflows.isEmpty())
+
+        // 2. Total fits mandatory plus recent hours but no journal entries: all journal entries go,
+        // and today plus recent are still intact.
+        val baseNoJournal = ResidentPrompts.buildLayered(
+            state, journals, TurnKind.ACTION, history,
+            PromptLimits(journalTokens = 0, totalTokens = 100_000),
+        )
+        val shedAllJournal = ResidentPrompts.buildLayered(
+            state, journals, TurnKind.ACTION, history,
+            PromptLimits(totalTokens = baseNoJournal.totalTokens),
+        )
+        assertFalse(shedAllJournal.text.contains("JOURNAL_ONE_MARKER"))
+        assertFalse(shedAllJournal.text.contains("JOURNAL_TWO_MARKER"))
+        assertFalse(shedAllJournal.text.contains("JOURNAL_THREE_MARKER"))
+        assertTrue(shedAllJournal.text.contains("EARLIER TODAY"))
+        assertTrue(shedAllJournal.text.contains("LAST FEW HOURS"))
+        assertTrue(shedAllJournal.budgetOverflows.isEmpty())
+
+        // 3. Total fits mandatory plus recent hours only: earlier-today detail is shed before recent.
+        val baseNoToday = ResidentPrompts.buildLayered(
+            state, journals, TurnKind.ACTION, history,
+            PromptLimits(journalTokens = 0, todayTokens = 0, totalTokens = 100_000),
+        )
+        val shedToday = ResidentPrompts.buildLayered(
+            state, journals, TurnKind.ACTION, history,
+            PromptLimits(totalTokens = baseNoToday.totalTokens),
+        )
+        assertFalse("Journal is shed before today", shedToday.text.contains("JOURNAL_THREE_MARKER"))
+        assertFalse("Earlier-today detail is shed before recent hours", shedToday.text.contains("EARLIER TODAY"))
+        assertTrue("Recent hours stay last", shedToday.text.contains("LAST FEW HOURS"))
+        assertTrue(shedToday.text.contains("- 08:00 TODAY_EVENT_MARKER You rested again."))
+        assertTrue(shedToday.text.contains("WHAT YOU SEE"))
+        assertTrue(shedToday.budgetOverflows.isEmpty())
+    }
+
+    @Test
+    fun noPromptLineIsCutMidSentenceByTruncation() {
+        val state = world().copy(slot = 40L)
+        val sentence = "Sentence one is here. Sentence two is here. Sentence three is here. "
+        val history = (0 until 30).map { i ->
+            PromptHistoryEntry(
+                day = 1, hour = 6 + (i % 12), slot = i.toLong(), kind = TurnKind.ACTION,
+                action = "rest", result = "HISTORY_LINE_$i " + sentence.repeat(4) + "HISTORY_END_$i.",
+                energy = 80, hunger = 30, health = 90,
+            )
+        }
+        val journals = (1..8).map { i ->
+            JournalEntry(
+                "j$i", "test_world", "resident_1", i, i * 12L,
+                "JOURNAL_ENTRY_$i " + sentence.repeat(3) + "ENTRY_END_$i.",
+            )
+        }
+        val structural = setOf(
+            ResidentPrompts.RULES_HEADER, "BODY", "IN YOUR PACK", "WHERE YOU ARE", "WHAT YOU SEE",
+            "LAST FEW HOURS", "EARLIER TODAY", "OWN JOURNAL (other residents cannot read this)",
+            "(none)", "What do you do?", "Call exactly one tool now.",
+            "What happened today, and what do you want to remember?",
+        )
+        val limitsList = listOf(
+            PromptLimits(),
+            PromptLimits(recentTokens = 60, todayTokens = 80, journalTokens = 90),
+            PromptLimits(recentTokens = 25, todayTokens = 25, journalTokens = 25, totalTokens = 900),
+        )
+        for (limits in limitsList) {
+            val built = ResidentPrompts.buildLayered(state, journals, TurnKind.ACTION, history, limits)
+            for (line in built.text.lines()) {
+                if (line.isBlank() || line in structural) continue
+                if (line.startsWith("-") && !line.startsWith("- Day ")) {
+                    assertTrue("History line must end a whole sentence: $line", line.endsWith("."))
+                    continue
+                }
+                if (line.startsWith("- Day ")) {
+                    assertTrue("Journal line must hold a whole entry: $line", line.contains("ENTRY_END_") && line.endsWith("."))
+                    continue
+                }
+                assertTrue(
+                    "Prompt line must not end mid-sentence: $line",
+                    line.endsWith(".") || line.endsWith(")"),
+                )
+            }
+            // Every journal line is exactly one full entry from the input, never a cut prefix.
+            for (line in built.text.lines().filter { it.startsWith("- Day ") }) {
+                val body = line.substringAfter(": ")
+                val original = journals.firstOrNull { it.text == body }
+                assertTrue("Journal line is not a whole original entry: $line", original != null)
+            }
+        }
+    }
+
+    @Test
+    fun normalTwoDayTestWorldPromptFitsBudgetsWithMandatoryLayersIntact() {
+        val state = world().copy(slot = WorldClock.slotOf(2, 21))
+        val journalDay1 = JournalEntry(
+            "journal_test_world_resident_1_day1", "test_world", "resident_1", 1, WorldClock.slotOf(1, 21),
+            "I walked between home and the berry bush, gathered and ate berries, rested, and slept at home.",
+            x = WorldGenerator.HOME_X, y = WorldGenerator.HOME_Y, place = "in a meadow",
+        )
+        val history = ArrayList<PromptHistoryEntry>()
+        for (slot in 0L until 15L) {
+            history += PromptHistoryEntry(
+                day = 1, hour = WorldClock.hourOf(slot), slot = slot, kind = TurnKind.ACTION,
+                action = "rest", result = "You rest for the hour. Your stomach feels hollow.",
+                energy = (80 + (slot % 5) * 4).toInt().coerceAtMost(100), hunger = 30 + slot.toInt() * 2, health = 90,
+            )
+        }
+        for (slot in 24L until 39L) {
+            history += PromptHistoryEntry(
+                day = 2, hour = WorldClock.hourOf(slot), slot = slot, kind = TurnKind.ACTION,
+                action = "walk_to", result = "You walked to the berry bush. You feel a little tired.",
+                energy = (80 - (slot - 24L)).toInt(), hunger = 30 + (slot - 24L).toInt() * 2, health = 90,
+            )
+        }
+        val action = ResidentPrompts.buildLayered(state, listOf(journalDay1), TurnKind.ACTION, history)
+        val journal = ResidentPrompts.buildLayered(state, listOf(journalDay1), TurnKind.JOURNAL, history)
+        for (built in listOf(action, journal)) {
+            assertTrue("No budget overflow in a normal two-day prompt", built.budgetOverflows.isEmpty())
+            assertTrue((built.layerTokens["rules"] ?: 9999) <= PromptBudget.RULES_TOKENS)
+            assertTrue((built.layerTokens["body"] ?: 9999) <= PromptBudget.BODY_TOKENS)
+            assertTrue((built.layerTokens["recent"] ?: 9999) <= PromptBudget.RECENT_TOKENS)
+            assertTrue((built.layerTokens["today"] ?: 9999) <= PromptBudget.TODAY_TOKENS)
+            assertTrue((built.layerTokens["journal"] ?: 9999) <= PromptBudget.JOURNAL_TOKENS)
+            assertTrue(built.totalTokens <= PromptBudget.TOTAL_TOKENS)
+            assertTrue(built.text.contains(ResidentPrompts.RULES_HEADER))
+            assertTrue(built.text.contains("Other residents cannot read your journal. You can read only your own journal."))
+            assertTrue(built.text.contains("BODY"))
+            assertTrue(built.text.contains("IN YOUR PACK"))
+            assertTrue(built.text.contains("WHERE YOU ARE"))
+            assertTrue(built.text.contains("WHAT YOU SEE"))
+            assertTrue(built.text.contains("A berry bush is at your feet, with 5 berries. Its name is berry_bush_1."))
+            assertTrue(built.text.contains("- Day 1: I walked between home and the berry bush, gathered and ate berries, rested, and slept at home."))
+            assertTrue(built.text.contains("LAST FEW HOURS"))
+            assertTrue(built.text.contains("EARLIER TODAY"))
+        }
+        assertTrue(action.text.contains("Energy is spent on effort. At zero energy, walking, taking, and eating fail."))
+        assertTrue(action.text.contains("Home is a dry shelter. Sleeping at home keeps out the cold night."))
+        assertTrue(action.text.contains("A sleep from 21:00 on lasts until 06:00. The journal is written when night sleep begins."))
+        assertTrue(action.text.endsWith("\nWhat do you do?\nCall exactly one tool now."))
+        assertTrue(journal.text.endsWith("\nWhat happened today, and what do you want to remember?\nCall exactly one tool now."))
+    }
+
+    @Test
     fun observerHelpersUseAsciiSeparatorsAndNoCoordinates() {
         val state = world()
         val summary = ResidentPrompts.perceptionSummary(state)
-        assertTrue(summary.contains("Time: Day 1, 06:00 (morning) | Weather: clear sky | Place: You are at home, a dry shelter in a meadow."))
+        val label = state.config.phenomena.labelFor(WorldWeather.weatherAt(state))
+        assertTrue(summary.contains("Time: Day 1, 06:00 (morning) | Weather: $label | Place: You are at home, a dry shelter in a meadow."))
         assertTrue(summary.contains("berry bush at your feet (berry_bush_1)"))
         assertFalse(coordPair.containsMatchIn(summary))
         assertFalse(summary.contains("·"))

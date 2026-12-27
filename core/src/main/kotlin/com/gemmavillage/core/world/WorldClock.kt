@@ -1,7 +1,5 @@
 package com.gemmavillage.core.world
 
-import com.gemmavillage.core.config.Phenomenon
-
 /**
  * Hourly sandbox clock.
  *
@@ -62,14 +60,6 @@ object WorldClock {
     }
 
     fun hourLabel(hour: Int): String = String.format("%02d:00", hour)
-
-    /** Day 1 weather: clear 06:00-18:00, rain 18:00-22:00, cold night 22:00-06:00. */
-    fun weatherFor(hour: Int): Phenomenon = when (hour) {
-        in 6..17 -> Phenomenon.CLEAR
-        in 18..21 -> Phenomenon.RAIN
-        in 22..23, in 0..5 -> Phenomenon.COLD_NIGHT
-        else -> Phenomenon.CLEAR
-    }
 
     /** Real length of one slot. The fast clock exists only for separate test worlds. */
     fun slotDurationRealMs(kind: WorldKind, fastClock: Boolean): Long {

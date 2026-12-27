@@ -30,6 +30,7 @@ data class RunLogMeta(
     val modelSha256: String = "",
     val promptVersion: String = "",
     val bodyConfig: String = "",
+    val weatherConfig: String = "",
     val nextSlotRule: String = "",
 )
 
@@ -115,6 +116,7 @@ object RunLogExporter {
         )
         appendLine("Context: ${meta.contextTokens} tokens")
         if (meta.bodyConfig.isNotBlank()) appendLine("Body config: ${meta.bodyConfig}")
+        if (meta.weatherConfig.isNotBlank()) appendLine("Weather config: ${meta.weatherConfig}")
         val speed = runCatching { WorldSpeed.valueOf(meta.clockSpeed) }.getOrNull()
         val policy = if (meta.nextSlotRule.isNotBlank()) {
             meta.nextSlotRule

@@ -39,6 +39,24 @@ class WorldRulesTest {
     private fun act(state: WorldState, tool: String, vararg args: Pair<String, String?>): CallResult =
         WorldRules.apply(state, TurnKind.ACTION, call(tool, *args))
 
+    private fun findSlot(seed: Long, match: (Long) -> Boolean): Long {
+        for (s in 0L until 24L * 120L) if (match(s)) return s
+        fail("No matching slot found")
+        return 0L
+    }
+
+    /** Weather at the hours of the night from 21:00 to 05:59 of world day [day]. */
+    private fun nightWeather(seed: Long, day: Int): Map<Int, Phenomenon> =
+        listOf(21, 22, 23, 0, 1, 2, 3, 4, 5).associateWith { WorldWeather.weatherFor(seed, day, it) }
+
+    private fun findDayWithFullColdNight(seed: Long): Int {
+        for (day in 1..200) {
+            if (nightWeather(seed, day).values.count { it == Phenomenon.COLD_NIGHT } == 8) return day
+        }
+        fail("No full cold night found")
+        return 1
+    }
+
     /** A reachable main-island node more than 10 tiles from home. */
     private fun farNode(state: WorldState): ResourceNode {
         val map = WorldRules.mapOf(state)
@@ -77,13 +95,6 @@ class WorldRulesTest {
         assertTrue(WorldClock.isNightSleepHour(5))
         assertFalse(WorldClock.isNightSleepHour(6))
         assertFalse(WorldClock.isNightSleepHour(20))
-        assertEquals(Phenomenon.CLEAR, WorldClock.weatherFor(6))
-        assertEquals(Phenomenon.CLEAR, WorldClock.weatherFor(17))
-        assertEquals(Phenomenon.RAIN, WorldClock.weatherFor(18))
-        assertEquals(Phenomenon.RAIN, WorldClock.weatherFor(21))
-        assertEquals(Phenomenon.COLD_NIGHT, WorldClock.weatherFor(22))
-        assertEquals(Phenomenon.COLD_NIGHT, WorldClock.weatherFor(0))
-        assertEquals(Phenomenon.COLD_NIGHT, WorldClock.weatherFor(5))
     }
 
     @Test
@@ -117,7 +128,7 @@ class WorldRulesTest {
                     assertTrue("Sleep at $hour should apply", res.applied)
                     res.state
                 } else {
-                    act(state, "check_self").state
+                    act(state, "look_around").state
                 }
             }
             state = WorldRules.advanceSlot(state).state
@@ -176,7 +187,7 @@ class WorldRulesTest {
             }
             if (next.actionTurnDue) {
                 turns++
-                state = act(next.state, "check_self").state
+                state = act(next.state, "look_around").state
             } else {
                 state = next.state
             }
@@ -194,7 +205,7 @@ class WorldRulesTest {
         var state = newWorld()
         while (state.slot < 18L) state = WorldRules.advanceSlot(state).state
         state = state.copy(resident = state.resident.copy(energy = 0, health = 90))
-        val check = WorldRules.apply(state, TurnKind.ACTION, call("check_self"))
+        val check = WorldRules.apply(state, TurnKind.ACTION, call("look_around"))
         assertTrue(check.applied)
         assertFalse(check.state.resident.asleep)
         val failedWalk = WorldRules.apply(check.state, TurnKind.ACTION, call("walk_to", "target" to "berry_bush_1"))
@@ -250,9 +261,12 @@ class WorldRulesTest {
         assertEquals(1, take.state.resident.inventory["berries"])
         assertEquals(6, take.state.resident.energy)
 
-        for (tool in listOf("look_around", "check_self", "check_inventory")) {
+        val look = act(base, "look_around")
+        assertTrue("look_around works at zero energy", look.applied)
+        for (tool in listOf("check_self", "check_inventory")) {
             val res = act(base, tool)
-            assertTrue("$tool works at zero energy", res.applied)
+            assertFalse("$tool is not offered in an action turn", res.applied)
+            assertEquals(base, res.state)
         }
 
         val journalTurn = WorldRules.apply(base, TurnKind.JOURNAL, call("write_journal", "entry" to "A tired night."))
@@ -265,8 +279,11 @@ class WorldRulesTest {
         val sleep = act(night, "sleep")
         assertTrue(sleep.applied)
         assertTrue(sleep.state.resident.asleep)
-        // 9 hours * 8 = 72 base, rain at 21:00 -2, cold 22:00-06:00 -16 -> +54.
-        assertEquals(54, sleep.state.resident.energy)
+        // 9 hours * 8 = 72 base, minus seeded rain and cold night hours.
+        val seededNight = nightWeather(7L, 1)
+        val rainHours = seededNight.values.count { it == Phenomenon.RAIN }
+        val coldHours = seededNight.values.count { it == Phenomenon.COLD_NIGHT }
+        assertEquals((72 - 2 * rainHours - 2 * coldHours).coerceIn(0, 100), sleep.state.resident.energy)
     }
 
     @Test
@@ -394,8 +411,9 @@ class WorldRulesTest {
 
     @Test
     fun rainAddsOneEnergyToWalking() {
-        val state = stateAtSlot(12L).let { it.copy(resident = it.resident.copy(energy = 80)) } // 18:00, rain
-        assertEquals(Phenomenon.RAIN, WorldClock.weatherFor(WorldClock.hourOf(state.slot)))
+        val rainSlot = findSlot(7L) { WorldWeather.weatherFor(7L, it) == Phenomenon.RAIN }
+        val state = stateAtSlot(rainSlot).let { it.copy(resident = it.resident.copy(energy = 80)) }
+        assertEquals(Phenomenon.RAIN, WorldWeather.weatherAt(state))
         val walk = act(state, "walk_to", "target" to "berry_bush_1")
         assertTrue(walk.applied)
         assertEquals(78, walk.state.resident.energy)
@@ -475,7 +493,9 @@ class WorldRulesTest {
 
     @Test
     fun rainAddsOneEnergyToTaking() {
-        val state = stateAtSlot(12L).let { it.copy(resident = it.resident.copy(energy = 80)) }
+        val rainSlot = findSlot(7L) { WorldWeather.weatherFor(7L, it) == Phenomenon.RAIN }
+        val state = stateAtSlot(rainSlot).let { it.copy(resident = it.resident.copy(energy = 80)) }
+        assertEquals(Phenomenon.RAIN, WorldWeather.weatherAt(state))
         val take = act(state, "take", "target" to "berry_bush_1")
         assertTrue(take.applied)
         assertEquals(77, take.state.resident.energy)
@@ -554,26 +574,33 @@ class WorldRulesTest {
 
     @Test
     fun nightSleepCountsHoursWeatherAndTheHomeShelter() {
-        // At home, 21:00 to 06:00 is 9 hours: +72 base, rain at 21:00 (-2), cold 22:00-06:00 (-16) -> +54.
-        val atHome = stateAtSlot(WorldClock.slotOf(1, 21)).let {
+        // Pick a seeded night where all 8 night hours are cold. Seeded rain and cold hours decide
+        // the energy and health effects.
+        val day = findDayWithFullColdNight(7L)
+        val night = nightWeather(7L, day)
+        val rainHours = night.values.count { it == Phenomenon.RAIN }
+        val coldHours = night.values.count { it == Phenomenon.COLD_NIGHT }
+        assertEquals(8, coldHours)
+        val atHome = stateAtSlot(WorldClock.slotOf(day, 21)).let {
             it.copy(resident = it.resident.copy(energy = 10, hunger = 30, health = 90))
         }
+        val expectedEnergy = (10 + 9 * 8 - 2 * rainHours - 2 * coldHours).coerceIn(0, 100)
         val sleep = act(atHome, "sleep")
         assertTrue(sleep.applied)
         assertTrue(sleep.state.resident.asleep)
-        assertEquals(64, sleep.state.resident.energy)
+        assertEquals(expectedEnergy, sleep.state.resident.energy)
         assertEquals(90, sleep.state.resident.health)
         assertTrue(sleep.resultText.contains("for 9 hours"))
         assertTrue(sleep.resultText.contains("dry shelter"))
         assertFalse("Sleep result has no numeric body stats", sleep.resultText.contains("/100"))
         assertTrue(sleep.startJournalTurn)
 
-        // Outside home, the cold night costs 1 health per cold hour (8 hours), floor still 25.
+        // Outside home, each cold hour costs 1 health; the floor still protects.
         val outside = atHome.copy(resident = atHome.resident.copy(x = WorldGenerator.HOME_X + 1, y = WorldGenerator.HOME_Y))
         val outsideSleep = act(outside, "sleep")
         assertTrue(outsideSleep.applied)
-        assertEquals(64, outsideSleep.state.resident.energy)
-        assertEquals(82, outsideSleep.state.resident.health)
+        assertEquals(expectedEnergy, outsideSleep.state.resident.energy)
+        assertEquals(90 - coldHours, outsideSleep.state.resident.health)
         assertTrue(outsideSleep.resultText.contains("on the ground"))
         assertTrue(outsideSleep.event!!.text.contains("Health fell in the cold night."))
 
@@ -582,24 +609,31 @@ class WorldRulesTest {
         val guarded = act(hurt, "sleep")
         assertEquals(25, guarded.state.resident.health)
 
-        // Hunger at the high mark halves the base recovery: +36 instead of +72.
+        // Hunger at the high mark halves the base recovery.
         val hungry = atHome.copy(resident = atHome.resident.copy(hunger = 90))
         val hungrySleep = act(hungry, "sleep")
-        assertEquals(28, hungrySleep.state.resident.energy)
+        val hungryEnergy = (10 + (9 * 8) / 2 - 2 * rainHours - 2 * coldHours).coerceIn(0, 100)
+        assertEquals(hungryEnergy, hungrySleep.state.resident.energy)
     }
 
     @Test
     fun nightSleepAt22And23SleepsToSix() {
-        val at22 = stateAtSlot(WorldClock.slotOf(1, 22)).let { it.copy(resident = it.resident.copy(energy = 10, hunger = 30, health = 90)) }
+        val day = findDayWithFullColdNight(7L)
+        val night = nightWeather(7L, day)
+        val at22 = stateAtSlot(WorldClock.slotOf(day, 22)).let { it.copy(resident = it.resident.copy(energy = 10, hunger = 30, health = 90)) }
         val sleep22 = act(at22, "sleep")
-        // 8 hours: +64, cold 22:00-06:00 = 8 * -2 = -16 -> +48.
-        assertEquals(58, sleep22.state.resident.energy)
+        val hours22 = listOf(22, 23, 0, 1, 2, 3, 4, 5)
+        val rain22 = hours22.count { night[it] == Phenomenon.RAIN }
+        val cold22 = hours22.count { night[it] == Phenomenon.COLD_NIGHT }
+        assertEquals((10 + 8 * 8 - 2 * rain22 - 2 * cold22).coerceIn(0, 100), sleep22.state.resident.energy)
         assertTrue(sleep22.resultText.contains("for 8 hours"))
 
-        val at23 = stateAtSlot(WorldClock.slotOf(1, 23)).let { it.copy(resident = it.resident.copy(energy = 10, hunger = 30, health = 90)) }
+        val at23 = stateAtSlot(WorldClock.slotOf(day, 23)).let { it.copy(resident = it.resident.copy(energy = 10, hunger = 30, health = 90)) }
         val sleep23 = act(at23, "sleep")
-        // 7 hours: +56, cold 23:00-06:00 = 7 * -2 = -14 -> +42.
-        assertEquals(52, sleep23.state.resident.energy)
+        val hours23 = listOf(23, 0, 1, 2, 3, 4, 5)
+        val rain23 = hours23.count { night[it] == Phenomenon.RAIN }
+        val cold23 = hours23.count { night[it] == Phenomenon.COLD_NIGHT }
+        assertEquals((10 + 7 * 8 - 2 * rain23 - 2 * cold23).coerceIn(0, 100), sleep23.state.resident.energy)
         assertTrue(sleep23.resultText.contains("for 7 hours"))
     }
 
@@ -700,8 +734,6 @@ class WorldRulesTest {
         val start = newWorld().let { it.copy(resident = it.resident.copy(inventory = mapOf("berries" to 1))) }
         for ((tool, args) in listOf(
             "look_around" to emptyArray<Pair<String, String?>>(),
-            "check_self" to emptyArray(),
-            "check_inventory" to emptyArray(),
             "rest" to emptyArray(),
             "take" to arrayOf("target" to "berry_bush_1"),
             "eat" to arrayOf("item" to "berries"),
@@ -768,10 +800,18 @@ class WorldRulesTest {
 
     @Test
     fun seasonalEventTextUsesTheConfiguredPhenomenonName() {
+        val transition = findSlot(7L) { s ->
+            s > 0L && WorldWeather.weatherFor(7L, s) == Phenomenon.RAIN &&
+                WorldWeather.weatherFor(7L, s - 1) != Phenomenon.RAIN
+        }
         val renamed = WorldConfig.DEFAULT.withPhenomenonLabel(Phenomenon.RAIN, "falling water")
-        val state = stateAtSlot(11L, config = renamed) // 17:00, clear
-        val next = WorldRules.advanceSlot(state).state // 18:00, rain
+        val state = stateAtSlot(transition - 1, config = renamed)
+        val next = WorldRules.advanceSlot(state).state
         assertTrue(next.events.last().text.contains("falling water"))
+        assertFalse("The old word must not leak into the event", next.events.last().text.contains("rain"))
+        val plain = WorldRules.advanceSlot(stateAtSlot(transition - 1)).state
+        assertTrue(plain.events.last().text.contains("rain"))
+        assertEquals(WorldWeather.weatherFor(7L, transition), WorldWeather.weatherFor(7L, transition))
     }
 
     @Test

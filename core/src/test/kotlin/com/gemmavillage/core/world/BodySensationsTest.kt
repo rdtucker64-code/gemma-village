@@ -46,15 +46,23 @@ class BodySensationsTest {
         assertTrue(lines.contains("You feel well."))
     }
 
+    private fun slotWith(seed: Long, weather: Phenomenon): Long {
+        for (s in 0L until 24L * 120L) if (WorldWeather.weatherFor(seed, s) == weather) return s
+        throw AssertionError("No slot with $weather found")
+    }
+
     @Test
     fun weatherAddsSensationAndColdOnlyBitesOutsideHome() {
-        val atHome = world().copy(slot = 18L) // 00:00 cold night
+        val base = world()
+        val coldSlot = slotWith(7L, Phenomenon.COLD_NIGHT)
+        val atHome = base.copy(slot = coldSlot)
         assertTrue(BodySensations.weatherLines(atHome).isEmpty())
         val outside = atHome.copy(resident = atHome.resident.copy(x = atHome.resident.x + 1))
         assertTrue(BodySensations.weatherLines(outside).contains("The cold night air bites at you."))
-        val rain = world().copy(slot = 12L) // 18:00 rain
+        val rainSlot = slotWith(7L, Phenomenon.RAIN)
+        val rain = base.copy(slot = rainSlot)
         assertTrue(BodySensations.weatherLines(rain).contains("You feel rain on your skin."))
-        val renamed = world(config = WorldConfig.DEFAULT.withPhenomenonLabel(Phenomenon.RAIN, "falling water")).copy(slot = 12L)
+        val renamed = world(config = WorldConfig.DEFAULT.withPhenomenonLabel(Phenomenon.RAIN, "falling water")).copy(slot = rainSlot)
         assertTrue(BodySensations.weatherLines(renamed).contains("You feel falling water on your skin."))
         assertFalse(BodySensations.weatherLines(renamed).contains("rain"))
     }

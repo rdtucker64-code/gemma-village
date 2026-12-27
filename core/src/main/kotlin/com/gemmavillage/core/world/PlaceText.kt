@@ -163,7 +163,7 @@ object PlaceText {
     }
 
     fun weatherLabel(state: WorldState): String =
-        state.config.phenomena.labelFor(WorldClock.weatherFor(WorldClock.hourOf(state.slot)))
+        state.config.phenomena.labelFor(WorldWeather.weatherAt(state))
 
     fun placeForJournal(state: WorldState, map: WorldMap): String =
         terrainPhrase(map.terrainAt(state.resident.x, state.resident.y))

@@ -122,8 +122,12 @@ class LiveResidentModel(
 
         private fun open(options: RoundOptions) {
             closeConversation()
-            val turnKind = if (journalTurn) TurnKind.JOURNAL else TurnKind.ACTION
-            val offered = V1Tools.offeredTools(turnKind)
+            val offeredNames = if (options.offeredTools.isEmpty()) {
+                if (journalTurn) setOf("write_journal") else V1Tools.PHASE_1_ALWAYS_OFFERED_ACTION_VERBS
+            } else {
+                options.offeredTools
+            }
+            val offered = V1Tools.ALL.filter { it.name in offeredNames }
             val (thinkingEnabled, thinkingBudget) = effectiveThinking(options)
             val config = ConversationConfig(
                 systemInstruction = Contents.of(
