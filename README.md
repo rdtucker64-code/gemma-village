@@ -18,7 +18,7 @@ Phase 1 fixes are in:
 - Run logs use UTF-8 with BOM and ASCII `|` separators.
 - Paused-world JSON backup export.
 
-The living world (seed 3) is kept separate from test worlds and is not touched by tests.
+
 
 ## Build and test
 
