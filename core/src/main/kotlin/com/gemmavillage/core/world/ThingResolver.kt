@@ -40,7 +40,7 @@ data class ExamineResult(val text: String, val node: ResourceNode? = null, val t
 object ThingResolver {
     private val NODE_ALIASES: Map<NodeKind, List<String>> = mapOf(
         NodeKind.BERRY_BUSH to listOf("bush", "bushes", "berry bush", "berry bushes", "berries", "berry"),
-        NodeKind.DEAD_BRANCH to listOf("pile of wood", "wood pile", "piles of wood", "dead branch", "dead branches", "branches", "branch", "fallen sticks", "stick pile"),
+        NodeKind.DEAD_BRANCH to listOf("fallen stick", "fallen sticks", "stick", "sticks"),
         NodeKind.FIBER_PLANT to listOf("fiber plant", "fiber plants", "fibre plant", "fibre plants", "fiber", "fibre"),
         NodeKind.LOOSE_STONE to listOf("loose stone", "loose stones", "pebbles", "pebble"),
         NodeKind.SEED_HEADS to listOf("seed heads", "seed head", "seeds", "seed"),

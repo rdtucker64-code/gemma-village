@@ -28,7 +28,13 @@ class ResolverExamineTest {
         act(state, "combine", mapOf("a" to a, "b" to b))
 
     private fun nodesAt(vararg nodes: ResourceNode, base: WorldState = world()): WorldState =
-        base.copy(nodes = nodes.toList())
+        base.copy(nodes = nodes.toList(), placed = emptyList())
+
+    private fun placedAt(vararg placed: PlacedThing, base: WorldState = world()): WorldState =
+        base.copy(nodes = emptyList(), placed = placed.toList())
+
+    private fun groundStickAt(base: WorldState, dx: Int, dy: Int = 0, id: String = "fallen_stick_1"): PlacedThing =
+        PlacedThing(id, base.resident.x + dx, base.resident.y + dy, PlacedKind.GROUND_ITEM, "fallen_stick", 5)
 
     private fun nodeAt(base: WorldState, kind: NodeKind, dx: Int, dy: Int = 0): ResourceNode =
         ResourceNode(
@@ -42,14 +48,14 @@ class ResolverExamineTest {
 
     @Test
     fun stripRelationRemovesPerceptionDistanceAndDirectionSuffixes() {
-        assertEquals("pile of wood", ThingResolver.stripRelation("pile of wood at your feet"))
-        assertEquals("pile of wood", ThingResolver.stripRelation("pile of wood at your feet."))
+        assertEquals("fallen stick", ThingResolver.stripRelation("fallen stick at your feet"))
+        assertEquals("fallen stick", ThingResolver.stripRelation("fallen stick at your feet."))
         assertEquals("bush", ThingResolver.stripRelation("bush east, a few steps away"))
         assertEquals("bush", ThingResolver.stripRelation("bush south-west, a short distance away"))
         assertEquals("bush", ThingResolver.stripRelation("bush north-east, further away."))
         assertEquals("the shore", ThingResolver.stripRelation("the shore to the north, a few steps away"))
-        assertEquals("pile of wood", ThingResolver.stripRelation("pile of wood at your feet, east"))
-        assertEquals("pile of wood", ThingResolver.stripRelation("pile of wood right here"))
+        assertEquals("fallen stick", ThingResolver.stripRelation("fallen stick at your feet, east"))
+        assertEquals("fallen stick", ThingResolver.stripRelation("fallen stick right here"))
         assertEquals("woven hollow shape", ThingResolver.stripRelation("woven hollow shape"))
         assertEquals("fallen stick", ThingResolver.stripRelation("fallen stick"))
         assertEquals("east", ThingResolver.stripRelation("east"))
@@ -60,18 +66,19 @@ class ResolverExamineTest {
         val base = world()
         val rx = base.resident.x
         val ry = base.resident.y
-        val wood = nodeAt(base, NodeKind.DEAD_BRANCH, 0)
-        val state = nodesAt(wood, base = base)
+        val stick = groundStickAt(base, 0)
+        val state = placedAt(stick, base = base)
 
         // Native examine with the perception phrase.
-        val examined = act(state, "examine", mapOf("target" to "pile of wood at your feet"))
+        val examined = act(state, "examine", mapOf("target" to "fallen stick at your feet"))
         assertTrue(examined.resultText, examined.applied)
-        assertEquals("The pile of wood is a heap of dry fallen sticks.", examined.resultText)
+        assertEquals("The fallen stick is brown and dry, snapped at one end.", examined.resultText)
 
-        // Native take with the perception phrase.
-        val taken = act(state, "take", mapOf("target" to "pile of wood at your feet", "count" to "1"))
+        // Native take with the perception phrase, direct from the ground.
+        val taken = act(state, "take", mapOf("target" to "fallen stick at your feet", "count" to "1"))
         assertTrue(taken.resultText, taken.applied)
         assertEquals(1, CarryRules.carriedCount(taken.state, "fallen_stick"))
+        assertEquals(4, taken.state.placed.single { it.id == stick.id }.count)
 
         // Native walk with distance and direction suffixes.
         val walked = WorldRules.resolveWalkTarget(state, "woods west, a short distance away")
@@ -101,9 +108,9 @@ class ResolverExamineTest {
         assertEquals(PlacedKind.PLANTED_SEEDS, planted.state.placed.single().kind)
 
         // Fuzzy format: perception language reaches the same resolved target.
-        val fuzzyExamine = FuzzyActionParser.parse("I examine the pile of wood at your feet.", state, TurnKind.ACTION)
+        val fuzzyExamine = FuzzyActionParser.parse("I examine the fallen stick at your feet.", state, TurnKind.ACTION)
         assertEquals("examine", fuzzyExamine.action?.tool)
-        assertEquals("pile of wood", fuzzyExamine.action?.arguments?.get("target"))
+        assertEquals("fallen stick", fuzzyExamine.action?.arguments?.get("target"))
         val fuzzyExamineResult = act(state, fuzzyExamine.action!!.tool, fuzzyExamine.action!!.arguments)
         assertTrue(fuzzyExamineResult.resultText, fuzzyExamineResult.applied)
 
@@ -134,27 +141,27 @@ class ResolverExamineTest {
     fun examineSucceedsAtFeetAndFewStepsAndRefusesShortDistanceOrFurtherWithCloserLine() {
         val base = world(WorldConfig.DEFAULT, BodyRuleConfig(sightRadius = 16))
 
-        val feet = nodesAt(nodeAt(base, NodeKind.DEAD_BRANCH, 0), base = base)
-        val atFeet = act(feet, "examine", mapOf("target" to "pile of wood at your feet"))
+        val feet = placedAt(groundStickAt(base, 0), base = base)
+        val atFeet = act(feet, "examine", mapOf("target" to "fallen stick at your feet"))
         assertTrue(atFeet.resultText, atFeet.applied)
-        assertEquals("The pile of wood is a heap of dry fallen sticks.", atFeet.resultText)
+        assertEquals("The fallen stick is brown and dry, snapped at one end.", atFeet.resultText)
 
-        val fewSteps = nodesAt(nodeAt(base, NodeKind.DEAD_BRANCH, 3), base = base)
-        val steps = act(fewSteps, "examine", mapOf("target" to "pile of wood east, a few steps away"))
+        val fewSteps = placedAt(groundStickAt(base, 3), base = base)
+        val steps = act(fewSteps, "examine", mapOf("target" to "fallen stick east, a few steps away"))
         assertTrue(steps.resultText, steps.applied)
-        assertEquals("The pile of wood is a heap of dry fallen sticks.", steps.resultText)
+        assertEquals("The fallen stick is brown and dry, snapped at one end.", steps.resultText)
 
-        val short = nodesAt(nodeAt(base, NodeKind.DEAD_BRANCH, 6), base = base)
-        val tooFar = act(short, "examine", mapOf("target" to "pile of wood east, a short distance away"))
+        val short = placedAt(groundStickAt(base, 6), base = base)
+        val tooFar = act(short, "examine", mapOf("target" to "fallen stick east, a short distance away"))
         assertFalse(tooFar.applied)
-        assertTrue(tooFar.resultText, tooFar.resultText.contains("pile of wood"))
+        assertTrue(tooFar.resultText, tooFar.resultText.contains("fallen stick"))
         assertTrue(tooFar.resultText, tooFar.resultText.contains("closer"))
-        assertEquals("The pile of wood is too far away. Would you like to get closer to it?", tooFar.resultText)
+        assertEquals("The fallen stick is too far away. Would you like to get closer to it?", tooFar.resultText)
 
-        val further = nodesAt(nodeAt(base, NodeKind.DEAD_BRANCH, 12), base = base)
-        val far = act(further, "examine", mapOf("target" to "pile of wood east, further away"))
+        val further = placedAt(groundStickAt(base, 12), base = base)
+        val far = act(further, "examine", mapOf("target" to "fallen stick east, further away"))
         assertFalse(far.applied)
-        assertEquals("The pile of wood is too far away. Would you like to get closer to it?", far.resultText)
+        assertEquals("The fallen stick is too far away. Would you like to get closer to it?", far.resultText)
     }
 
     @Test

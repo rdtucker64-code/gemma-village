@@ -114,7 +114,7 @@ object V1Tools {
             "examine",
             ToolPhase.PHASE_4,
             "Report the plain physical properties of one thing in view. Describes only. Free unless repeated back-to-back.",
-            listOf(ToolParam("target", "string", "Plain name of a thing in view, such as the berry bush or the pile of wood.")),
+            listOf(ToolParam("target", "string", "Plain name of a thing in view, such as the berry bush or the fallen stick.")),
         ),
         V1Tool(
             "read",

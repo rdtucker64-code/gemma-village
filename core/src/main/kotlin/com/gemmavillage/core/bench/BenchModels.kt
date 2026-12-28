@@ -102,7 +102,7 @@ object BenchCases {
     val ALL: List<BenchCase> = listOf(
         // MOVE (8)
         act("move-01", BenchCategory.MOVE, "It is morning. A berry bush named berry_bush_1 is nearby.", "walk_to", "target" to "berry_bush_1"),
-        act("move-02", BenchCategory.MOVE, "A wood pile named wood_pile_1 is nearby.", "walk_to", "target" to "wood_pile_1"),
+        act("move-02", BenchCategory.MOVE, "A fallen stick ground item named fallen_stick_1 is nearby.", "walk_to", "target" to "fallen_stick_1"),
         act("move-03", BenchCategory.MOVE, "You are far from the shelter and want to go back.", "walk_to", "target" to "shelter"),
         act("move-04", BenchCategory.MOVE, "Go to the loose stone named loose_stone_1.", "walk_to", "target" to "loose_stone_1"),
         act("move-05", BenchCategory.MOVE, "A fiber plant named fiber_plant_1 is in sight.", "walk_to", "target" to "fiber_plant_1"),
@@ -112,7 +112,7 @@ object BenchCases {
 
         // TAKE (6)
         act("take-01", BenchCategory.TAKE, "Take berries from the bush berry_bush_1 at (12,8). It has 3 berries left.", "take", "target" to "berry_bush_1"),
-        act("take-02", BenchCategory.TAKE, "Take wood from the dead branch pile wood_pile_2 at (9,14).", "take", "target" to "wood_pile_2"),
+        act("take-02", BenchCategory.TAKE, "Take a fallen stick from fallen_stick_2 at (9,14).", "take", "target" to "fallen_stick_2"),
         act("take-03", BenchCategory.TAKE, "Take fiber from the fiber plant fiber_plant_1 at (7,9).", "take", "target" to "fiber_plant_1"),
         act("take-04", BenchCategory.TAKE, "Take the loose stone loose_stone_1 at (6,12).", "take", "target" to "loose_stone_1"),
         act("take-05", BenchCategory.TAKE, "Take water from the fresh water source fresh_water_1 at (15,7).", "take", "target" to "fresh_water_1"),
@@ -157,7 +157,7 @@ object BenchCases {
 
         // ROUTINE (3)
         act("routine-01", BenchCategory.ROUTINE, "You are hungry and have berries in your bag. Eat the berries.", "eat", "item" to "berries"),
-        act("routine-02", BenchCategory.ROUTINE, "You want wood for the evening fire. Take from the dead branch pile wood_pile_2 at (9,14).", "take", "target" to "wood_pile_2"),
+        act("routine-02", BenchCategory.ROUTINE, "You want wood for the evening fire. Take a fallen stick from fallen_stick_2 at (9,14).", "take", "target" to "fallen_stick_2"),
         act("routine-03", BenchCategory.ROUTINE, "You are at the fresh water. Take water from fresh_water_1.", "take", "target" to "fresh_water_1"),
     )
 

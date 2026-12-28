@@ -271,20 +271,21 @@ class RefusalOfferTest {
     @Test
     fun examineFarOfferWalksCloserOnAcceptAndDeclineOrExpireDoesNotMove() {
         val base = world(WorldConfig.DEFAULT, BodyRuleConfig(sightRadius = 16))
-        val farNode = ResourceNode(
-            "wood_pile_far",
-            NodeKind.DEAD_BRANCH,
+        val farNode = com.gemmavillage.core.world.PlacedThing(
+            "fallen_stick_far",
             WorldGenerator.HOME_X + 6,
             WorldGenerator.HOME_Y,
+            PlacedKind.GROUND_ITEM,
+            "fallen_stick",
             8,
         )
-        val farState = base.copy(nodes = listOf(farNode))
+        val farState = base.copy(nodes = emptyList(), placed = listOf(farNode))
 
         val session = PersistentTestSession()
-        session.enqueue(ActionCall("examine", mapOf("target" to "pile of wood")))
+        session.enqueue(ActionCall("examine", mapOf("target" to "fallen stick")))
         val offered = run(farState, session)
         assertEquals(TurnPolicy.END_INFO_REFUSED, offered.endReason)
-        assertEquals("The pile of wood is too far away. Would you like to get closer to it?", offered.state.resident.pendingResult)
+        assertEquals("The fallen stick is too far away. Would you like to get closer to it?", offered.state.resident.pendingResult)
         assertEquals(RefusalOfferKind.WALK_CLOSER_EXAMINE, offered.state.resident.pendingOffer?.kind)
 
         session.enqueue(textReply("sure"))
@@ -301,14 +302,14 @@ class RefusalOfferTest {
         assertNull(accepted.state.resident.pendingOffer)
 
         // The next examine succeeds after getting closer.
-        session.enqueue(ActionCall("examine", mapOf("target" to "pile of wood")))
+        session.enqueue(ActionCall("examine", mapOf("target" to "fallen stick")))
         val examined = run(accepted.state, session)
         assertEquals(TurnPolicy.END_INFO_CALL, examined.endReason)
-        assertEquals("The pile of wood is a heap of dry fallen sticks.", examined.state.resident.pendingResult)
+        assertEquals("The fallen stick is brown and dry, snapped at one end.", examined.state.resident.pendingResult)
 
         // Other tool declines and runs her choice without moving closer.
         val declineSession = PersistentTestSession()
-        declineSession.enqueue(ActionCall("examine", mapOf("target" to "pile of wood")))
+        declineSession.enqueue(ActionCall("examine", mapOf("target" to "fallen stick")))
         val declineOffer = run(farState, declineSession)
         declineSession.enqueue(ActionCall("look_around", emptyMap()))
         val declined = run(declineOffer.state, declineSession)
@@ -405,7 +406,8 @@ class RefusalOfferTest {
         assertTrue(placed.applied)
         assertTrue(placed.resultText, placed.resultText.contains("The twisted fiber is no longer in your pack."))
         assertEquals(0, CarryRules.carriedCount(placed.state, "twisted_fiber"))
-        assertEquals(PlacedKind.GROUND_ITEM, placed.state.placed.single().kind)
+        assertEquals("twisted_fiber", placed.state.placed.last { it.itemId == "twisted_fiber" }.itemId)
+        assertEquals(PlacedKind.GROUND_ITEM, placed.state.placed.last { it.itemId == "twisted_fiber" }.kind)
 
         val planted = WorldRules.apply(placed.state, TurnKind.ACTION, ActionCall("put_in_ground", mapOf("item" to "seeds")))
         assertTrue(planted.applied)

@@ -107,7 +107,7 @@ object WorldGenerator {
             known = revealKnown(HOME_X, HOME_Y, body.sightRadius, emptyList()),
             eventsSeen = 0,
         )
-        val nodes = placeNodes(seed, map)
+        val (nodes, placed) = placeNodes(seed, map)
         return WorldState(
             worldId = worldId,
             kind = kind,
@@ -116,6 +116,7 @@ object WorldGenerator {
             nextEventId = 2,
             events = listOf(PublicEvent(id = 1, slot = 0L, text = "A new day begins.")),
             nodes = nodes,
+            placed = placed,
             resident = resident,
             homeX = HOME_X,
             homeY = HOME_Y,
@@ -139,8 +140,9 @@ object WorldGenerator {
         return set.sorted()
     }
 
-    private fun placeNodes(seed: Long, map: WorldMap): List<ResourceNode> {
+    private fun placeNodes(seed: Long, map: WorldMap): Pair<List<ResourceNode>, List<PlacedThing>> {
         val nodes = ArrayList<ResourceNode>()
+        val placed = ArrayList<PlacedThing>()
         val used = HashSet<Int>()
         val counters = HashMap<NodeKind, Int>()
         val random = Random(seed xor 0x5EED1234L)
@@ -153,7 +155,13 @@ object WorldGenerator {
 
         fun add(kind: NodeKind, x: Int, y: Int, amount: Int) {
             used.add(y * WORLD_SIZE + x)
-            nodes.add(ResourceNode(nextId(kind), kind, x, y, amount))
+            val id = nextId(kind)
+            if (kind == NodeKind.DEAD_BRANCH) {
+                // Same places and counts as the old wood nodes, now direct fallen stick ground items.
+                placed.add(PlacedThing(id, x, y, PlacedKind.GROUND_ITEM, "fallen_stick", amount.coerceAtLeast(1)))
+            } else {
+                nodes.add(ResourceNode(id, kind, x, y, amount))
+            }
         }
 
         // Starter sources around the shelter clearing: every starting item and rank is reachable.
@@ -215,6 +223,6 @@ object WorldGenerator {
             }
         }
 
-        return nodes.sortedWith(compareBy({ it.kind.ordinal }, { it.id }))
+        return nodes.sortedWith(compareBy({ it.kind.ordinal }, { it.id })) to placed
     }
 }

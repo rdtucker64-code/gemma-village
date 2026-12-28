@@ -300,6 +300,9 @@ object WorldRules {
         state.nodes.firstOrNull { it.x == pos.x && it.y == pos.y }?.let {
             return "the ${state.config.generation.nodeLabel(it.kind)}"
         }
+        state.placed.firstOrNull {
+            it.kind == PlacedKind.GROUND_ITEM && it.x == pos.x && it.y == pos.y && it.count > 0
+        }?.let { return "the ${PlaceText.placedName(state, it)}" }
         val terrain = mapOf(state).terrainAt(pos.x, pos.y)
         return PlaceText.terrainPhrase(state, terrain).removePrefix("in ").removePrefix("on ")
     }

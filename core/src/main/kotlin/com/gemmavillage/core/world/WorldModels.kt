@@ -156,7 +156,8 @@ enum class NodeKind(
     val takeable: Boolean = true,
 ) {
     BERRY_BUSH("berry_bush", "bush", "berries", "berries", takeAll = true),
-    DEAD_BRANCH("wood_pile", "pile of wood", "fallen_stick", "fallen sticks"),
+    /** Legacy node value kept only so old snapshots decode; TEST loads migrate it to fallen stick ground items. */
+    DEAD_BRANCH("fallen_stick", "fallen stick", "fallen_stick", "fallen sticks"),
     FIBER_PLANT("fiber_plant", "fiber plant", "fiber_strands", "fiber strands", takeAll = true),
     LOOSE_STONE("loose_stone", "loose stone", "pebble", "pebbles"),
     SEED_HEADS("seed_heads", "seed heads", "seeds", "seeds"),

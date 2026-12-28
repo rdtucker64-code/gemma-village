@@ -33,9 +33,9 @@ class ToolCallTextParserTest {
         assertEquals("walk_to", walk[0].tool)
         assertEquals("berry_bush_1", walk[0].arguments["target"])
 
-        val take = ToolCallTextParser.parseAll("<|tool_call>call:take{target:wood_pile_1, count:2}<|tool_call|>")
+        val take = ToolCallTextParser.parseAll("<|tool_call>call:take{target:fallen_stick_1, count:2}<|tool_call|>")
         assertEquals("take", take[0].tool)
-        assertEquals("wood_pile_1", take[0].arguments["target"])
+        assertEquals("fallen_stick_1", take[0].arguments["target"])
         assertEquals("2", take[0].arguments["count"])
 
         val sleep = ToolCallTextParser.parseAll("<|tool_call>call:sleep{}<|tool_call|>")

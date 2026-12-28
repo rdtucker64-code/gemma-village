@@ -52,7 +52,7 @@ class Phase2BTest {
         assertTrue(second.observerDetail.contains("rule=l3_sparks"))
 
         // Friction: three rounds, stick and log both survive.
-        val fixtured = CarryRules.placeOnGround(world(), "twisted_fiber", 1)
+        val fixtured = CarryRules.placeOnGround(world().copy(placed = emptyList()), "twisted_fiber", 1)
         var friction = CarryRules.addToHand(CarryRules.addToPack(fixtured, "fallen_stick", 1), "fallen_log")
         repeat(2) { round ->
             val step = combine(friction, "fallen stick", "fallen log")
@@ -71,7 +71,7 @@ class Phase2BTest {
 
     @Test
     fun fireChainFromSmokingFiberToBurningStickToFireAndCookedBerries() {
-        var state = CarryRules.placeOnGround(CarryRules.addToPack(world(), "sharp_stone", 1), "twisted_fiber", 1)
+        var state = CarryRules.placeOnGround(CarryRules.addToPack(world().copy(placed = emptyList()), "sharp_stone", 1), "twisted_fiber", 1)
         repeat(2) {
             val r = combine(state, "sharp stone", "rock")
             assertTrue(r.resultText, r.applied)
@@ -417,7 +417,7 @@ class Phase2BTest {
         val overflowSmall = CarryRules.routeResult(fullPack, "berries", 6)
         assertTrue(overflowSmall.toGround)
         assertEquals(0, CarryRules.carriedCount(overflowSmall.state, "berries"))
-        val groundBerries = overflowSmall.state.placed.single()
+        val groundBerries = overflowSmall.state.placed.single { it.kind == PlacedKind.GROUND_ITEM && it.itemId == "berries" }
         assertEquals(PlacedKind.GROUND_ITEM, groundBerries.kind)
         assertEquals("berries", groundBerries.itemId)
         assertEquals("Overflow count is preserved", 6, groundBerries.count)
@@ -426,7 +426,7 @@ class Phase2BTest {
         val handFull = base.copy(resident = base.resident.copy(hand = ItemStack("rock", 1)))
         val overflowMedium = CarryRules.routeResult(handFull, "fallen_log", 1)
         assertTrue(overflowMedium.toGround)
-        assertEquals("fallen_log", overflowMedium.state.placed.single().itemId)
+        assertEquals("fallen_log", overflowMedium.state.placed.single { it.itemId == "fallen_log" }.itemId)
         assertEquals("Hand item is untouched", "rock", overflowMedium.state.resident.hand?.itemId)
 
         val freeHand = CarryRules.routeResult(base, "fallen_log", 1)
@@ -441,7 +441,7 @@ class Phase2BTest {
         val placed = act(state, "place", mapOf("item" to "twisted fiber"))
         assertTrue(placed.resultText, placed.applied)
         assertEquals(0, CarryRules.carriedCount(placed.state, "twisted_fiber"))
-        assertEquals("twisted_fiber", placed.state.placed.single().itemId)
+        assertEquals("twisted_fiber", placed.state.placed.single { it.itemId == "twisted_fiber" }.itemId)
         assertTrue(placed.observerDetail.contains("place=GROUND_ITEM"))
 
         val planted = act(placed.state, "put_in_ground", mapOf("item" to "seeds"))
@@ -457,7 +457,7 @@ class Phase2BTest {
         val burning = CarryRules.addToHand(world(), "burning_stick")
         val setDown = act(burning, "place", mapOf("item" to "burning stick"))
         assertTrue(setDown.resultText, setDown.applied)
-        val ground = setDown.state.placed.single()
+        val ground = setDown.state.placed.single { it.itemId == "burning_stick" }
         assertEquals(PlacedKind.GROUND_ITEM, ground.kind)
         assertEquals("burning_stick", ground.itemId)
         assertEquals(WorldGenConfig().fire.groundBurningRounds, ground.burnRounds)
@@ -466,7 +466,7 @@ class Phase2BTest {
 
     @Test
     fun scriptedTestWorldSampleLookExamineFireAndMigration() {
-        var state = world()
+        var state = world().copy(placed = emptyList())
         val lines = ArrayList<String>()
         lines += "PHASE 2B SCRIPTED TEST WORLD SAMPLE (WorldKind.TEST, seed 7)"
         lines += "world=${state.worldId} kind=${state.kind} seed=${state.seed} schema=${state.schemaVersion}"

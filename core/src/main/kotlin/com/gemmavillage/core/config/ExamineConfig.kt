@@ -49,7 +49,7 @@ object ExamineTexts {
 
     private val NODE_DEFAULTS: Map<String, String> = mapOf(
         nodeKey(NodeKind.BERRY_BUSH) to "The bush has red berries on it.",
-        nodeKey(NodeKind.DEAD_BRANCH) to "The pile of wood is a heap of dry fallen sticks.",
+        nodeKey(NodeKind.DEAD_BRANCH) to "The fallen stick is brown and dry, snapped at one end.",
         nodeKey(NodeKind.FIBER_PLANT) to "The fiber plant has long dry stems.",
         nodeKey(NodeKind.LOOSE_STONE) to "The loose stone is small and rough.",
         nodeKey(NodeKind.SEED_HEADS) to "The seed heads are dry and tan, with small seeds inside.",

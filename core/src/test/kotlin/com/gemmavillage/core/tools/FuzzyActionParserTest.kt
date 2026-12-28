@@ -135,7 +135,7 @@ class FuzzyActionParserTest {
         assertEquals("bush", parse("I walk to berry_bush_2.", state).action!!.arguments["target"])
         assertEquals("loose stone", parse("I take from the loose stone.", state).action!!.arguments["target"])
         assertEquals("fiber plant", parse("I take 2 fiber from the fiber plant.", state).action!!.arguments["target"])
-        assertEquals("pile of wood", parse("I grab two pieces of wood.", state).action!!.arguments["target"])
+        assertEquals("fallen stick", parse("I grab two pieces of wood.", state).action!!.arguments["target"])
         assertEquals("bush", parse("I take 2 berries from berry bush 2.", state).action!!.arguments["target"])
         assertEquals("berries", parse("I eat the berries.", state).action!!.arguments["item"])
         assertEquals("fallen_stick", parse("I eat the wood.", state).action!!.arguments["item"])

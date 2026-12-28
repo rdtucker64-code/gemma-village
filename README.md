@@ -103,7 +103,7 @@ Resolver and examine overhaul (2026-12-28, `0.3.3-resolver-examine`, `versionCod
 
 - Target phrases accept perception language for every target verb and both action formats: distance and direction suffixes such as `at your feet`, `a few steps away`, `a short distance away`, `further away`, and compass directions are stripped before matching. `ThingResolver.stripRelation` handles nodes, placed things, carried items, walk targets, and both combine inputs; fuzzy replies resolve the same names.
 - `combine` inputs resolve from the pack, the hand, placed and ground items at reach, and reachable source nodes under the existing pair-plus-condition rules. A missing input or same-item shortage refuses with an honest line naming the missing thing and keeps all inputs (updated below for combine message clarity). A one-stick pair refuses; two sticks bundle in one round.
-- `examine` range is at feet through a few steps (distance 4): short distance and further refuse with `The pile of wood is too far away. Get closer to examine it.` naming the recognized thing. Carried, held, and placed items resolve by name.
+- `examine` range is at feet through a few steps (distance 4): short distance and further refuse with `The fallen stick is too far away. Get closer to examine it.` naming the recognized thing. Carried, held, and placed items resolve by name.
 - Every catalog item, node, terrain, and phenomenon has a plain physical examine description with a built-in default, editable under World parameters (`item.<id>`, `node.<id>`, `terrain.<id>`, `phenomenon.<key>`, and placed kinds). Text answers texture, weight, shape, smell, or sound only; never a use, recipe, or hint.
 - Tests: `ResolverExamineTest` adds 6 tests (suffix stripping across target verbs in native and fuzzy formats, examine range and get-closer refusal, carried/held/placed/terrain/phenomenon examine, combine reach and honest shortage with inputs kept, one-stick shortage and two-stick bundle, and full catalog/node/terrain/phenomenon editable defaults). Core suite 219/219 passed. TEST worlds only; seed 3 was not opened, migrated, or touched.
 
@@ -205,5 +205,11 @@ Perception and rain exposure:
 - Cover is a threshold alert. Entering the shelter or woods during rain or snow queues `The rain no longer falls on your skin.` (or snow); leaving cover into rain or snow queues `Rain falls on your skin.` (or snow). Same-cover moves produce no alert. Both voices deliver the alert through the normal environment update.
 - Tests: `PerceptionRainCoverTest` covers band boundaries (0/1, 2/4, 5/9, 10/15, out at 16), editable sight radius, landmark and voice/format output, rain walk/take/sleep arithmetic at the shelter, woods, and open meadow, enter/leave cover in rain and snow, and perception text. Core suite: **194 total, 194 passed, 0 failed, 0 errors, 0 skipped**. Sample: `dist/phase2a-perception-rain-sample.txt`. Report: `dist/phase2a-perception-rain-report.md`.
 - Version `0.2.9-perception-rain` (`versionCode = 12`).
+
+Fallen stick ground items:
+
+- World generation places fallen stick ground items at the same places and counts as the old wood nodes. Look shows `- A fallen stick at your feet.`; take, combine, and examine use the plain name directly.
+- Old TEST worlds convert legacy wood nodes to fallen stick ground items on load. No wood pile wording is used for residents.
+- Version `0.3.10-fallen-stick-ground` (`versionCode = 23`). Core suite 236/236 passed; app suite 4/4 passed; total 240/240.
 
 APK builds are not committed to this repository (about 77 MB each). Build with `:app:assembleDebug`.

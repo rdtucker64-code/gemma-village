@@ -31,8 +31,46 @@ object WorldMigration {
         NodeKind.STANDING_TREE -> "standing_tree"
     }
 
+    /**
+     * Replace legacy pile-of-wood resource nodes with fallen stick ground items at the same
+     * places and counts. TEST worlds run this on load, including schema-4 test snapshots.
+     */
+    fun migrateFallenStickNodes(state: WorldState): WorldState {
+        val legacy = state.nodes.filter { it.kind == NodeKind.DEAD_BRANCH }
+        if (legacy.isEmpty()) return state
+        val usedIds = state.placed.map { it.id }.toMutableSet()
+        var stickSeq = 1
+        fun nextStickId(): String {
+            while (true) {
+                val candidate = "fallen_stick_$stickSeq"
+                stickSeq++
+                if (usedIds.add(candidate)) return candidate
+            }
+        }
+        val sticks = legacy.mapNotNull { node ->
+            if (node.amount <= 0) return@mapNotNull null
+            PlacedThing(
+                id = nextStickId(),
+                x = node.x,
+                y = node.y,
+                kind = PlacedKind.GROUND_ITEM,
+                itemId = "fallen_stick",
+                count = node.amount,
+            )
+        }
+        val note = "Fallen stick ground items replace wood nodes."
+        val mergedNote = if (state.migrationNote.isBlank()) note else "${state.migrationNote} $note"
+        return state.copy(
+            nodes = state.nodes.filterNot { it.kind == NodeKind.DEAD_BRANCH },
+            placed = state.placed + sticks,
+            migrationNote = mergedNote,
+        )
+    }
+
     fun toV4(state: WorldState, allowLiving: Boolean = false): WorldState {
-        if (state.schemaVersion >= 4) return state
+        if (state.schemaVersion >= 4) {
+            return if (state.kind == WorldKind.TEST) migrateFallenStickNodes(state) else state
+        }
         if (state.kind == WorldKind.LIVING && !allowLiving) {
             throw WorldMigrationRequiredException(
                 "Living world schema ${state.schemaVersion} was not migrated. Migration needs explicit approval.",
@@ -72,11 +110,12 @@ object WorldMigration {
             pack = pack,
             hand = hand,
         )
-        return state.copy(
+        val migrated = state.copy(
             schemaVersion = 4,
             nodes = nodes,
             resident = migratedResident,
             migrationNote = "Explicit schema 3 to 4 migration (${state.kind.name}).",
         )
+        return migrateFallenStickNodes(migrated)
     }
 }

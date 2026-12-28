@@ -44,6 +44,9 @@ object WorldSnapshot {
             }
             state = WorldMigration.toV4(state, allowLiving = false)
         }
+        if (state.kind == WorldKind.TEST) {
+            state = WorldMigration.migrateFallenStickNodes(state)
+        }
         if (promptsNode != null && (promptVersion == null || promptVersion < PromptConfig.CURRENT_VERB_SET_VERSION)) {
             state = state.copy(config = state.config.copy(prompts = state.config.prompts.copy(verbSetVersion = 0).normalized()))
         }

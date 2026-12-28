@@ -216,13 +216,11 @@ object PlaceText {
             PlacedKind.SHELTER_IMPROVEMENT -> "The shelter looks sturdier"
             PlacedKind.PLANTED_SEEDS -> "Planted seeds lie"
             PlacedKind.BURIED_ITEM -> "Something is buried"
-            PlacedKind.GROUND_ITEM -> "${article(label)} $label lies"
+            PlacedKind.GROUND_ITEM -> "${article(label)} $label"
         }
         return when (placed.kind) {
-            PlacedKind.FIRE -> "$descriptor $where."
-            PlacedKind.PLATFORM -> "$descriptor $where."
             PlacedKind.SHELTER_IMPROVEMENT -> "$descriptor."
-            else -> "$descriptor $where.".replace("lies at your feet", "lies at your feet")
+            else -> "$descriptor $where."
         }
     }
 

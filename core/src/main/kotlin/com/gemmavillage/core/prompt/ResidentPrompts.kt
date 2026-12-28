@@ -5,6 +5,7 @@ import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.PlaceText
+import com.gemmavillage.core.world.PlacedKind
 import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.ResidentVoice
@@ -15,6 +16,7 @@ import com.gemmavillage.core.world.WorldMap
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.WorldWeather
+import com.gemmavillage.core.world.itemLabel
 import com.gemmavillage.core.world.nodeLabel
 import kotlin.math.abs
 import kotlin.math.max
@@ -557,23 +559,33 @@ object ResidentPrompts {
         val map = WorldRules.mapOf(state)
         val hour = WorldClock.hourOf(state.slot)
         val where = PlaceText.whereYouAre(state, map).joinToString(" ")
-        val nearby = state.nodes
-            .filter {
-                val dx = it.x - state.resident.x
-                val dy = it.y - state.resident.y
-                dx * dx + dy * dy <= state.body.sightRadius * state.body.sightRadius
-            }
-            .sortedWith(compareBy({ max(abs(it.x - state.resident.x), abs(it.y - state.resident.y)) }, { it.id }))
-            .take(7)
+        val radius = state.body.sightRadius
+        val visible = ArrayList<Triple<Int, String, String>>()
+        for (node in state.nodes) {
+            val dx = node.x - state.resident.x
+            val dy = node.y - state.resident.y
+            if (dx * dx + dy * dy > radius * radius) continue
+            val whereWord = PlaceText.lookRelation(dx, dy)
+            visible += Triple(
+                max(abs(dx), abs(dy)),
+                node.id,
+                "${state.config.generation.nodeLabel(node.kind)} $whereWord (${node.id})",
+            )
+        }
+        for (placed in state.placed) {
+            if (placed.kind != PlacedKind.GROUND_ITEM || placed.count <= 0) continue
+            val dx = placed.x - state.resident.x
+            val dy = placed.y - state.resident.y
+            if (dx * dx + dy * dy > radius * radius) continue
+            val whereWord = PlaceText.lookRelation(dx, dy)
+            val label = state.config.generation.itemLabel(placed.itemId.orEmpty())
+            visible += Triple(max(abs(dx), abs(dy)), placed.id, "$label $whereWord (${placed.id})")
+        }
+        val nearby = visible.sortedWith(compareBy({ it.first }, { it.second })).take(7)
         val things = if (nearby.isEmpty()) {
             "none"
         } else {
-            nearby.joinToString(", ") { node ->
-                val dx = node.x - state.resident.x
-                val dy = node.y - state.resident.y
-                val whereWord = PlaceText.lookRelation(dx, dy)
-                "${state.config.generation.nodeLabel(node.kind)} $whereWord (${node.id})"
-            }
+            nearby.joinToString(", ") { it.third }
         }
         return "Time: ${WorldClock.clockLabel(state.slot)} (${WorldClock.periodLabel(hour)}) | " +
             "Weather: ${state.config.phenomena.labelFor(WorldWeather.weatherAt(state))} | " +

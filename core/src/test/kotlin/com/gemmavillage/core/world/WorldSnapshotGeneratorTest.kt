@@ -1,6 +1,9 @@
 package com.gemmavillage.core.world
 
+import com.gemmavillage.core.prompt.ResidentPrompts
+import com.gemmavillage.core.tools.FuzzyActionParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +44,102 @@ class WorldSnapshotGeneratorTest {
         assertEquals(WorldGenerator.HOME_X, a.homeX)
         assertEquals(WorldGenerator.HOME_Y, a.homeY)
         assertTrue(a.nodes.any { it.id == "berry_bush_1" && it.amount > 0 })
+    }
+
+    @Test
+    fun generationPlacesFallenStickGroundItemsInsteadOfWoodNodes() {
+        val state = world()
+        assertTrue("No wood pile nodes are generated", state.nodes.none { it.kind == NodeKind.DEAD_BRANCH })
+        val sticks = state.placed.filter { it.kind == PlacedKind.GROUND_ITEM && it.itemId == "fallen_stick" }
+        assertEquals("Same stack count as the old wood pile nodes", 10, sticks.size)
+        assertEquals(
+            (1..10).map { "fallen_stick_$it" }.toSet(),
+            sticks.map { it.id }.toSet(),
+        )
+        val starter = sticks.single { it.id == "fallen_stick_1" }
+        assertEquals(WorldGenerator.HOME_X - 1, starter.x)
+        assertEquals(WorldGenerator.HOME_Y, starter.y)
+        assertEquals(8, starter.count)
+        assertTrue(sticks.all { it.count > 0 })
+
+        val looked = WorldRules.apply(state, TurnKind.ACTION, ActionCall("look_around", emptyMap()))
+        assertTrue(looked.resultText, looked.resultText.contains("- A fallen stick at your feet."))
+        for (old in listOf("pile of wood", "wood pile", "wood_pile", "dead branch")) {
+            assertFalse("Resident-facing look has no old wording: $old", looked.resultText.contains(old, ignoreCase = true))
+        }
+        assertTrue(ResidentPrompts.perceptionSummary(state).contains("fallen stick at your feet"))
+    }
+
+    @Test
+    fun fallenStickGroundItemSupportsDirectExamineTakeAndCombine() {
+        val state = world()
+        val examined = WorldRules.apply(
+            state,
+            TurnKind.ACTION,
+            ActionCall("examine", mapOf("target" to "fallen stick at your feet")),
+        )
+        assertTrue(examined.resultText, examined.applied)
+        assertEquals("The fallen stick is brown and dry, snapped at one end.", examined.resultText)
+
+        val taken = WorldRules.apply(
+            state,
+            TurnKind.ACTION,
+            ActionCall("take", mapOf("target" to "fallen stick at your feet", "count" to "2")),
+        )
+        assertTrue(taken.resultText, taken.applied)
+        assertEquals(2, CarryRules.carriedCount(taken.state, "fallen_stick"))
+        assertEquals(6, taken.state.placed.single { it.id == "fallen_stick_1" }.count)
+
+        val combined = WorldRules.apply(
+            state,
+            TurnKind.ACTION,
+            ActionCall("combine", mapOf("a" to "fallen stick at your feet", "b" to "fallen stick at your feet")),
+        )
+        assertTrue(combined.resultText, combined.applied)
+        assertEquals(1, CarryRules.carriedCount(combined.state, "stick_bundle"))
+        assertEquals(6, combined.state.placed.single { it.id == "fallen_stick_1" }.count)
+
+        val fuzzyTake = FuzzyActionParser.parse("I take the fallen stick at your feet.", state, TurnKind.ACTION)
+        assertEquals("take", fuzzyTake.action?.tool)
+        assertEquals("fallen stick", fuzzyTake.action?.arguments?.get("target"))
+        val fuzzyExamine = FuzzyActionParser.parse("I examine the fallen stick at your feet.", state, TurnKind.ACTION)
+        assertEquals("examine", fuzzyExamine.action?.tool)
+        assertEquals("fallen stick", fuzzyExamine.action?.arguments?.get("target"))
+        val fuzzyCombine = FuzzyActionParser.parse(
+            "I combine the fallen stick at your feet with the fallen stick at your feet.",
+            state,
+            TurnKind.ACTION,
+        )
+        assertEquals("combine", fuzzyCombine.action?.tool)
+        assertEquals("fallen stick", fuzzyCombine.action?.arguments?.get("a"))
+        assertEquals("fallen stick", fuzzyCombine.action?.arguments?.get("b"))
+    }
+
+    @Test
+    fun oldTestWorldsMigrateWoodNodesToFallenStickGroundItems() {
+        val base = world()
+        val legacyNode = ResourceNode("wood_pile_old", NodeKind.DEAD_BRANCH, WorldGenerator.HOME_X - 2, WorldGenerator.HOME_Y, 6, 6)
+        val legacy = base.copy(schemaVersion = 4, kind = WorldKind.TEST, nodes = base.nodes + legacyNode)
+        val migrated = WorldSnapshot.decode(WorldSnapshot.encode(legacy))
+        assertTrue(migrated.nodes.none { it.kind == NodeKind.DEAD_BRANCH })
+        val moved = migrated.placed.single { it.x == WorldGenerator.HOME_X - 2 && it.y == WorldGenerator.HOME_Y && it.itemId == "fallen_stick" }
+        assertEquals(PlacedKind.GROUND_ITEM, moved.kind)
+        assertEquals(6, moved.count)
+        assertEquals(base.placed.size + 1, migrated.placed.size)
+        assertTrue(migrated.migrationNote.contains("fallen stick", ignoreCase = true))
+
+        val legacySchema3 = legacy.copy(schemaVersion = 3)
+        val migrated3 = WorldSnapshot.decode(WorldSnapshot.encode(legacySchema3))
+        assertEquals(4, migrated3.schemaVersion)
+        assertTrue(migrated3.nodes.none { it.kind == NodeKind.DEAD_BRANCH })
+        assertEquals(
+            6,
+            migrated3.placed.single { it.x == WorldGenerator.HOME_X - 2 && it.y == WorldGenerator.HOME_Y && it.itemId == "fallen_stick" }.count,
+        )
+
+        val living = legacy.copy(kind = WorldKind.LIVING)
+        val livingDecoded = WorldSnapshot.decode(WorldSnapshot.encode(living))
+        assertTrue("Living worlds are not auto-migrated", livingDecoded.nodes.any { it.kind == NodeKind.DEAD_BRANCH })
     }
 
     @Test

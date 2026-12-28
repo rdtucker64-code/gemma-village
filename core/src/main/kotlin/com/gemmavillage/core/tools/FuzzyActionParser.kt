@@ -206,10 +206,7 @@ object FuzzyActionParser {
 
     private val NODE_ALIASES: Map<NodeKind, List<String>> = mapOf(
         NodeKind.BERRY_BUSH to listOf("berry bush", "berry bushes", "bushes", "bush", "berries", "berry"),
-        NodeKind.DEAD_BRANCH to listOf(
-            "wood pile", "wood piles", "dead branch", "dead branches", "pile of wood",
-            "pieces of wood", "piece of wood", "wood", "branches", "branch", "fallen sticks",
-        ),
+        NodeKind.DEAD_BRANCH to listOf("fallen stick", "fallen sticks", "stick", "sticks"),
         NodeKind.FIBER_PLANT to listOf("fiber plant", "fiber plants", "fibre plant", "fibre plants", "fiber", "fibre"),
         NodeKind.LOOSE_STONE to listOf("loose stone", "loose stones", "stone", "stones"),
         NodeKind.SEED_HEADS to listOf("seed heads", "seed head", "seeds", "seed"),

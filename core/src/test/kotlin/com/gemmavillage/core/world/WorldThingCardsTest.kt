@@ -25,10 +25,10 @@ class WorldThingCardsTest {
     fun cardCountEqualsThingCount() {
         val cards = WorldConfig.DEFAULT.thingCards()
         assertEquals(WorldThingCatalog.ALL.size, cards.size)
-        // 32 items + 3 node-only things + 3 terrain-only things + 6 phenomena + 4 placed-only things.
-        assertEquals(48, cards.size)
+        // 32 items + 2 node-only things + 3 terrain-only things + 6 phenomena + 4 placed-only things.
+        assertEquals(47, cards.size)
         assertEquals(32, cards.count { it.itemId != null })
-        assertEquals(48, cards.map { it.thing.id }.distinct().size)
+        assertEquals(47, cards.map { it.thing.id }.distinct().size)
 
         // Size chips read and save the existing item size parameter.
         val berries = cards.first { it.thing.id == "berries" }
