@@ -13,8 +13,8 @@ android {
         applicationId = "com.gemmavillage.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.3.3-resolver-examine"
+        versionCode = 17
+        versionName = "0.3.4-combine-messages"
     }
 
     buildTypes {

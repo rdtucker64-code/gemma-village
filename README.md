@@ -102,10 +102,17 @@ Prompt defaults and food defaults fix (2026-12-27, `0.3.2-phase2b-defaults`, `ve
 Resolver and examine overhaul (2026-12-28, `0.3.3-resolver-examine`, `versionCode = 16`):
 
 - Target phrases accept perception language for every target verb and both action formats: distance and direction suffixes such as `at your feet`, `a few steps away`, `a short distance away`, `further away`, and compass directions are stripped before matching. `ThingResolver.stripRelation` handles nodes, placed things, carried items, walk targets, and both combine inputs; fuzzy replies resolve the same names.
-- `combine` inputs resolve from the pack, the hand, placed and ground items at reach, and reachable source nodes under the existing pair-plus-condition rules. A missing input or same-item shortage refuses with an honest line naming the missing thing (`There is no sharp stone within reach.`, `You have only one fallen stick.`) and keeps all inputs. A one-stick pair refuses; two sticks bundle in one round.
+- `combine` inputs resolve from the pack, the hand, placed and ground items at reach, and reachable source nodes under the existing pair-plus-condition rules. A missing input or same-item shortage refuses with an honest line naming the missing thing and keeps all inputs (updated below for combine message clarity). A one-stick pair refuses; two sticks bundle in one round.
 - `examine` range is at feet through a few steps (distance 4): short distance and further refuse with `The pile of wood is too far away. Get closer to examine it.` naming the recognized thing. Carried, held, and placed items resolve by name.
 - Every catalog item, node, terrain, and phenomenon has a plain physical examine description with a built-in default, editable under World parameters (`item.<id>`, `node.<id>`, `terrain.<id>`, `phenomenon.<key>`, and placed kinds). Text answers texture, weight, shape, smell, or sound only; never a use, recipe, or hint.
 - Tests: `ResolverExamineTest` adds 6 tests (suffix stripping across target verbs in native and fuzzy formats, examine range and get-closer refusal, carried/held/placed/terrain/phenomenon examine, combine reach and honest shortage with inputs kept, one-stick shortage and two-stick bundle, and full catalog/node/terrain/phenomenon editable defaults). Core suite 219/219 passed. TEST worlds only; seed 3 was not opened, migrated, or touched.
+
+Combine outcome clarity (2026-12-28, `0.3.4-combine-messages`, `versionCode = 17`):
+
+- Completed combines state consumed ingredients before the result line, in the resident's input order: `The twisted fiber and bundle of sticks are used up. You add 1 woven hollow shape to your pack.` Tools and world targets marked keep are not named as consumed.
+- A missing combine input names the missing item and lists what is carried: `You do not have a twisted fiber. You carry: 9 fiber strands, 1 woven hollow shape.` All inputs stay in place. Same-item shortage still uses `You have only one fallen stick.`
+- Progress ticks keep the action line and add the inputs that remain: `The bundle of sticks and twisted fiber are still in hand.`
+- Regression coverage in `ResolverExamineTest.combineOutcomesStateConsumptionMissingCarryAndPersistingProgressInputs`. Core suite 220/220 passed. TEST worlds only; seed 3 was not opened or touched.
 
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 

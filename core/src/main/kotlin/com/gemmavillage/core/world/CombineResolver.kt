@@ -213,6 +213,90 @@ object CombineResolver {
         )
     }
 
+    private fun plainItemLabel(state: WorldState, itemId: String): String {
+        val gen = state.config.generation
+        val norm = ItemCatalog.normalizeId(itemId)
+        val raw = gen.itemLabel(norm)
+        return if (raw == norm && ItemCatalog.BY_ID[norm] != null) ItemCatalog.defaultLabel(norm) else raw
+    }
+
+    private fun pluralItemLabel(state: WorldState, itemId: String): String {
+        val gen = state.config.generation
+        val norm = ItemCatalog.normalizeId(itemId)
+        val raw = plainItemLabel(state, norm)
+        return when (norm) {
+            "fallen_stick" -> if (raw == "fallen stick") "fallen sticks" else raw
+            "pebble" -> if (raw == "pebble") "pebbles" else raw
+            "sharp_stone" -> if (raw == "sharp stone") "sharp stones" else raw
+            "flat_wood_piece" -> if (raw == "flat piece of wood") "flat pieces of wood" else raw
+            "lashed_log" -> if (raw == "log wrapped in twisted fiber") "logs wrapped in twisted fiber" else raw
+            "fiber_strands", "berries", "seeds", "cooked_berries", "mashed_berries" -> raw
+            else -> gen.itemCount(norm, 2).removePrefix("2 ").ifBlank { raw }
+        }
+    }
+
+    private fun joinedSubject(labels: List<String>): String =
+        if (labels.size <= 1) labels.singleOrNull().orEmpty()
+        else labels.dropLast(1).joinToString(", ") + " and " + labels.last()
+
+    private fun verbFor(state: WorldState, ids: List<String>): String {
+        if (ids.size > 1) return "are"
+        val norm = ItemCatalog.normalizeId(ids.firstOrNull().orEmpty())
+        val label = plainItemLabel(state, norm)
+        val plural = norm != "stick_bundle" && label.endsWith("s") && !label.endsWith("ss")
+        return if (plural) "are" else "is"
+    }
+
+    /** Pairs recipe inputs with matched operands in the order the resident wrote them. */
+    private fun callerOrderedPairs(
+        state: WorldState,
+        aRaw: String,
+        bRaw: String,
+        recipe: RecipeDef,
+        x: Operand,
+        y: Operand,
+    ): List<Pair<InputSpec, Operand>> {
+        val aOps = operandsFor(state, aRaw)
+        val bOps = operandsFor(state, bRaw)
+        val xFirst = x in aOps && y in bOps
+        val yFirst = x in bOps && y in aOps
+        return if (!xFirst && yFirst) {
+            listOf(recipe.inputs[1] to y, recipe.inputs[0] to x)
+        } else {
+            listOf(recipe.inputs[0] to x, recipe.inputs[1] to y)
+        }
+    }
+
+    /** Explicit consumption line for consumed ingredients, in the resident's input order. */
+    private fun consumptionLine(state: WorldState, pairs: List<Pair<InputSpec, Operand>>): String? {
+        val consumed = pairs.filter { (spec, op) ->
+            !spec.keep && op.itemId != null && op.kind in setOf(OpKind.HAND, OpKind.PACK, OpKind.GROUND)
+        }.map { it.second.itemId!! }
+        if (consumed.isEmpty()) return null
+        val labels = if (consumed.size > 1 && consumed.distinct().size == 1) {
+            listOf(pluralItemLabel(state, consumed.first()))
+        } else {
+            consumed.map { plainItemLabel(state, it) }
+        }
+        val verb = verbFor(state, consumed)
+        return "The ${joinedSubject(labels)} $verb used up."
+    }
+
+    /** Progress tick line that names the inputs still present while work continues. */
+    private fun persistenceLine(state: WorldState, pairs: List<Pair<InputSpec, Operand>>): String? {
+        val present = pairs.filter { (_, op) ->
+            op.itemId != null && op.kind in setOf(OpKind.HAND, OpKind.PACK, OpKind.GROUND)
+        }.map { it.second.itemId!! }
+        if (present.isEmpty()) return null
+        val labels = if (present.size > 1 && present.distinct().size == 1) {
+            listOf(pluralItemLabel(state, present.first()))
+        } else {
+            present.map { plainItemLabel(state, it) }
+        }
+        val verb = verbFor(state, present)
+        return "The ${joinedSubject(labels)} $verb still in hand."
+    }
+
     /** The highest-ranked recipe for two written names, or null for no match. */
     fun bestRecipeId(state: WorldState, aRaw: String, bRaw: String): String? = findMatches(state, aRaw, bRaw).firstOrNull()?.recipe?.id
 
@@ -233,6 +317,7 @@ object CombineResolver {
         val x = top.first
         val y = top.second
         val operands = listOf(x, y)
+        val callerPairs = callerOrderedPairs(state, aRaw, bRaw, recipe, x, y)
 
         // Two carried medium items need one in hand and the other on the ground.
         val itemOperands = operands.filter { it.itemId != null && it.kind in setOf(OpKind.HAND, OpKind.PACK, OpKind.GROUND) }
@@ -304,7 +389,7 @@ object CombineResolver {
                     if (node.id == targetNode.id) node.copy(amount = (totalRounds - nextDone).coerceAtLeast(0)) else node
                 })
             }
-            val text = when {
+            val baseText = when {
                 recipe.treeTarget -> "The sharp edge bites into the trunk. The tree still stands."
                 recipe.boulderTarget -> "The boulder chips and shrinks."
                 recipe.id == "l3_sparks" -> "You strike the stone. A few sparks jump."
@@ -313,6 +398,7 @@ object CombineResolver {
                 recipe.id == "l3_burning_stick" -> "You work the stick against the smoking fiber."
                 else -> "You work at it. It is not finished yet."
             }
+            val text = listOfNotNull(baseText, persistenceLine(s, callerPairs)).joinToString(" ")
             return CombineOutcome(s, true, text, "rule=${recipe.id} progress=$nextDone/$totalRounds slip=false")
         }
 
@@ -388,7 +474,8 @@ object CombineResolver {
             val placedId = operands.firstOrNull { it.smoking }?.placedId
             if (placedId != null) s = s.copy(effects = s.effects.filterNot { it.anchorId == placedId })
         }
-        val text = resultParts.filter { it.isNotBlank() }.joinToString(" ")
+        val consumedLine = consumptionLine(s, callerPairs)
+        val text = (listOfNotNull(consumedLine) + resultParts.filter { it.isNotBlank() }).joinToString(" ")
         return CombineOutcome(s, true, text, observer.toString())
     }
 
@@ -540,6 +627,10 @@ object CombineResolver {
             val missing = if (aOps.isEmpty()) aRaw else bRaw
             val label = missingLabel(state, missing)
             if (label.isBlank()) return null
+            if (canonicalItem(state, missing) != null) {
+                return "You do not have a $label. You carry: ${WorldRules.inventorySummary(state)}." to
+                    "rule=none reason=missing input"
+            }
             return "There is no $label within reach." to "rule=none reason=missing input"
         }
         val aId = aOps.mapNotNull { it.itemId }.map { ItemCatalog.normalizeId(it) }.distinct().singleOrNull()

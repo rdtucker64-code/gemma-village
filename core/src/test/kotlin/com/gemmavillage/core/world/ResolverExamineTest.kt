@@ -217,10 +217,10 @@ class ResolverExamineTest {
         assertEquals(1, CarryRules.carriedCount(shortage.state, "fallen_stick"))
         assertTrue(shortage.state.resident.work.isEmpty())
 
-        // Missing input: honest line naming the missing thing, never generic nothing-happens.
+        // Missing input: honest line naming the missing thing and what is carried.
         val missing = combine(oneStick, "fallen stick", "sharp stone")
         assertFalse(missing.applied)
-        assertEquals("There is no sharp stone within reach.", missing.resultText)
+        assertEquals("You do not have a sharp stone. You carry: 1 fallen stick.", missing.resultText)
         assertFalse(missing.resultText.contains("Nothing happens"))
         assertEquals(oneStick, missing.state)
         assertEquals(1, CarryRules.carriedCount(missing.state, "fallen_stick"))
@@ -229,7 +229,7 @@ class ResolverExamineTest {
         val twoSticks = CarryRules.addToPack(base, "fallen_stick", 2)
         val bundled = combine(twoSticks, "fallen stick", "fallen stick")
         assertTrue(bundled.resultText, bundled.applied)
-        assertEquals("You pick up the bundle of sticks.", bundled.resultText)
+        assertEquals("The fallen sticks are used up. You pick up the bundle of sticks.", bundled.resultText)
         assertEquals(1, CarryRules.carriedCount(bundled.state, "stick_bundle"))
         assertEquals(0, CarryRules.carriedCount(bundled.state, "fallen_stick"))
 
@@ -257,6 +257,58 @@ class ResolverExamineTest {
         assertEquals(1, strike.state.resident.work.single().roundsDone)
         assertEquals(5, strike.state.nodes.single().amount)
         assertEquals(1, CarryRules.carriedCount(strike.state, "sharp_stone"))
+    }
+
+    @Test
+    fun combineOutcomesStateConsumptionMissingCarryAndPersistingProgressInputs() {
+        val base = nodesAt(base = world())
+        val inputs = CarryRules.addToPack(
+            CarryRules.addToPack(base, "twisted_fiber", 1),
+            "stick_bundle",
+            1,
+        )
+
+        // Progress ticks say both inputs remain while work continues.
+        val first = combine(inputs, "bundle of sticks", "twisted fiber")
+        assertTrue(first.resultText, first.applied)
+        assertEquals(1, first.state.resident.work.single().roundsDone)
+        assertTrue(first.resultText, first.resultText.contains("The bundle of sticks and twisted fiber are still in hand."))
+        assertEquals(1, CarryRules.carriedCount(first.state, "twisted_fiber"))
+        assertEquals(1, CarryRules.carriedCount(first.state, "stick_bundle"))
+
+        // Completion states both consumed inputs and names the result added to the pack.
+        val done = combine(
+            CarryRules.addToPack(CarryRules.addToPack(base, "twisted_fiber", 1), "stick_bundle", 1),
+            "twisted fiber",
+            "bundle of sticks",
+        )
+        assertTrue(done.resultText, done.applied)
+        // Fresh two-round progress first, then the exact final line after the last tick.
+        val second = combine(done.state, "twisted fiber", "bundle of sticks")
+        assertTrue(second.resultText, second.applied)
+        val final = combine(second.state, "twisted fiber", "bundle of sticks")
+        assertTrue(final.resultText, final.applied)
+        assertEquals(
+            "The twisted fiber and bundle of sticks are used up. You add 1 woven hollow shape to your pack.",
+            final.resultText,
+        )
+        assertEquals(1, CarryRules.carriedCount(final.state, "woven_hollow_shape"))
+        assertEquals(0, CarryRules.carriedCount(final.state, "twisted_fiber"))
+        assertEquals(0, CarryRules.carriedCount(final.state, "stick_bundle"))
+
+        // A missing input names it and lists carried items instead of a generic refusal.
+        val missingState = CarryRules.addToPack(
+            CarryRules.addToPack(base, "fiber_strands", 9),
+            "woven_hollow_shape",
+            1,
+        )
+        val missing = combine(missingState, "twisted fiber", "bundle of sticks")
+        assertFalse(missing.applied)
+        assertEquals(
+            "You do not have a twisted fiber. You carry: 9 fiber strands, 1 woven hollow shape.",
+            missing.resultText,
+        )
+        assertEquals(missingState, missing.state)
     }
 
     @Test
