@@ -3,6 +3,9 @@ package com.gemmavillage.core.config
 import com.gemmavillage.core.world.ItemCatalog
 import com.gemmavillage.core.world.NodeKind
 import com.gemmavillage.core.world.Terrain
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.Locale
 
 /**
@@ -22,6 +25,48 @@ data class WorldThing(
     /** Catalog item id when the thing has size and food controls. */
     val itemId: String? = null,
 )
+
+/** One saved default catalog for thing cards: names, examine text, sizes, food, and phenomena. */
+@Serializable
+data class WorldThingDefaults(
+    val names: ThingNames = ThingNames(),
+    val phenomena: PhenomenonNames = PhenomenonNames(),
+    val examine: ExamineConfig = ExamineConfig(),
+    val food: FoodConfig = FoodConfig(),
+    val itemSizes: Map<String, String> = WorldGenConfig.DEFAULT.itemSizes,
+) {
+    /** Fill catalog entries added after this saved catalog was written with built-in defaults. */
+    fun normalized(): WorldThingDefaults {
+        val base = FACTORY
+        return copy(
+            food = food.copy(
+                edible = base.food.edible + food.edible,
+                hungerDelta = base.food.hungerDelta + food.hungerDelta,
+                healthDelta = base.food.healthDelta + food.healthDelta,
+            ),
+            itemSizes = base.itemSizes + itemSizes,
+        )
+    }
+
+    fun toJson(): String = json.encodeToString(normalized())
+
+    companion object {
+        val FACTORY: WorldThingDefaults = WorldThingDefaults()
+
+        private val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+            prettyPrint = false
+        }
+
+        /** Blank, bad, or old saved JSON falls back safely and keeps built-in catalog defaults. */
+        fun fromJsonOrFactory(text: String?): WorldThingDefaults {
+            if (text.isNullOrBlank()) return FACTORY
+            return runCatching { json.decodeFromString<WorldThingDefaults>(text).normalized() }
+                .getOrElse { FACTORY }
+        }
+    }
+}
 
 /** A read-only view of one thing card, built from the saved world config. */
 data class WorldThingCard(
@@ -191,6 +236,30 @@ fun WorldConfig.thingCard(thing: WorldThing, body: BodyRuleConfig = BodyRuleConf
 
 fun WorldConfig.thingCards(body: BodyRuleConfig = BodyRuleConfig()): List<WorldThingCard> =
     WorldThingCatalog.ALL.map { thingCard(it, body) }
+
+/** Current thing-card values, ready to save as the app's default catalog for new worlds. */
+fun WorldConfig.thingDefaults(): WorldThingDefaults = WorldThingDefaults(
+    names = generation.names,
+    phenomena = phenomena,
+    examine = generation.examine,
+    food = generation.food,
+    itemSizes = generation.itemSizes,
+)
+
+/** Apply a saved or factory thing-card catalog without changing weather, pacing, or other world fields. */
+fun WorldConfig.withThingDefaults(defaults: WorldThingDefaults): WorldConfig {
+    val clean = defaults.normalized()
+    return copy(
+        configVersion = configVersion + 1,
+        phenomena = clean.phenomena,
+        generation = generation.copy(
+            names = clean.names,
+            examine = clean.examine,
+            food = clean.food,
+            itemSizes = clean.itemSizes,
+        ),
+    )
+}
 
 fun WorldConfig.withThingSize(thing: WorldThing, size: ItemSize): WorldConfig {
     val itemId = thing.itemId ?: return this

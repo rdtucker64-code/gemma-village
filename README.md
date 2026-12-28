@@ -125,6 +125,14 @@ World builder thing card rows (2026-12-28, `0.3.6-world-thing-rows`, `versionCod
 
 - Each thing card header is one row: plain inline name, small/medium/large size chips, and an edible toggle. Hunger and health delta boxes appear under the header only while edible is on. The examine description sits directly under with a small round Edit bubble beside it. No saved keys, engine rules, or tests changed. Version `0.3.6-world-thing-rows` (`versionCode = 19`). Core suite 224/224 passed. TEST worlds only; seed 3 was not opened or touched.
 
+Thing card defaults (2026-12-28, `0.3.7-thing-defaults`, `versionCode = 20`):
+
+- World parameters adds `Save as my defaults`, `Reset to my defaults`, and `Factory reset thing cards` for thing cards. The saved default catalog covers thing names, examine descriptions, item sizes, edible and delta values, and phenomenon labels.
+- New worlds start from Ryan's saved thing catalog when one exists. Each world still stores its own copy, so saved default changes apply to new worlds only.
+- `Reset to my defaults` restores the saved catalog over the current cards. `Factory reset thing cards` clears the saved catalog and restores the built-in catalog. Other world parameters reset separately and keep the current cards.
+- Saved thing catalogs are JSON in app-private preferences (`ThingDefaultsStore`), with safe fallback to factory defaults for blank or bad JSON. Missing catalog entries in an older saved catalog pick up built-in defaults.
+- Tests: `WorldThingDefaultsTest` adds 3 tests (catalog round-trip and apply, reset versus factory reset, blank/bad/partial saved catalog). Core suite 227/227 passed. TEST worlds only; seed 3 was not opened or touched.
+
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 
 ## Build and test

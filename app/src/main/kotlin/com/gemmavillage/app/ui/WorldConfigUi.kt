@@ -709,8 +709,12 @@ fun WorldGenerationPanel(
     worldConfig: WorldConfig,
     bodyConfig: BodyRuleConfig,
     enabled: Boolean,
+    thingDefaultsStatus: String?,
     onWorldChange: (WorldConfig) -> Unit,
     onBodyChange: (BodyRuleConfig) -> Unit,
+    onSaveThingDefaults: () -> Unit,
+    onResetThingDefaults: () -> Unit,
+    onFactoryResetThingDefaults: () -> Unit,
     onReset: () -> Unit,
 ) {
     val gen = worldConfig.generation
@@ -734,6 +738,32 @@ fun WorldGenerationPanel(
                     onWorldChange = onWorldChange,
                 )
             }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(
+                onClick = onSaveThingDefaults,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) { Text("Save as my defaults", style = MaterialTheme.typography.bodySmall) }
+            OutlinedButton(
+                onClick = onResetThingDefaults,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) { Text("Reset to my defaults", style = MaterialTheme.typography.bodySmall) }
+            OutlinedButton(
+                onClick = onFactoryResetThingDefaults,
+                enabled = true,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) { Text("Factory reset thing cards", style = MaterialTheme.typography.bodySmall) }
+        }
+        Text(
+            "Saved thing defaults apply to new worlds only. Reset restores your saved defaults; " +
+                "factory reset clears them and restores the built-in thing catalog.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!thingDefaultsStatus.isNullOrBlank()) {
+            Text(thingDefaultsStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
         Text("Weather frequencies: day weights (each block must total above zero)", style = MaterialTheme.typography.labelLarge)
         CompactFlow {
@@ -866,7 +896,7 @@ fun WorldGenerationPanel(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedButton(onClick = onReset, enabled = true) { Text("Reset world parameters to defaults", style = MaterialTheme.typography.bodySmall) }
+        OutlinedButton(onClick = onReset, enabled = true) { Text("Reset other world parameters to defaults", style = MaterialTheme.typography.bodySmall) }
     }
 }
 

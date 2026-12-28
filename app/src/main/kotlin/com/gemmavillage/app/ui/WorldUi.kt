@@ -49,14 +49,17 @@ import com.gemmavillage.app.AppContainer
 import com.gemmavillage.app.shelf.EntryStatus
 import com.gemmavillage.app.world.PromptDefaultsStore
 import com.gemmavillage.app.world.RunLogShare
+import com.gemmavillage.app.world.ThingDefaultsStore
 import com.gemmavillage.app.world.TurnRecord
 import com.gemmavillage.app.world.WorldCoordinator
 import com.gemmavillage.app.world.WorldUiState
 import com.gemmavillage.core.config.BodyRuleConfig
-import com.gemmavillage.core.config.PhenomenonNames
 import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.config.WorldGenConfig
+import com.gemmavillage.core.config.WorldThingDefaults
+import com.gemmavillage.core.config.thingDefaults
+import com.gemmavillage.core.config.withThingDefaults
 import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelCatalog
 import com.gemmavillage.core.model.ModelEntry
@@ -195,10 +198,13 @@ private fun WorldSetupCard(
         ?: ResidentUpdateVoice.SECOND_PERSON
     var showModelPicker by remember { mutableStateOf(false) }
     val appContext = LocalContext.current
-    var worldConfig by remember { mutableStateOf(WorldConfig.DEFAULT) }
+    var worldConfig by remember {
+        mutableStateOf(WorldConfig.DEFAULT.withThingDefaults(ThingDefaultsStore.load(appContext)))
+    }
     var bodyConfig by remember { mutableStateOf(BodyRuleConfig()) }
     var promptConfig by remember { mutableStateOf(PromptDefaultsStore.load(appContext)) }
     var promptStatus by remember { mutableStateOf<String?>(null) }
+    var thingDefaultsStatus by remember { mutableStateOf<String?>(null) }
     var nameMode by rememberSaveable { mutableStateOf("RANDOM") }
     var customName by rememberSaveable { mutableStateOf("") }
     var modelExpanded by rememberSaveable { mutableStateOf(true) }
@@ -540,15 +546,49 @@ private fun WorldSetupCard(
                     worldConfig = worldConfig,
                     bodyConfig = bodyConfig,
                     enabled = canCreate,
-                    onWorldChange = { worldConfig = it },
+                    thingDefaultsStatus = thingDefaultsStatus,
+                    onWorldChange = {
+                        worldConfig = it
+                        thingDefaultsStatus = null
+                    },
                     onBodyChange = { bodyConfig = it },
+                    onSaveThingDefaults = {
+                        ThingDefaultsStore.save(appContext, worldConfig.thingDefaults())
+                        thingDefaultsStatus = "Saved the current thing cards and examine descriptions as your defaults for new worlds."
+                    },
+                    onResetThingDefaults = {
+                        val hadSaved = ThingDefaultsStore.hasSaved(appContext)
+                        worldConfig = worldConfig.withThingDefaults(ThingDefaultsStore.load(appContext))
+                        thingDefaultsStatus = if (hadSaved) {
+                            "Thing cards and examine descriptions reset to your saved defaults."
+                        } else {
+                            "No saved thing defaults yet. Thing cards and examine descriptions reset to factory defaults."
+                        }
+                    },
+                    onFactoryResetThingDefaults = {
+                        ThingDefaultsStore.clear(appContext)
+                        worldConfig = worldConfig.withThingDefaults(WorldThingDefaults.FACTORY)
+                        thingDefaultsStatus = "Saved thing defaults cleared. Thing cards and examine descriptions reset to factory defaults."
+                    },
                     onReset = {
                         val defaults = BodyRuleConfig()
-                        worldConfig = worldConfig.copy(generation = WorldGenConfig(), phenomena = PhenomenonNames())
+                        val factory = WorldGenConfig()
+                        // Keep the current card values; the card buttons handle saved and factory resets.
+                        val generation = factory.copy(
+                            names = worldConfig.generation.names,
+                            examine = worldConfig.generation.examine,
+                            food = worldConfig.generation.food,
+                            itemSizes = worldConfig.generation.itemSizes,
+                        )
+                        worldConfig = worldConfig.copy(
+                            generation = generation,
+                            phenomena = worldConfig.phenomena,
+                        )
                         bodyConfig = bodyConfig.copy(
                             sightRadius = defaults.sightRadius,
                             takeReachTiles = defaults.takeReachTiles,
                         )
+                        thingDefaultsStatus = null
                     },
                 )
             }
