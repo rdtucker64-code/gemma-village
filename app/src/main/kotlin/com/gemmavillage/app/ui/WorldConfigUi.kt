@@ -1,6 +1,7 @@
 package com.gemmavillage.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -40,8 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -867,7 +870,7 @@ fun WorldGenerationPanel(
     }
 }
 
-/** One world-builder card: plain name, size chips, edible toggle and deltas, examine row. */
+/** One world-builder card: one header row, then deltas when edible and the examine row. */
 @Composable
 private fun ThingCardView(
     thing: WorldThing,
@@ -879,29 +882,21 @@ private fun ThingCardView(
     val card = config.thingCard(thing, bodyConfig)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (thing.nameKeys.isNotEmpty() || thing.phenomenon != null) {
-                CompactTextField(
-                    label = "name",
-                    value = card.name,
-                    enabled = enabled,
-                    modifier = Modifier.width(180.dp),
-                    onChange = { text -> runCatching { onWorldChange(config.withThingName(thing, text)) } },
-                )
-            } else {
-                Text(
-                    card.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            if (card.itemId != null) {
-                CompactFlow {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ThingNameField(thing, card, enabled, Modifier.weight(1f)) { text ->
+                    runCatching { onWorldChange(config.withThingName(thing, text)) }
+                }
+                if (card.itemId != null) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         for (size in ItemSize.entries) {
-                            CompactOptionButton(
+                            ThingSizeChip(
                                 text = size.label,
                                 selected = card.size == size,
                                 enabled = enabled,
@@ -912,26 +907,26 @@ private fun ThingCardView(
                         label = "edible",
                         checked = card.edible,
                         enabled = enabled,
-                        width = 104.dp,
+                        width = 80.dp,
                     ) { on -> runCatching { onWorldChange(config.withThingEdible(thing, on)) } }
                 }
-                if (card.edible) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CompactNumberField(
-                            label = "hunger delta",
-                            value = card.hungerDelta ?: 0,
-                            enabled = enabled,
-                            modifier = Modifier.width(100.dp),
-                            onChange = { value -> runCatching { onWorldChange(config.withThingHunger(thing, value)) } },
-                        )
-                        CompactNumberField(
-                            label = "health delta",
-                            value = card.healthDelta ?: 0,
-                            enabled = enabled,
-                            modifier = Modifier.width(100.dp),
-                            onChange = { value -> runCatching { onWorldChange(config.withThingHealth(thing, value)) } },
-                        )
-                    }
+            }
+            if (card.itemId != null && card.edible) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompactNumberField(
+                        label = "hunger delta",
+                        value = card.hungerDelta ?: 0,
+                        enabled = enabled,
+                        modifier = Modifier.width(100.dp),
+                        onChange = { value -> runCatching { onWorldChange(config.withThingHunger(thing, value)) } },
+                    )
+                    CompactNumberField(
+                        label = "health delta",
+                        value = card.healthDelta ?: 0,
+                        enabled = enabled,
+                        modifier = Modifier.width(100.dp),
+                        onChange = { value -> runCatching { onWorldChange(config.withThingHealth(thing, value)) } },
+                    )
                 }
             }
             ThingExamineRow(card, enabled) { text ->
@@ -941,7 +936,84 @@ private fun ThingCardView(
     }
 }
 
-/** Examine description with a small Edit button beside it. Blank text resets the default. */
+/** Plain inline name in the card header. Blank text resets to the default on blur. */
+@Composable
+private fun ThingNameField(
+    thing: WorldThing,
+    card: WorldThingCard,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onNameChange: (String) -> Unit,
+) {
+    if (thing.nameKeys.isEmpty() && thing.phenomenon == null) {
+        Text(
+            card.name,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier,
+        )
+        return
+    }
+    var draft by remember(thing.id) { mutableStateOf(card.name) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(card.name) {
+        if (!focused && draft != card.name) draft = card.name
+    }
+    BasicTextField(
+        value = draft,
+        onValueChange = { raw ->
+            draft = raw
+            if (raw.isNotBlank()) onNameChange(raw)
+        },
+        singleLine = true,
+        enabled = enabled,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(
+            fontWeight = FontWeight.SemiBold,
+            color = compactInputColors(enabled),
+        ),
+        modifier = modifier.onFocusChanged { state ->
+            val wasFocused = focused
+            focused = state.isFocused
+            if (wasFocused && !state.isFocused) {
+                onNameChange(if (draft.isBlank()) "" else draft)
+            }
+        },
+    )
+}
+
+/** Small rounded size chip for the card header row. */
+@Composable
+private fun ThingSizeChip(
+    text: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(50)
+    val activeColor = MaterialTheme.colorScheme.primary
+    val outlineColor = if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant
+    Box(
+        modifier = Modifier
+            .height(26.dp)
+            .clip(shape)
+            .background(if (selected) activeColor else Color.Transparent)
+            .border(1.dp, if (selected) activeColor else outlineColor, shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else compactInputColors(enabled),
+            maxLines = 1,
+        )
+    }
+}
+
+/** Examine description with a small Edit bubble beside it. Blank text resets the default. */
 @Composable
 private fun ThingExamineRow(card: WorldThingCard, enabled: Boolean, onSave: (String) -> Unit) {
     var editing by remember(card.thing.id) { mutableStateOf(false) }
@@ -966,9 +1038,10 @@ private fun ThingExamineRow(card: WorldThingCard, enabled: Boolean, onSave: (Str
         OutlinedButton(
             onClick = { editing = true },
             enabled = enabled,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-            modifier = Modifier.height(32.dp),
-        ) { Text("Edit", style = MaterialTheme.typography.bodySmall) }
+            shape = RoundedCornerShape(50),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            modifier = Modifier.height(28.dp),
+        ) { Text("Edit", style = MaterialTheme.typography.labelSmall) }
     }
     if (editing) {
         var draft by remember(card.thing.id, card.examine) { mutableStateOf(card.examine) }

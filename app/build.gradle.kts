@@ -13,8 +13,8 @@ android {
         applicationId = "com.gemmavillage.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.3.5-world-thing-cards"
+        versionCode = 19
+        versionName = "0.3.6-world-thing-rows"
     }
 
     buildTypes {
