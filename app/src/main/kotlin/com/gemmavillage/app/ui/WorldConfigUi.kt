@@ -57,10 +57,19 @@ import com.gemmavillage.core.config.ItemSize
 import com.gemmavillage.core.config.Phenomenon
 import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.SizeRules
-import com.gemmavillage.core.config.ThingNames
 import com.gemmavillage.core.config.WeatherFrequencies
 import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.config.WorldGenConfig
+import com.gemmavillage.core.config.WorldThing
+import com.gemmavillage.core.config.WorldThingCard
+import com.gemmavillage.core.config.WorldThingCatalog
+import com.gemmavillage.core.config.thingCard
+import com.gemmavillage.core.config.withThingEdible
+import com.gemmavillage.core.config.withThingExamine
+import com.gemmavillage.core.config.withThingHealth
+import com.gemmavillage.core.config.withThingHunger
+import com.gemmavillage.core.config.withThingName
+import com.gemmavillage.core.config.withThingSize
 import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.ItemCatalog
 import com.gemmavillage.core.world.ItemKind
@@ -711,88 +720,16 @@ fun WorldGenerationPanel(
         runCatching { onBodyChange(build()) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Thing names (blank resets a name to its default)", style = MaterialTheme.typography.labelLarge)
-        CompactFlow {
-            for ((key, default) in ThingNames.EDITABLE_LABELS) {
-                CompactTextField(
-                    label = key,
-                    value = gen.names.label(key, default),
-                    enabled = enabled,
-                    onChange = { text ->
-                        updateGen {
-                            val next = if (text.isBlank()) gen.names.reset(key) else gen.names.withLabel(key, text)
-                            gen.copy(names = next)
-                        }
-                    },
-                )
-            }
-            for (phenomenon in Phenomenon.entries) {
-                CompactTextField(
-                    label = "phenomenon.${phenomenon.key}",
-                    value = worldConfig.phenomena.labelFor(phenomenon),
-                    enabled = enabled,
-                    onChange = { text ->
-                        runCatching {
-                            val next = if (text.isBlank()) worldConfig.phenomena.reset(phenomenon)
-                            else worldConfig.phenomena.withLabel(phenomenon, text)
-                            onWorldChange(worldConfig.copy(phenomena = next))
-                        }
-                    },
-                )
-            }
-        }
-        Text("Examine descriptions (blank resets to default; physical traits only)", style = MaterialTheme.typography.labelLarge)
-        CompactFlow {
-            for ((key, default) in ExamineTexts.EDITABLE) {
-                CompactTextField(
-                    label = key,
-                    value = gen.examine.overrideFor(key) ?: default,
-                    enabled = enabled,
-                    onChange = { text ->
-                        updateGen {
-                            val next = if (text.isBlank()) gen.examine.reset(key) else gen.examine.withText(key, text)
-                            gen.copy(examine = next)
-                        }
-                    },
-                )
-            }
-        }
-        Text("What is safe to eat and food values", style = MaterialTheme.typography.labelLarge)
+        Text("Things (one card per thing; blank name or examine resets to default)", style = MaterialTheme.typography.labelLarge)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (def in ItemCatalog.ALL) {
-                val item = def.id
-                val edible = gen.food.isEdible(item)
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    CompactSwitchRow(
-                        label = "${gen.itemLabel(item)} ($item) safe to eat",
-                        checked = edible,
-                        enabled = enabled,
-                    ) { on ->
-                        updateGen { gen.copy(food = gen.food.withEdible(item, on)) }
-                    }
-                    if (edible) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CompactNumberField(
-                                label = "$item hunger delta",
-                                value = gen.food.hungerFor(item, bodyConfig),
-                                enabled = enabled,
-                                modifier = Modifier.width(100.dp),
-                                onChange = { value ->
-                                    updateGen { gen.copy(food = gen.food.withHunger(item, value)) }
-                                },
-                            )
-                            CompactNumberField(
-                                label = "$item health delta",
-                                value = gen.food.healthFor(item, bodyConfig),
-                                enabled = enabled,
-                                modifier = Modifier.width(100.dp),
-                                onChange = { value ->
-                                    updateGen { gen.copy(food = gen.food.withHealth(item, value)) }
-                                },
-                            )
-                        }
-                    }
-                }
+            for (thing in WorldThingCatalog.ALL) {
+                ThingCardView(
+                    thing = thing,
+                    config = worldConfig,
+                    bodyConfig = bodyConfig,
+                    enabled = enabled,
+                    onWorldChange = onWorldChange,
+                )
             }
         }
         Text("Weather frequencies: day weights (each block must total above zero)", style = MaterialTheme.typography.labelLarge)
@@ -894,18 +831,9 @@ fun WorldGenerationPanel(
             enabled = enabled,
         ) { raw -> updateGen { gen.copy(yieldPerTake = ((raw * 2f).roundToInt() / 2f).toDouble()) } }
         Text(
-            "Item sizes and size conditions (enforced in Phase 2B)",
+            "Size conditions (enforced in Phase 2B)",
             style = MaterialTheme.typography.labelLarge,
         )
-        for (def in ItemCatalog.ALL) {
-            val item = def.id
-            ChoiceRow(
-                label = "Item size · ${gen.itemLabel(item)} ($item)",
-                options = ItemSize.entries.map { it.name to it.label },
-                selected = gen.sizeOf(item).name,
-                enabled = enabled,
-            ) { selected -> updateGen { gen.withSize(item, ItemSize.fromStored(selected)) } }
-        }
         ChoiceRow(
             label = "Not-takeable size (this size and larger, 2B)",
             options = ItemSize.entries.map { it.name to it.label },
@@ -929,12 +857,154 @@ fun WorldGenerationPanel(
             )
         }
         Text(
-            "Item sizes, pack capacity, carry limit, not-takeable, yield per take, depletion, scarcity, " +
-                "and regrowth are saved with the world and enforced in Phase 2B. Cooked berries are more filling than raw berries as a designed incentive.",
+            "Thing names, sizes, food values, examine descriptions, pack capacity, carry limit, not-takeable, " +
+                "yield per take, depletion, scarcity, and regrowth are saved with the world and enforced in Phase 2B. " +
+                "Cooked berries are more filling than raw berries as a designed incentive.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedButton(onClick = onReset, enabled = true) { Text("Reset world parameters to defaults", style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/** One world-builder card: plain name, size chips, edible toggle and deltas, examine row. */
+@Composable
+private fun ThingCardView(
+    thing: WorldThing,
+    config: WorldConfig,
+    bodyConfig: BodyRuleConfig,
+    enabled: Boolean,
+    onWorldChange: (WorldConfig) -> Unit,
+) {
+    val card = config.thingCard(thing, bodyConfig)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (thing.nameKeys.isNotEmpty() || thing.phenomenon != null) {
+                CompactTextField(
+                    label = "name",
+                    value = card.name,
+                    enabled = enabled,
+                    modifier = Modifier.width(180.dp),
+                    onChange = { text -> runCatching { onWorldChange(config.withThingName(thing, text)) } },
+                )
+            } else {
+                Text(
+                    card.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (card.itemId != null) {
+                CompactFlow {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (size in ItemSize.entries) {
+                            CompactOptionButton(
+                                text = size.label,
+                                selected = card.size == size,
+                                enabled = enabled,
+                            ) { runCatching { onWorldChange(config.withThingSize(thing, size)) } }
+                        }
+                    }
+                    CompactToggle(
+                        label = "edible",
+                        checked = card.edible,
+                        enabled = enabled,
+                        width = 104.dp,
+                    ) { on -> runCatching { onWorldChange(config.withThingEdible(thing, on)) } }
+                }
+                if (card.edible) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CompactNumberField(
+                            label = "hunger delta",
+                            value = card.hungerDelta ?: 0,
+                            enabled = enabled,
+                            modifier = Modifier.width(100.dp),
+                            onChange = { value -> runCatching { onWorldChange(config.withThingHunger(thing, value)) } },
+                        )
+                        CompactNumberField(
+                            label = "health delta",
+                            value = card.healthDelta ?: 0,
+                            enabled = enabled,
+                            modifier = Modifier.width(100.dp),
+                            onChange = { value -> runCatching { onWorldChange(config.withThingHealth(thing, value)) } },
+                        )
+                    }
+                }
+            }
+            ThingExamineRow(card, enabled) { text ->
+                runCatching { onWorldChange(config.withThingExamine(thing, text)) }
+            }
+        }
+    }
+}
+
+/** Examine description with a small Edit button beside it. Blank text resets the default. */
+@Composable
+private fun ThingExamineRow(card: WorldThingCard, enabled: Boolean, onSave: (String) -> Unit) {
+    var editing by remember(card.thing.id) { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Text(
+                card.examine.ifEmpty { "(empty)" },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (card.examineIsDefault) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        OutlinedButton(
+            onClick = { editing = true },
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+            modifier = Modifier.height(32.dp),
+        ) { Text("Edit", style = MaterialTheme.typography.bodySmall) }
+    }
+    if (editing) {
+        var draft by remember(card.thing.id, card.examine) { mutableStateOf(card.examine) }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text(card.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        singleLine = false,
+                        minLines = 3,
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Leave blank to reset to the default: ${card.examineDefault}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSave(draft)
+                        editing = false
+                    },
+                    enabled = enabled,
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

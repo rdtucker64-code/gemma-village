@@ -532,7 +532,7 @@ private fun WorldSetupCard(
             }
             CreationSection(
                 title = "World parameters",
-                subtitle = "Thing names, food, weather, multipliers, pacing, sizes and 2B-stored fields",
+                subtitle = "Thing cards, weather, multipliers, pacing, sizes and 2B-stored fields",
                 expanded = worldExpanded,
                 onToggle = { worldExpanded = !worldExpanded },
             ) {

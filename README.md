@@ -114,6 +114,13 @@ Combine outcome clarity (2026-12-28, `0.3.4-combine-messages`, `versionCode = 17
 - Progress ticks keep the action line and add the inputs that remain: `The bundle of sticks and twisted fiber are still in hand.`
 - Regression coverage in `ResolverExamineTest.combineOutcomesStateConsumptionMissingCarryAndPersistingProgressInputs`. Core suite 220/220 passed. TEST worlds only; seed 3 was not opened or touched.
 
+World builder thing cards (2026-12-28, `0.3.5-world-thing-cards`, `versionCode = 18`):
+
+- World parameters shows one card per thing instead of separate thing-name, examine, food, and item-size lists. Dual entries appear once: bush, fiber plant, tree, boulder, rock, fallen log, broken bridge, stream, and shelter (plus phenomena and placed things as their own cards).
+- Each item card has a plain name, small/medium/large size chips, an edible toggle, hunger and health delta boxes shown only while edible is on, and the examine description directly under with an Edit button beside it. Blank examine resets the built-in default. Compact rows follow the item editor pattern.
+- Saved parameters are unchanged and need no migration: card edits write the existing `names`, `examine`, `food`, `itemSizes`, and `phenomena` keys. Dual cards keep both saved keys in sync when edited.
+- Tests: `WorldThingCardsTest` covers card count equals thing count, no duplicates with every saved key owned once, edible toggle reveals deltas, and examine edit saves/resets. Core suite 224/224 passed. TEST worlds only; seed 3 was not opened or touched.
+
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 
 ## Build and test
