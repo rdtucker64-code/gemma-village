@@ -37,6 +37,7 @@ import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldSpeed
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.WorldWeather
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -100,6 +102,7 @@ class WorldCoordinator(
     @Volatile private var stopSimFlag = false
     @Volatile private var activeTurnId: String? = null
     private val failureTracker = ConsecutiveFailureTracker()
+    private val initialized = CompletableDeferred<Unit>()
 
     private val turnRunner by lazy {
         WorldTurnRunner(
@@ -154,13 +157,31 @@ class WorldCoordinator(
     /** Called once when the app starts: recover a crashed turn and publish current state. */
     fun init() {
         scope.launch {
+            try {
+                runCatching {
+                    val recovered = repo.recoverInterruptedTurns(System.currentTimeMillis())
+                    refresh()
+                    if (recovered > 0) {
+                        setNotice("Recovered from an interrupted turn at the last saved action. That slot was not replayed.")
+                    }
+                }.onFailure { setError("Could not open the ${repo.kind.name.lowercase(Locale.US)} world: ${it.message ?: it.javaClass.simpleName}") }
+            } finally {
+                initialized.complete(Unit)
+            }
+        }
+    }
+
+    /** Called when Android restarts the foreground service without the app open. */
+    suspend fun restoreLoopForService() {
+        initialized.await()
+        withContext(Dispatchers.IO) {
             runCatching {
-                val recovered = repo.recoverInterruptedTurns(System.currentTimeMillis())
+                val rec = repo.record()
                 refresh()
-                if (recovered > 0) {
-                    setNotice("Recovered from an interrupted turn at the last saved action. That slot was not replayed.")
-                }
-            }.onFailure { setError("Could not open the ${repo.kind.name.lowercase(Locale.US)} world: ${it.message ?: it.javaClass.simpleName}") }
+                if (rec != null && !rec.meta.stopped && !rec.meta.paused) ensureLoop(startService = false)
+            }.onFailure {
+                setError("Could not restore the ${repo.kind.name.lowercase(Locale.US)} world clock: ${it.message ?: it.javaClass.simpleName}")
+            }
         }
     }
 
@@ -200,6 +221,7 @@ class WorldCoordinator(
             running = true,
             paused = rec.meta.paused,
             notificationText = WorldClock.shortLabel(rec.state.slot),
+            worldKind = repo.kind,
         )
     }
 
@@ -501,9 +523,9 @@ class WorldCoordinator(
     /** Basic off-device backup of the world state, journals, and metadata as JSON text. */
     fun exportBackup(): String = repo.backupJson(System.currentTimeMillis()) ?: "{}"
 
-    private fun ensureLoop() {
+    private fun ensureLoop(startService: Boolean = true) {
         if (loopJob?.isActive == true) return
-        WorldService.start(context)
+        if (startService) WorldService.start(context)
         loopJob = scope.launch {
             try {
                 while (isActive) {

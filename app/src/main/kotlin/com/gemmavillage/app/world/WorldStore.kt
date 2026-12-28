@@ -3,6 +3,7 @@ package com.gemmavillage.app.world
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldState
 
 /** One tool call recorded in a round. There is at most one per round. */
@@ -56,7 +57,17 @@ data class ServiceState(
     val running: Boolean = false,
     val paused: Boolean = false,
     val notificationText: String = "",
+    val worldKind: WorldKind? = null,
 )
+
+/** Picks the active world for the shared foreground service. A running world beats a paused one. */
+fun selectServiceState(living: ServiceState?, test: ServiceState?, current: WorldKind?): ServiceState? {
+    val candidates = listOfNotNull(living, test).filter { it.running }
+    return candidates.firstOrNull { !it.paused && it.worldKind == current }
+        ?: candidates.firstOrNull { !it.paused }
+        ?: candidates.firstOrNull { it.worldKind == current }
+        ?: candidates.firstOrNull()
+}
 
 /**
  * SQLite schema with write-ahead logging. The world snapshot is one row; journals, turns,

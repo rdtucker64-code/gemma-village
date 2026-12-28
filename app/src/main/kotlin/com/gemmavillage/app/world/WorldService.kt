@@ -1,5 +1,6 @@
 package com.gemmavillage.app.world
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,46 +17,66 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.gemmavillage.app.GemmaVillageApp
 import com.gemmavillage.app.MainActivity
+import com.gemmavillage.core.world.WorldKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Keeps the hourly slot queue alive with the screen off. The notification shows only the world
- * clock. The partial wake lock is held only while the world runs and is released on pause.
+ * clock and a Pause action while the world runs. The partial wake lock is held only while the
+ * world runs and is released on pause, stop, or service destruction.
  */
 class WorldService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wakeLock: PowerManager.WakeLock? = null
+    private var observing = false
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        val container = (application as GemmaVillageApp).container
-        scope.launch {
-            container.serviceState.collect { state ->
-                if (!state.running) {
-                    stopSelfClean()
-                } else {
-                    showForeground(state.notificationText)
-                    if (state.paused) releaseWake() else acquireWake()
-                }
-            }
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val container = (application as GemmaVillageApp).container
+        if (intent?.action == ACTION_PAUSE) {
+            val requested = intent.getStringExtra(EXTRA_WORLD_KIND)?.let {
+                runCatching { WorldKind.valueOf(it) }.getOrNull()
+            }
+            container.pauseWorldFromNotification(requested)
+        }
         val state = container.serviceState.value
-        showForeground(state.notificationText)
+        showForeground(state.notificationText, state.paused, state.worldKind, state.running && !state.paused)
         if (state.running && !state.paused) acquireWake() else releaseWake()
+        if (!observing) {
+            observing = true
+            scope.launch {
+                if (!state.running) {
+                    withContext(Dispatchers.IO) { container.restoreServiceWorlds() }
+                }
+                container.serviceState.collect { latest ->
+                    if (!latest.running) {
+                        stopSelfClean()
+                    } else {
+                        showForeground(
+                            latest.notificationText,
+                            latest.paused,
+                            latest.worldKind,
+                            !latest.paused,
+                        )
+                        if (latest.paused) releaseWake() else acquireWake()
+                    }
+                }
+            }
+        }
         return START_STICKY
     }
 
-    private fun showForeground(clockText: String) {
-        val notification = buildNotification(clockText.ifBlank { "Gemma Village" })
+    private fun showForeground(clockText: String, paused: Boolean, worldKind: WorldKind?, canPause: Boolean) {
+        val notification = buildNotification(clockText.ifBlank { "Gemma Village" }, paused, worldKind, canPause)
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         } else {
@@ -70,33 +91,61 @@ class WorldService : Service() {
         stopSelf()
     }
 
-    private fun buildNotification(text: String): Notification {
+    private fun buildNotification(
+        text: String,
+        paused: Boolean,
+        worldKind: WorldKind?,
+        canPause: Boolean,
+    ): Notification {
         val open = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setContentTitle("Gemma Village")
-            .setContentText(text)
+            .setContentText(if (paused) "Paused · $text" else text)
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .build()
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        if (canPause) {
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_media_pause,
+                    "Pause",
+                    pauseIntent(worldKind),
+                ).build(),
+            )
+        }
+        return builder.build()
+    }
+
+    private fun pauseIntent(worldKind: WorldKind?): PendingIntent {
+        val intent = Intent(this, WorldService::class.java)
+            .setAction(ACTION_PAUSE)
+            .putExtra(EXTRA_WORLD_KIND, worldKind?.name)
+        return PendingIntent.getService(
+            this,
+            1,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     private fun createChannel() {
         val manager = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(CHANNEL_ID, "World clock", NotificationManager.IMPORTANCE_LOW)
-        channel.description = "Shows the world day and hour while the simulation runs."
+        channel.description = "Shows the world clock and Pause control while the simulation runs."
         channel.setShowBadge(false)
         manager.createNotificationChannel(channel)
     }
 
+    @SuppressLint("WakelockTimeout")
     private fun acquireWake() {
         if (wakeLock?.isHeld == true) return
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -104,7 +153,7 @@ class WorldService : Service() {
             setReferenceCounted(false)
         }
         wakeLock = lock
-        runCatching { lock.acquire(12L * 60L * 60L * 1000L) }
+        runCatching { lock.acquire() }
     }
 
     private fun releaseWake() {
@@ -123,6 +172,8 @@ class WorldService : Service() {
     companion object {
         private const val CHANNEL_ID = "village_world"
         private const val NOTIFICATION_ID = 4101
+        private const val ACTION_PAUSE = "com.gemmavillage.app.action.PAUSE_WORLD"
+        private const val EXTRA_WORLD_KIND = "world_kind"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, WorldService::class.java))

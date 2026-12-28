@@ -7,6 +7,7 @@ import com.gemmavillage.app.bench.DeviceMetrics
 import com.gemmavillage.app.shelf.ShelfRepository
 import com.gemmavillage.app.shelf.ShelfStore
 import com.gemmavillage.app.world.ServiceState
+import com.gemmavillage.app.world.selectServiceState
 import com.gemmavillage.app.world.WorldCoordinator
 import com.gemmavillage.app.world.WorldRepository
 import com.gemmavillage.core.world.WorldKind
@@ -42,6 +43,7 @@ class AppContainer(context: Context) {
     )
 
     val serviceState = MutableStateFlow(ServiceState())
+    private var serviceWorld: WorldKind? = null
 
     /** Living world: its own database, normal clock only. */
     val livingWorld: WorldCoordinator = WorldCoordinator(
@@ -78,14 +80,34 @@ class AppContainer(context: Context) {
         testWorld?.onAppForeground()
     }
 
+    @Synchronized
     fun publishService() {
         val living = livingWorld.serviceSnapshot()
         val test = testWorld?.serviceSnapshot()
-        serviceState.value = living ?: test ?: ServiceState()
+        val chosen = selectServiceState(living, test, serviceWorld)
+        serviceWorld = chosen?.worldKind
+        serviceState.value = chosen ?: ServiceState()
+    }
+
+    /** Called by the foreground service after a process restart so active worlds resume their loop. */
+    suspend fun restoreServiceWorlds() {
+        livingWorld.restoreLoopForService()
+        testWorld?.restoreLoopForService()
+    }
+
+    /** Pauses the world shown in the notification from the notification Pause action. */
+    fun pauseWorldFromNotification(worldKind: WorldKind?) {
+        val coordinator = when (worldKind ?: serviceState.value.worldKind) {
+            WorldKind.TEST -> testWorld ?: livingWorld
+            WorldKind.LIVING -> livingWorld
+            null -> livingWorld
+        }
+        coordinator.pause(NOTIFICATION_PAUSE_REASON)
     }
 
     companion object {
         const val LIVING_DB = "village_living.db"
         const val TEST_DB = "village_test.db"
+        private const val NOTIFICATION_PAUSE_REASON = "Paused from the notification."
     }
 }

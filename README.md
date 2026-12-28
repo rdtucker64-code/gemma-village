@@ -133,6 +133,14 @@ Thing card defaults (2026-12-28, `0.3.7-thing-defaults`, `versionCode = 20`):
 - Saved thing catalogs are JSON in app-private preferences (`ThingDefaultsStore`), with safe fallback to factory defaults for blank or bad JSON. Missing catalog entries in an older saved catalog pick up built-in defaults.
 - Tests: `WorldThingDefaultsTest` adds 3 tests (catalog round-trip and apply, reset versus factory reset, blank/bad/partial saved catalog). Core suite 227/227 passed. TEST worlds only; seed 3 was not opened or touched.
 
+Background world service (2026-12-28, `0.3.8-background-world`, `versionCode = 21`):
+
+- The foreground service now keeps the active world selected correctly when a living world is paused and a TEST world is running. A running world beats a paused one for the shared notification, wake lock, and Pause action.
+- The persistent notification has a `Pause` button while the world runs. Tapping it pauses the world shown in the notification and records the reason `Paused from the notification.` in the intervention log. A paused notification shows `Paused · Day N · HH:00` and has no Pause button.
+- The partial wake lock stays held while the world runs, with no 12-hour timeout, and is released on pause, stop, or service destruction. The notification asks Android to show immediately when the service starts.
+- The service returns `START_STICKY`, does not stop when the task is removed, and resumes an active world loop after a process restart. It still shows only the world clock, never journal, thought, or reason text.
+- Tests: `ServiceStateSelectionTest` adds 4 app unit tests for running versus paused world selection and empty state. Core suite 227/227 passed; app unit tests 4/4 passed. TEST worlds only; seed 3 was not opened, migrated, or touched.
+
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 
 ## Build and test
@@ -140,7 +148,7 @@ The living world (seed 3) is kept separate from test worlds and is not touched b
 Requires JDK 17 and Android SDK 36.
 
 ```sh
-JAVA_HOME=/path/to/jdk17 ANDROID_HOME=/path/to/android-sdk ./gradlew :core:test :app:assembleDebug
+JAVA_HOME=/path/to/jdk17 ANDROID_HOME=/path/to/android-sdk ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug
 ```
 
 194 core JVM tests pass (the perception/rain round adds 6 tests in `PerceptionRainCoverTest` and updates existing body-weather and log expectations; see `dist/phase2a-perception-rain-report.md`). Before this round, 188 tests passed (log cleanup added 1 new test and updated 3 existing log-format test classes; see `dist/phase2a-log-cleanup-report.md`). The Phase 2A UI fix round adds 3 tests (voice label list, scripted first-person TEST run with `Earlier you wrote:` journal framing and observer-log check, and per-entry marker check in seed/compression frames) and updates 1 existing journal-layout assertion (`ResidentPromptsTest` compression frame) to the new past-tense journal marker. `ResidentVoiceTest` now lists the fixed `Earlier you wrote:` label as an allowed line in the first-person leftover audit. No tests were deleted. Phase 2A adds world generation config tests (defaults, weather parity, renames in text and fuzzy parsing, food rules, multipliers, pacing, body text, 2B storage), prompt config tests (overrides, ordered verbs, hidden verbs, save/reset JSON), and the scripted non-default TEST run with the new log format and save/reopen check. Round 10 adds voice transformation tests for update, alert, look, refusal, wake, trigger, and compression, native/fuzzy turn-loop voice delivery, metadata/backup voice persistence, run-log header voice and observer-voice checks, and the scripted three-voice comparison run. Round 9 adds parser tests for synonyms, targets, counts, multi-action first-verb, no-verb/low-confidence refusal timing, and fuzzy journal text, plus fuzzy frame/header/diagnostics tests and the scripted two-mode comparison run. The Phase 1 exit test is a core JVM simulation on a TEST world (seed 7) with a scripted resident and text-form tool calls. The adapter diagnostics and retry-rebuild tests run on TEST worlds and scripted sessions; a scripted run forces two mid-window failures and proves each rebuilt conversation carries her prior tool calls and the run continues. The real LiteRT-LM empty-reply failure was not reproduced on Linux because the runtime and model file need the phone. One live test-world run with this build should capture the full callback sequence, roles, tokens, and sampler values for diagnosis.
