@@ -39,11 +39,18 @@ class WorldGenConfigTest {
         assertFalse(gen.food.isEdible("wood"))
         assertEquals(12, gen.food.hungerFor("berries", BodyRuleConfig()))
         assertEquals(1, gen.food.healthFor("berries", BodyRuleConfig()))
+        assertTrue(gen.food.isEdible("seeds"))
+        assertTrue(gen.food.isEdible("fiber_strands"))
+        assertEquals(3, gen.food.hungerFor("seeds", BodyRuleConfig()))
+        assertEquals(4, gen.food.hungerFor("fiber_strands", BodyRuleConfig()))
+        assertEquals(0, gen.food.healthFor("seeds", BodyRuleConfig()))
+        assertEquals(0, gen.food.healthFor("fiber_strands", BodyRuleConfig()))
         val summary = gen.summary()
         for (needle in listOf(
             "thing names:", "item.berries=berries", "node.berry_bush=bush", "terrain.woods=woods",
             "food:", "berries edible=true hunger=12 health=1", "wood edible=false hunger=0 health=0",
             "cooked berries are a designed incentive", "cooked_berries edible=true hunger=20 health=2",
+            "seeds edible=true hunger=3 health=0", "fiber_strands edible=true hunger=4 health=0",
             "weather weights: day clear 42/rain 20/warm_day 20/storm 9/snow 9", "night clear 34/cold_night 32/rain 16/snow 10/storm 8",
             "cold energy multiplier 1.0x, wet energy multiplier 1.0x", "minutes per action reply 15",
             "resource scarcity 0.0", "regrowth rate 1.0/hour", "yield per take 6.0", "depletion on",
@@ -163,6 +170,34 @@ class WorldGenConfigTest {
         val atHome = WorldGenerator.create("renamed", WorldKind.TEST, 7L, config)
         assertTrue(AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.RAIN, atHome).contains("Drizzle begins outside the shelter."))
         assertEquals(ItemKind.BERRIES, gen.findItem("grapes"))
+    }
+
+    @Test
+    fun seedsAndFiberStrandsAreSmallPlainFoodsByDefault() {
+        val base = WorldGenerator.create("food_defaults", WorldKind.TEST, 7L)
+        val gen = base.config.generation
+        for ((id, hungerDelta) in listOf("seeds" to 3, "fiber_strands" to 4)) {
+            assertTrue("$id is edible by default", gen.food.isEdible(id))
+            assertEquals(hungerDelta, gen.food.hungerFor(id, base.body))
+            assertEquals(0, gen.food.healthFor(id, base.body))
+            val carried = CarryRules.addToPack(
+                base.copy(resident = base.resident.copy(hunger = 30, health = 90)),
+                id,
+                2,
+            )
+            assertTrue("$id counts as carried food", V1Tools.hasEdibleCarried(carried))
+            val eaten = act(carried, "eat", mapOf("item" to id))
+            assertTrue(eaten.resultText, eaten.applied)
+            assertEquals(30 - hungerDelta, eaten.state.resident.hunger)
+            assertEquals("$id leaves health unchanged", 90, eaten.state.resident.health)
+            assertEquals(1, CarryRules.carriedCount(eaten.state, id))
+            val label = gen.itemLabel(id)
+            assertTrue("Plain ate line: ${eaten.resultText}", eaten.resultText.startsWith("You ate the $label."))
+            val lower = eaten.resultText.lowercase()
+            for (word in listOf("food", "edible", "hunger", "use", "useful", "nutrition", "plant", "should")) {
+                assertFalse("Eating text has no use-label '$word': ${eaten.resultText}", lower.contains(word))
+            }
+        }
     }
 
     @Test

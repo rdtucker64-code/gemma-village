@@ -93,6 +93,11 @@ Journal seed fix (2026-12-27, `0.3.1-phase2b-journal-seed`, `versionCode = 14`):
 - A custom seed frame override always keeps the journal layer. `{journal}` is replaced in place by the journal layer; if the override has no `{journal}` placeholder, the journal layer is appended after the override. Prompt editing cannot remove her remembered entries. Selection is unchanged (newest 2 always, older by place relevance then recency, whole entries under `Earlier you wrote:`).
 - Regression test `JournalSeedRegressionTest` writes an entry on the compression turn and checks the next seed frame for 3 override modes x 2 action formats x 3 voices (18 runs, 432 action turns + 18 journal turns + 18 post-compression seed checks = 468 TurnLoop rounds). Core suite 210/210 passed. Sample: `dist/phase2b-journal-seed-fix-sample.txt`; report: `dist/phase2b-journal-seed-fix-report.md`.
 
+Prompt defaults and food defaults fix (2026-12-27, `0.3.2-phase2b-defaults`, `versionCode = 15`):
+
+- Saved prompt defaults from before Phase 2B migrate when loaded: missing `verbSetVersion` (old JSON) adds `examine`, `combine`, `place`, `put_in_ground`, and `write_journal` to the offered action list unless the user explicitly hid that verb. New saved prompt sets carry `verbSetVersion = 2`, so custom offered lists are respected without re-migration. Legacy prompt blocks in stored world configs and old snapshots migrate on load too.
+- Default food values now mark seeds and fiber strands as edible with small hunger relief (seeds 3, fiber strands 4) and health 0. Eating uses the same plain sensation text with no use-labels. Regression tests: `PromptConfigTest.legacySavedDefaultsAddPhase2BVerbsUnlessHidden` (old saved defaults -> new world offers the full 2B verb set, hidden verbs stay hidden, current custom sets are unchanged) and `WorldGenConfigTest.seedsAndFiberStrandsAreSmallPlainFoodsByDefault`. Core suite 212/212 passed. Report: `dist/phase2b-defaults-fix-report.md`.
+
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 
 ## Build and test

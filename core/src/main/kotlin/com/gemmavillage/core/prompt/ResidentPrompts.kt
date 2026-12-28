@@ -57,7 +57,7 @@ data class EnvironmentUpdate(
 
 /** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "phase2b-journal-seed-2026-12-27.1"
+    const val VERSION = "phase2b-defaults-2026-12-27.1"
     const val RULES_TOKENS = 560
     const val JOURNAL_TOKENS = 760
     const val EVENTS_TOKENS = 760

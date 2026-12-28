@@ -3,6 +3,8 @@ package com.gemmavillage.core.config
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Editable prompt text and offered verbs for one world, locked at creation and saved in the
@@ -20,6 +22,8 @@ import kotlinx.serialization.json.Json
  * - triggerText: replaces the awake trigger (verbatim, all voices).
  * - offeredActionVerbs / offeredJournalVerbs: verbs offered per turn kind.
  * - hiddenVerbs: verbs removed from both offered lists (tools visible/hidden toggle).
+ * - verbSetVersion: saved prompt schema marker. Pre-2B saved defaults lack it; migration
+ *   adds Phase 2B action verbs unless the user explicitly hid them.
  */
 @Serializable
 data class PromptConfig(
@@ -31,14 +35,23 @@ data class PromptConfig(
     val offeredActionVerbs: List<String> = DEFAULT_ACTION_VERBS,
     val offeredJournalVerbs: List<String> = DEFAULT_JOURNAL_VERBS,
     val hiddenVerbs: List<String> = emptyList(),
+    val verbSetVersion: Int = CURRENT_VERB_SET_VERSION,
 ) {
     fun normalized(): PromptConfig {
-        val hidden = hiddenVerbs.filter { it in ALL_OFFERABLE }.distinct()
-        val action = offeredActionVerbs.filter { it in ACTION_VERB_CATALOG }.distinct()
+        val source = if (verbSetVersion < CURRENT_VERB_SET_VERSION) {
+            val hiddenNow = hiddenVerbs.toSet()
+            copy(
+                offeredActionVerbs = (offeredActionVerbs + PHASE_2B_ADDED_ACTION_VERBS.filter { it !in hiddenNow }).distinct(),
+                offeredJournalVerbs = (offeredJournalVerbs + JOURNAL_VERB_CATALOG.filter { it !in hiddenNow }).distinct(),
+                verbSetVersion = CURRENT_VERB_SET_VERSION,
+            )
+        } else this
+        val hidden = source.hiddenVerbs.filter { it in ALL_OFFERABLE }.distinct()
+        val action = source.offeredActionVerbs.filter { it in ACTION_VERB_CATALOG }.distinct()
             .ifEmpty { DEFAULT_ACTION_VERBS }
-        val journal = offeredJournalVerbs.filter { it in JOURNAL_VERB_CATALOG }.distinct()
+        val journal = source.offeredJournalVerbs.filter { it in JOURNAL_VERB_CATALOG }.distinct()
             .ifEmpty { DEFAULT_JOURNAL_VERBS }
-        return copy(offeredActionVerbs = action, offeredJournalVerbs = journal, hiddenVerbs = hidden)
+        return source.copy(offeredActionVerbs = action, offeredJournalVerbs = journal, hiddenVerbs = hidden)
     }
 
     /** Offered action verbs after hidden verbs are removed; never empty. */
@@ -99,6 +112,13 @@ data class PromptConfig(
         val DEFAULT_ACTION_VERBS: List<String> = ACTION_VERB_CATALOG
         val DEFAULT_JOURNAL_VERBS: List<String> = JOURNAL_VERB_CATALOG
 
+        const val CURRENT_VERB_SET_VERSION = 2
+
+        /** Action verbs added in Phase 2B; legacy saved defaults get these unless hidden. */
+        val PHASE_2B_ADDED_ACTION_VERBS: List<String> = listOf(
+            "examine", "combine", "place", "put_in_ground", "write_journal",
+        )
+
         /** Friendly words for verbs, used by the fuzzy text action layer. */
         val FUZZY_WORDS: Map<String, String> = mapOf(
             "look_around" to "look",
@@ -125,8 +145,13 @@ data class PromptConfig(
 
         fun fromJsonOrFactory(text: String?): PromptConfig {
             if (text.isNullOrBlank()) return PromptConfig()
-            return runCatching { json.decodeFromString<PromptConfig>(text).normalized() }
-                .getOrElse { PromptConfig() }
+            return runCatching {
+                val root = json.parseToJsonElement(text) as? JsonObject
+                val storedVersion = (root?.get("verbSetVersion") as? JsonPrimitive)?.content?.toIntOrNull()
+                val decoded = json.decodeFromString<PromptConfig>(text)
+                // Missing marker means pre-2B saved defaults; version 0 triggers verb migration.
+                decoded.copy(verbSetVersion = storedVersion ?: 0).normalized()
+            }.getOrElse { PromptConfig() }
         }
     }
 }

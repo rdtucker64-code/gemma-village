@@ -9,6 +9,7 @@ import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldKind
+import com.gemmavillage.core.world.WorldSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -108,6 +109,56 @@ class PromptConfigTest {
         // Hiding every action verb falls back to the default action set; offered lists never go empty.
         val allHidden = PromptConfig(hiddenVerbs = PromptConfig.ACTION_VERB_CATALOG)
         assertEquals(PromptConfig.DEFAULT_ACTION_VERBS.toSet(), V1Tools.offeredIn(worldWithPrompts(allHidden), TurnKind.ACTION))
+    }
+
+    @Test
+    fun legacySavedDefaultsAddPhase2BVerbsUnlessHidden() {
+        // Exact shape saved by the pre-2B app: no verbSetVersion and the old offered list.
+        val legacy = "{\"seedFrameOverride\":\"\",\"orderLine\":\"\",\"journalQuestion\":\"\",\"journalHonestyLine\":\"\",\"triggerText\":\"\",\"offeredActionVerbs\":[\"look_around\",\"check_body\",\"check_pack\",\"walk_to\",\"take\",\"eat\",\"rest\",\"sleep\",\"do_nothing\"],\"offeredJournalVerbs\":[\"write_journal\"],\"hiddenVerbs\":[]}"
+        assertFalse("Old saved defaults have no verbSetVersion marker", legacy.contains("verbSetVersion"))
+        val loaded = PromptConfig.fromJsonOrFactory(legacy)
+        assertEquals(PromptConfig.CURRENT_VERB_SET_VERSION, loaded.verbSetVersion)
+        assertTrue(loaded.toJson().contains("\"verbSetVersion\":${PromptConfig.CURRENT_VERB_SET_VERSION}"))
+
+        val state = worldWithPrompts(loaded)
+        val offered = V1Tools.offeredIn(state, TurnKind.ACTION)
+        assertEquals(V1Tools.PHASE_5_ACTION_VERBS, offered)
+        assertEquals(V1Tools.JOURNAL_VERBS, V1Tools.offeredIn(state, TurnKind.JOURNAL))
+        for (verb in listOf("examine", "combine", "place", "put_in_ground", "write_journal")) {
+            assertTrue("New world from old saved defaults offers $verb", offered.contains(verb))
+        }
+
+        // Explicitly hidden verbs stay hidden during migration; other new verbs are added.
+        val hiddenLegacy = legacy.replace("\"hiddenVerbs\":[]", "\"hiddenVerbs\":[\"examine\",\"place\",\"sleep\"]")
+        val hiddenLoaded = PromptConfig.fromJsonOrFactory(hiddenLegacy)
+        val hiddenState = worldWithPrompts(hiddenLoaded)
+        val hiddenOffered = V1Tools.offeredIn(hiddenState, TurnKind.ACTION)
+        assertFalse("Hidden examine stays hidden", hiddenOffered.contains("examine"))
+        assertFalse("Hidden place stays hidden", hiddenOffered.contains("place"))
+        assertFalse("Hidden sleep stays hidden", hiddenOffered.contains("sleep"))
+        assertTrue("Unhidden new verbs are still added", hiddenOffered.containsAll(setOf("combine", "put_in_ground", "write_journal")))
+
+        // Current saved prompt sets keep their custom offered list without migration.
+        val current = PromptConfig(offeredActionVerbs = listOf("look_around", "rest")).toJson()
+        assertTrue(current.contains("\"verbSetVersion\":${PromptConfig.CURRENT_VERB_SET_VERSION}"))
+        val currentLoaded = PromptConfig.fromJsonOrFactory(current)
+        assertEquals(setOf("look_around", "rest"), V1Tools.offeredIn(worldWithPrompts(currentLoaded), TurnKind.ACTION))
+
+        // A legacy prompt block inside a stored world config also migrates on load.
+        val legacyWorldConfig = "{\"prompts\":$legacy}"
+        val migratedConfig = com.gemmavillage.core.config.WorldConfig.fromJson(legacyWorldConfig)
+        val migratedState = WorldGenerator.create("legacy_config", WorldKind.TEST, 7L, migratedConfig)
+        assertEquals(V1Tools.PHASE_5_ACTION_VERBS, V1Tools.offeredIn(migratedState, TurnKind.ACTION))
+
+        // A legacy snapshot without the marker migrates its stored prompt block too.
+        val oldSnapshot = WorldSnapshot.encode(worldWithPrompts(PromptConfig(offeredActionVerbs = listOf("look_around", "rest"))))
+            .replace(",\"verbSetVersion\":${PromptConfig.CURRENT_VERB_SET_VERSION}", "")
+        assertFalse("Old snapshot has no marker", oldSnapshot.contains("verbSetVersion"))
+        val migratedSnapshot = WorldSnapshot.decode(oldSnapshot)
+        assertEquals(
+            setOf("look_around", "rest") + PromptConfig.PHASE_2B_ADDED_ACTION_VERBS,
+            V1Tools.offeredIn(migratedSnapshot, TurnKind.ACTION),
+        )
     }
 
     @Test

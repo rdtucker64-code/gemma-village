@@ -102,12 +102,20 @@ object ItemCatalog {
 
     fun propertyOf(id: String): String = byId(id)?.property ?: "solid"
 
-    /** Foods with safe defaults. Cooked berries are deliberately more filling: a designed incentive. */
+    /**
+     * Foods with safe defaults. Cooked berries are deliberately more filling: a designed
+     * incentive. Seeds and fiber strands are small plain foods: they ease hunger a little
+     * and add no health.
+     */
     val DEFAULT_EDIBLE: Map<String, Boolean> = ALL.associate { def ->
-        def.id to (def.id == "berries" || def.id == "cooked_berries")
+        def.id to (def.id in setOf("berries", "cooked_berries", "seeds", "fiber_strands"))
     }
-    val DEFAULT_HUNGER: Map<String, Int> = mapOf("berries" to 12, "cooked_berries" to 20)
-    val DEFAULT_HEALTH: Map<String, Int> = mapOf("berries" to 1, "cooked_berries" to 2)
+    val DEFAULT_HUNGER: Map<String, Int> = mapOf(
+        "berries" to 12, "cooked_berries" to 20, "seeds" to 3, "fiber_strands" to 4,
+    )
+    val DEFAULT_HEALTH: Map<String, Int> = mapOf(
+        "berries" to 1, "cooked_berries" to 2, "seeds" to 0, "fiber_strands" to 0,
+    )
 
     /** All names that can refer to an item, including its configured label. */
     fun aliasesFor(id: String, configuredLabel: String): List<String> {

@@ -3,6 +3,8 @@ package com.gemmavillage.core.config
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Phenomena that resident-facing text can mention. The key is stable; the label is what
@@ -119,6 +121,14 @@ data class WorldConfig(
             prettyPrint = false
         }
 
-        fun fromJson(text: String): WorldConfig = json.decodeFromString(text)
+        fun fromJson(text: String): WorldConfig {
+            val root = json.parseToJsonElement(text) as? JsonObject
+            val promptsNode = root?.get("prompts") as? JsonObject
+            val storedVersion = (promptsNode?.get("verbSetVersion") as? JsonPrimitive)?.content?.toIntOrNull()
+            val decoded = json.decodeFromString<WorldConfig>(text)
+            return if (promptsNode != null && (storedVersion == null || storedVersion < PromptConfig.CURRENT_VERB_SET_VERSION)) {
+                decoded.copy(prompts = decoded.prompts.copy(verbSetVersion = 0).normalized())
+            } else decoded
+        }
     }
 }

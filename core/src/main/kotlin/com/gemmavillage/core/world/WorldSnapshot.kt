@@ -1,8 +1,11 @@
 package com.gemmavillage.core.world
 
+import com.gemmavillage.core.config.PromptConfig
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.security.MessageDigest
 
 /**
@@ -28,16 +31,21 @@ object WorldSnapshot {
      * left untouched. Schema-3 TEST snapshots migrate on load under the repository rule.
      */
     fun decode(text: String): WorldState {
-        val root = json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
-        val schema = (root?.get("schemaVersion") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 3
-        val state = decodeRaw(text)
+        val root = json.parseToJsonElement(text) as? JsonObject
+        val schema = (root?.get("schemaVersion") as? JsonPrimitive)?.content?.toIntOrNull() ?: 3
+        val promptsNode = (root?.get("config") as? JsonObject)?.get("prompts") as? JsonObject
+        val promptVersion = (promptsNode?.get("verbSetVersion") as? JsonPrimitive)?.content?.toIntOrNull()
+        var state = decodeRaw(text)
         if (schema < 4 || state.schemaVersion < 4) {
             if (state.kind == WorldKind.LIVING) {
                 throw WorldMigrationRequiredException(
                     "Living world schema ${state.schemaVersion} was not migrated. Migration needs explicit approval.",
                 )
             }
-            return WorldMigration.toV4(state, allowLiving = false)
+            state = WorldMigration.toV4(state, allowLiving = false)
+        }
+        if (promptsNode != null && (promptVersion == null || promptVersion < PromptConfig.CURRENT_VERB_SET_VERSION)) {
+            state = state.copy(config = state.config.copy(prompts = state.config.prompts.copy(verbSetVersion = 0).normalized()))
         }
         return state
     }
