@@ -1,6 +1,8 @@
 package com.gemmavillage.core.world
 
+import com.gemmavillage.core.config.ExamineTexts
 import com.gemmavillage.core.config.ItemSize
+import com.gemmavillage.core.config.Phenomenon
 import java.util.ArrayDeque
 import java.util.Locale
 import kotlin.math.abs
@@ -26,6 +28,9 @@ data class ThingRef(
     val id: String get() = node?.id ?: placed!!.id
     val isNode: Boolean get() = node != null
 }
+
+/** Result of one examine call. [tooFar] means the thing is named but out of examine range. */
+data class ExamineResult(val text: String, val node: ResourceNode? = null, val tooFar: Boolean = false)
 
 /**
  * Resolves plain resident-facing names to the nearest matching thing, and resolves compass
@@ -56,8 +61,47 @@ object ThingResolver {
         "south-west" to (-1 to 1), "southwest" to (-1 to 1), "sw" to (-1 to 1),
     )
 
+    /** Examine range includes at feet and the few-steps band (distance 4 or less). */
+    const val EXAMINE_RANGE = 4
+
+    private val DISTANCE_SUFFIX = Regex(
+        "(?:[,\\s]+)(?:at your feet|right here|a few steps away|a short distance away|further away|" +
+            "a few steps|a short walk away|a walk away|a long walk away)[.!?]*$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val DIRECTION_SUFFIX = Regex(
+        "(?:[,\\s]+)(?:to\\s+the\\s+)?(?:north[-\\s]?east|north[-\\s]?west|south[-\\s]?east|south[-\\s]?west|" +
+            "north|south|east|west|ne|nw|se|sw)[.!?]*$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Strip the distance and direction suffixes that perception writes after a thing name,
+     * such as "at your feet", "east, a few steps away", or "north, further away".
+     * Perception language is always valid input language.
+     */
+    fun stripRelation(raw: String): String {
+        var text = raw.trim().trimEnd('.', '!', '?', ',').trim()
+        if (text.isEmpty()) return raw.trim()
+        var changed = true
+        while (changed) {
+            changed = false
+            for (regex in listOf(DISTANCE_SUFFIX, DIRECTION_SUFFIX)) {
+                val match = regex.find(text) ?: continue
+                val rest = text.substring(0, match.range.first).trimEnd(',', ' ', '.', '!', '?').trim()
+                if (rest.isNotEmpty() && rest != text) {
+                    text = rest
+                    changed = true
+                }
+            }
+        }
+        return text.ifEmpty { raw.trim() }
+    }
+
     private fun clean(raw: String): String =
-        raw.trim().lowercase(Locale.US).removePrefix("the ").removePrefix("a ").removePrefix("an ").trim()
+        stripRelation(raw).trim().lowercase(Locale.US)
+            .removePrefix("the ").removePrefix("a ").removePrefix("an ").trim()
 
     fun matchesNodeLabel(state: WorldState, kind: NodeKind, raw: String): Boolean {
         val gen = state.config.generation
@@ -106,7 +150,7 @@ object ThingResolver {
      * is true. Plain labels resolve to the nearest live match.
      */
     fun find(state: WorldState, raw: String, requirePerceivedId: Boolean = false, maxDistance: Int? = null): ThingRef? {
-        val text = raw.trim()
+        val text = stripRelation(raw).trim()
         if (text.isEmpty()) return null
         val lower = text.lowercase(Locale.US)
         val clean = clean(text)
@@ -149,7 +193,7 @@ object ThingResolver {
 
     /** Walking resolution: directions, landmarks, and plain thing names. */
     fun resolveWalk(state: WorldState, raw: String): WalkTarget? {
-        val text = raw.trim()
+        val text = stripRelation(raw).trim()
         if (text.isEmpty()) return null
         val lower = text.lowercase(Locale.US)
         val clean = clean(text)
@@ -294,41 +338,138 @@ object ThingResolver {
         return null
     }
 
-    /** Plain physical detail for examine. No counts, ids, or purpose hints. */
-    fun examineLine(state: WorldState, raw: String): String? {
-        val ref = find(state, raw, requirePerceivedId = false, maxDistance = state.body.sightRadius) ?: return null
-        val node = ref.node
-        if (node != null) {
-            val gen = state.config.generation
-            val label = gen.nodeLabel(node.kind)
-            return when (node.kind) {
-                NodeKind.BERRY_BUSH -> if (node.amount > 0) "The $label has red berries on it." else "The $label has no berries on it."
-                NodeKind.DEAD_BRANCH -> "The $label is a heap of dry fallen sticks."
-                NodeKind.FIBER_PLANT -> if (node.amount > 0) "The $label has long dry stems." else "The $label is picked clean."
-                NodeKind.LOOSE_STONE -> "The $label is small and rough."
-                NodeKind.SEED_HEADS -> if (node.amount > 0) "The $label carry small dry seeds." else "The $label are bare."
-                NodeKind.ROCK -> "The rock is rough and grey."
-                NodeKind.FALLEN_LOG -> "The fallen log is rough-barked and solid."
-                NodeKind.BOULDER -> "The boulder is large and heavy, with rough faces."
-                NodeKind.STANDING_TREE -> "The standing tree is tall with rough bark."
+    /**
+     * Resolve one examine call. At feet and a few steps succeed; short distance and further
+     * refuse with a get-closer line that names the recognized thing. Carried, held, and
+     * placed items resolve by name. Every item, node, terrain, and phenomenon has editable
+     * plain physical text with a built-in default.
+     */
+    fun examine(state: WorldState, raw: String): ExamineResult? {
+        val text = stripRelation(raw).trim()
+        if (text.isEmpty()) return null
+        val base = clean(text)
+        val resident = state.resident
+        val ref = find(state, text, requirePerceivedId = false, maxDistance = state.body.sightRadius)
+        val distance = ref?.let { max(abs(it.x - resident.x), abs(it.y - resident.y)) }
+        if (ref != null && distance != null && distance <= EXAMINE_RANGE) {
+            val line = when {
+                ref.node != null -> nodeExamineLine(state, ref.node)
+                ref.placed != null -> placedExamineLine(state, ref.placed)
+                else -> null
             }
+            if (line != null) return ExamineResult(line, node = ref.node)
         }
-        val placed = ref.placed ?: return null
+        // Carried and held things are always at hand.
+        carriedExamineLine(state, base)?.let { return ExamineResult(it) }
+        if (ref != null) {
+            val name = when {
+                ref.node != null -> state.config.generation.nodeLabel(ref.node.kind)
+                ref.placed != null -> PlaceText.placedName(state, ref.placed)
+                else -> "thing"
+            }
+            return ExamineResult("The $name is too far away. Get closer to examine it.", tooFar = true)
+        }
+        terrainExamine(state, base)?.let { return it }
+        phenomenonExamine(state, base)?.let { return ExamineResult(it) }
+        return null
+    }
+
+    /** Plain physical examine line when the thing is in range, or null when unknown or too far. */
+    fun examineLine(state: WorldState, raw: String): String? =
+        examine(state, raw)?.takeIf { !it.tooFar }?.text
+
+    private fun nodeExamineLine(state: WorldState, node: ResourceNode): String =
+        state.config.generation.examine.text(ExamineTexts.nodeKey(node.kind))
+
+    private fun placedExamineLine(state: WorldState, placed: PlacedThing): String {
+        val examine = state.config.generation.examine
         return when (placed.kind) {
-            PlacedKind.FIRE -> if (placed.burnRounds > 0) "Flames move over the fuel." else "The fire has gone out."
-            PlacedKind.PLATFORM -> "The platform is low and level."
-            PlacedKind.SHELTER_IMPROVEMENT -> "The shelter looks sturdier."
+            PlacedKind.FIRE -> if (placed.burnRounds > 0) examine.text(ExamineTexts.PLACED_FIRE) else examine.text(ExamineTexts.PLACED_FIRE_OUT)
+            PlacedKind.PLATFORM -> examine.text(ExamineTexts.PLACED_PLATFORM)
+            PlacedKind.SHELTER_IMPROVEMENT -> examine.text(ExamineTexts.PLACED_SHELTER_IMPROVEMENT)
             PlacedKind.PLANTED_SEEDS -> seedStageLine(placed)
-            PlacedKind.BURIED_ITEM -> "The ground is loose here, with something just under the surface."
+            PlacedKind.BURIED_ITEM -> examine.text(ExamineTexts.PLACED_BURIED_ITEM)
             PlacedKind.GROUND_ITEM -> when (placed.itemId) {
                 "twisted_fiber" -> {
                     val smoke = state.effects.any { it.kind == EffectKind.SMOKE && it.roundsLeft > 0 && it.anchorId == placed.id }
-                    if (smoke) "A thin thread of smoke rises from the fiber." else "A knot of twisted fiber lies here."
+                    if (smoke) "A thin thread of smoke rises from the fiber." else itemExamineLine(state, placed.itemId)
                 }
-                "burning_stick" -> "The end of the stick glows." 
-                else -> "The ${state.config.generation.itemLabel(placed.itemId.orEmpty())} is coarse and solid."
+                else -> itemExamineLine(state, placed.itemId.orEmpty())
             }
         }
+    }
+
+    private fun terrainAliases(state: WorldState, terrain: Terrain): List<String> {
+        val base = when (terrain) {
+            Terrain.MEADOW -> listOf("meadow", "grass", "grassland", "clearing")
+            Terrain.WOODS -> listOf("woods", "wood", "forest", "trees")
+            Terrain.SHORE -> listOf("shore", "beach", "bank")
+            Terrain.WATER -> listOf("water", "stream", "river", "lake")
+            Terrain.BROKEN_BRIDGE -> listOf("broken bridge", "bridge")
+        }
+        return (base + state.config.generation.terrainLabel(terrain).lowercase(Locale.US)).distinct()
+    }
+
+    private fun terrainExamine(state: WorldState, base: String): ExamineResult? {
+        val terrain = Terrain.entries.firstOrNull { base in terrainAliases(state, it) } ?: return null
+        val resident = state.resident
+        val radius = state.body.sightRadius
+        val map = WorldRules.mapOf(state)
+        var nearest: Int? = null
+        if (map.terrainAt(resident.x, resident.y) == terrain) nearest = 0
+        else {
+            for (dy in -radius..radius) for (dx in -radius..radius) {
+                val dist = max(abs(dx), abs(dy))
+                if (dist > radius) continue
+                val nx = resident.x + dx
+                val ny = resident.y + dy
+                if (nx !in 0 until WORLD_SIZE || ny !in 0 until WORLD_SIZE) continue
+                if (map.terrainAt(nx, ny) == terrain && (nearest == null || dist < nearest)) nearest = dist
+            }
+        }
+        val dist = nearest ?: return null
+        val label = state.config.generation.terrainLabel(terrain)
+        if (dist <= EXAMINE_RANGE) return ExamineResult(state.config.generation.examine.text(ExamineTexts.terrainKey(terrain)))
+        return ExamineResult("The $label is too far away. Get closer to examine it.", tooFar = true)
+    }
+
+    private fun phenomenonExamine(state: WorldState, base: String): String? {
+        val match = Phenomenon.entries.firstOrNull { p ->
+            base == p.key || base == p.defaultLabel.lowercase(Locale.US) ||
+                base == state.config.phenomena.labelFor(p).lowercase(Locale.US)
+        } ?: return null
+        return state.config.generation.examine.text(ExamineTexts.phenomenonKey(match))
+    }
+
+    /** Look at one carried item by its plain name. Appearance only, never a use. */
+    private fun carriedExamineLine(state: WorldState, raw: String): String? {
+        val gen = state.config.generation
+        val base = clean(raw)
+        val ids = LinkedHashSet<String>()
+        state.resident.hand?.let { if (it.count > 0) ids += ItemCatalog.normalizeId(it.itemId) }
+        for (stack in CarryRules.packStacks(state.resident)) {
+            if (stack.count > 0) ids += ItemCatalog.normalizeId(stack.itemId)
+        }
+        for ((key, count) in state.resident.inventory) {
+            if (count > 0) ids += ItemCatalog.normalizeId(key)
+        }
+        val match = ids.firstOrNull { id ->
+            val names = ItemCatalog.aliasesFor(id, gen.itemLabel(id))
+            base in names || raw.trim().lowercase(Locale.US) in names
+        } ?: return null
+        return itemExamineLine(state, match)
+    }
+
+    /** One item's physical appearance line. Overrides win; otherwise label plus catalog look. */
+    private fun itemExamineLine(state: WorldState, itemId: String): String {
+        val norm = ItemCatalog.normalizeId(itemId)
+        val gen = state.config.generation
+        gen.examine.overrideFor(ExamineTexts.itemKey(norm))?.let { return it }
+        val label = gen.itemLabel(norm).let { if (it == norm && ItemCatalog.BY_ID[norm] != null) ItemCatalog.defaultLabel(norm) else it }
+        val look = ItemCatalog.appearance(norm)
+        if (look != null) return "The $label is $look."
+        val fallback = gen.examine.text(ExamineTexts.itemKey(norm))
+        return fallback.ifBlank { "The $label is coarse and ${ItemCatalog.propertyOf(norm)}." }
     }
 
     fun seedStageLine(placed: PlacedThing): String = when (placed.growthStage.coerceAtLeast(0)) {

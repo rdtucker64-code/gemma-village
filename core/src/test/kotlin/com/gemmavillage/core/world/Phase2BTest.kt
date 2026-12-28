@@ -163,15 +163,20 @@ class Phase2BTest {
         val state = world()
         val settled = state.copy(resident = state.resident.copy(energy = 100, hunger = 10, health = 90))
         val body = act(settled, "check_body").resultText
-        assertEquals("You aren't tired.", body)
-        assertEquals("I am not tired.", ResidentVoice.toFirstPerson(body))
-        assertEquals("Calla — you aren't tired.", ResidentVoice.residentText(body, ResidentUpdateVoice.NAME_ADDRESSED, "Calla"))
+        assertEquals("You feel rested. You aren't tired. You aren't hungry.", body)
+        assertEquals("I feel rested. I am not tired. I am not hungry.", ResidentVoice.toFirstPerson(body))
+        assertEquals(
+            "Calla — you feel rested. You aren't tired. You aren't hungry.",
+            ResidentVoice.residentText(body, ResidentUpdateVoice.NAME_ADDRESSED, "Calla"),
+        )
 
         val hungry = state.copy(resident = state.resident.copy(energy = 100, hunger = 30, health = 90))
         val hungryBody = act(hungry, "check_body").resultText
         assertTrue(hungryBody, hungryBody.contains("Your stomach feels hollow."))
         assertFalse(hungryBody.contains("You aren't tired."))
         assertFalse("Sensation lines stay as before, no addendum", hungryBody.contains("not tired"))
+        assertFalse("No rested addendum while hungry", hungryBody.contains("feel rested"))
+        assertFalse("No hunger addendum while hungry", hungryBody.contains("not hungry"))
     }
 
     @Test
@@ -194,6 +199,40 @@ class Phase2BTest {
         val missing = act(looked.state, "examine", mapOf("target" to "moon"))
         assertFalse(missing.applied)
         assertEquals("Nothing like that is in view.", missing.resultText)
+
+        // A carried item can be examined by its plain name; answers are physical only.
+        val carrying = CarryRules.addToPack(looked.state, "sharp_stone", 1)
+        val sharp = act(carrying, "examine", mapOf("target" to "sharp stone"))
+        assertTrue(sharp.resultText, sharp.applied)
+        assertEquals("The sharp stone is grey, hard, with one thin edge.", sharp.resultText)
+        val carriedStone = CarryRules.addToPack(looked.state, "loose_sharp_head_stick", 1)
+        val head = act(carriedStone, "examine", mapOf("target" to "loose sharp head stick"))
+        assertTrue(head.resultText, head.applied)
+        assertFalse("Carried examine stays physical", head.resultText.contains("spark"))
+        assertEquals(
+            "The stick with a sharp stone head, loose is a thin grey stone sitting loose on the end of a dry stick.",
+            head.resultText,
+        )
+    }
+
+    @Test
+    fun examineDescriptionsGivePhysicalTraitsOnlyAndNeverUsesOrRecipes() {
+        val banned = Regex(
+            "\\b(use|uses|useful|purpose|for|make|makes|made|spark|sparks|fire|fires|cook|cooks|cooked|" +
+                "eat|eats|food|fuel|tool|tools|weapon|carry|carries|pack|capacity|recipe|recipes|combine|" +
+                "combines|bind|binds|attach|attaches|sharpen|sharper)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        for (def in ItemCatalog.ALL) {
+            val look = ItemCatalog.appearance(def.id)
+            assertNotNull("Every item has a plain physical appearance: ${def.id}", look)
+            assertFalse("No purpose or recipe wording for ${def.id}: $look", banned.containsMatchIn(look!!))
+            assertFalse("No digits in appearance for ${def.id}: $look", look.any { it.isDigit() })
+        }
+        val state = CarryRules.addToPack(world(), "sharp_stone", 1)
+        val line = act(state, "examine", mapOf("target" to "sharp stone")).resultText
+        assertEquals("The sharp stone is grey, hard, with one thin edge.", line)
+        assertFalse(banned.containsMatchIn(line.removePrefix("The sharp stone ")))
     }
 
     @Test

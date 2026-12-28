@@ -46,7 +46,8 @@ object CombineResolver {
     )
 
     private fun clean(raw: String): String =
-        raw.trim().lowercase(Locale.US).removePrefix("the ").removePrefix("a ").removePrefix("an ").trim()
+        ThingResolver.stripRelation(raw).trim().lowercase(Locale.US)
+            .removePrefix("the ").removePrefix("a ").removePrefix("an ").trim()
 
     private fun reach(state: WorldState): Int = max(1, state.body.takeReachTiles)
 
@@ -95,6 +96,16 @@ object CombineResolver {
             val id = ItemCatalog.normalizeId(stack.itemId)
             if (aliasMatches(state, id, text)) {
                 out += Operand(OpKind.PACK, id, "pack:$id")
+            }
+        }
+        // Unrepresented legacy inventory entries count as pack contents too.
+        if (state.resident.pack.isNotEmpty() || state.resident.hand != null) {
+            val seen = out.filter { it.kind == OpKind.HAND || it.kind == OpKind.PACK }.mapNotNull { it.itemId }.toSet()
+            for ((key, count) in state.resident.inventory) {
+                val id = ItemCatalog.normalizeId(key)
+                if (count > 0 && id !in seen && aliasMatches(state, id, text)) {
+                    out += Operand(OpKind.PACK, id, "pack:$id")
+                }
             }
         }
         // Ground items at reach (including placed twisted fiber).
@@ -212,6 +223,9 @@ object CombineResolver {
     fun tryCombine(state: WorldState, aRaw: String, bRaw: String): CombineOutcome {
         val matches = findMatches(state, aRaw, bRaw)
         if (matches.isEmpty()) {
+            shortageOrMissing(state, aRaw, bRaw)?.let { (text, detail) ->
+                return CombineOutcome(state, false, text, detail)
+            }
             return CombineOutcome(state, false, refusalFor(state, aRaw, bRaw), "rule=none reason=no match")
         }
         val top = matches.first()
@@ -470,6 +484,77 @@ object CombineResolver {
         h *= -7723592293110705685L
         h = h xor (h ushr 31)
         return (h ushr 11).toDouble() / (1L shl 53).toDouble()
+    }
+
+    /** Catalog item id for a written name, or null when the name is not an item. */
+    private fun canonicalItem(state: WorldState, raw: String): String? {
+        val text = clean(raw)
+        if (text.isEmpty()) return null
+        state.config.generation.findItemId(text)?.let { return ItemCatalog.normalizeId(it) }
+        return ItemCatalog.ALL.firstOrNull { def ->
+            ItemCatalog.aliasesFor(def.id, state.config.generation.itemLabel(def.id)).any { it == text }
+        }?.id
+    }
+
+    /** Available count for a same-item pair across pack, hand, ground at reach, and reachable nodes. */
+    private fun availableCount(state: WorldState, itemId: String): Int {
+        val norm = ItemCatalog.normalizeId(itemId)
+        var total = CarryRules.carriedCount(state, norm)
+        for (placed in state.placed) {
+            if (placed.kind != PlacedKind.GROUND_ITEM || !near(state, placed.x, placed.y)) continue
+            if (ItemCatalog.normalizeId(placed.itemId.orEmpty()) == norm) total += placed.count
+        }
+        for (node in state.nodes) {
+            if (!near(state, node.x, node.y) || node.amount <= 0) continue
+            if (ItemCatalog.normalizeId(node.yieldItem) == norm) total += 1
+        }
+        return total
+    }
+
+    private fun missingLabel(state: WorldState, raw: String): String {
+        val text = clean(raw)
+        if (text.isEmpty()) return raw.trim()
+        canonicalItem(state, raw)?.let { id ->
+            val label = state.config.generation.itemLabel(id)
+            return if (label == id && ItemCatalog.BY_ID[id] != null) ItemCatalog.defaultLabel(id) else label
+        }
+        for (kind in NodeKind.entries) {
+            if (ThingResolver.matchesNodeLabel(state, kind, text)) return state.config.generation.nodeLabel(kind)
+        }
+        if (text == "fire" || text == "campfire" || text == "burning fire") return "fire"
+        if (text == "shelter" || text == "dry shelter" || text == "home") return "shelter"
+        return text
+    }
+
+    private fun oneLabel(label: String): String = when {
+        label.endsWith("ies") && label.length > 3 -> label.dropLast(3) + "y"
+        label.endsWith("s") && !label.endsWith("ss") && label.length > 1 -> label.dropLast(1)
+        else -> label
+    }
+
+    /** Honest missing or shortage refusal, or null when both operands exist and simply do not pair. */
+    private fun shortageOrMissing(state: WorldState, aRaw: String, bRaw: String): Pair<String, String>? {
+        val aOps = operandsFor(state, aRaw)
+        val bOps = operandsFor(state, bRaw)
+        if (aOps.isEmpty() || bOps.isEmpty()) {
+            val missing = if (aOps.isEmpty()) aRaw else bRaw
+            val label = missingLabel(state, missing)
+            if (label.isBlank()) return null
+            return "There is no $label within reach." to "rule=none reason=missing input"
+        }
+        val aId = aOps.mapNotNull { it.itemId }.map { ItemCatalog.normalizeId(it) }.distinct().singleOrNull()
+            ?: canonicalItem(state, aRaw)
+        val bId = bOps.mapNotNull { it.itemId }.map { ItemCatalog.normalizeId(it) }.distinct().singleOrNull()
+            ?: canonicalItem(state, bRaw)
+        if (aId != null && aId == bId) {
+            val have = availableCount(state, aId)
+            if (have < 2) {
+                val rawLabel = state.config.generation.itemLabel(aId)
+                val label = if (rawLabel == aId && ItemCatalog.BY_ID[aId] != null) ItemCatalog.defaultLabel(aId) else rawLabel
+                return "You have only one ${oneLabel(label)}." to "rule=none reason=shortage have=$have"
+            }
+        }
+        return null
     }
 
     /** Plain physics refusal for unmatched operands. Never echoes an internal id. */

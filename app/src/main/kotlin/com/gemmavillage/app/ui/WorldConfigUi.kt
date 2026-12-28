@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.BodyRuleToggles
+import com.gemmavillage.core.config.ExamineTexts
 import com.gemmavillage.core.config.ItemSize
 import com.gemmavillage.core.config.Phenomenon
 import com.gemmavillage.core.config.PromptConfig
@@ -735,6 +736,22 @@ fun WorldGenerationPanel(
                             val next = if (text.isBlank()) worldConfig.phenomena.reset(phenomenon)
                             else worldConfig.phenomena.withLabel(phenomenon, text)
                             onWorldChange(worldConfig.copy(phenomena = next))
+                        }
+                    },
+                )
+            }
+        }
+        Text("Examine descriptions (blank resets to default; physical traits only)", style = MaterialTheme.typography.labelLarge)
+        CompactFlow {
+            for ((key, default) in ExamineTexts.EDITABLE) {
+                CompactTextField(
+                    label = key,
+                    value = gen.examine.overrideFor(key) ?: default,
+                    enabled = enabled,
+                    onChange = { text ->
+                        updateGen {
+                            val next = if (text.isBlank()) gen.examine.reset(key) else gen.examine.withText(key, text)
+                            gen.copy(examine = next)
                         }
                     },
                 )

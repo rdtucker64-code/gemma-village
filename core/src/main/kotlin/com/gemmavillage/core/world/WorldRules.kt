@@ -361,11 +361,12 @@ object WorldRules {
 
     private fun carriedRaw(state: WorldState, raw: String): Pair<String, Int>? {
         val gen = state.config.generation
-        val clean = raw.trim().lowercase(Locale.US)
+        val stripped = ThingResolver.stripRelation(raw).trim()
+        val clean = stripped.lowercase(Locale.US)
         if (clean.isEmpty()) return null
         // Legacy inventory exact key first (old fixtures use "wood" and "stone").
         if (state.resident.pack.isEmpty() && state.resident.hand == null) {
-            val legacyKey = state.resident.inventory.keys.firstOrNull { it.equals(raw.trim(), ignoreCase = true) }
+            val legacyKey = state.resident.inventory.keys.firstOrNull { it.equals(stripped, ignoreCase = true) }
             if (legacyKey != null) {
                 val n = state.resident.inventory[legacyKey] ?: 0
                 if (n > 0) return legacyKey to n
@@ -375,7 +376,7 @@ object WorldRules {
             val id = ItemCatalog.normalizeId(stack.itemId)
             if (ItemCatalog.aliasesFor(id, gen.itemLabel(id)).any { it == clean }) return stack.itemId to stack.count
         }
-        val found = gen.findItemId(raw) ?: return null
+        val found = gen.findItemId(stripped) ?: return null
         val norm = ItemCatalog.normalizeId(found)
         val count = CarryRules.carriedCount(state, norm)
         if (count > 0) return norm to count
@@ -548,11 +549,10 @@ object WorldRules {
 
     private fun handleExamine(state: WorldState, call: ActionCall): CallResult {
         val raw = call.arguments.getValue("target")!!.trim()
-        val ref = ThingResolver.find(state, raw, requirePerceivedId = false, maxDistance = state.body.sightRadius)
-            ?: return refuse(state, "Nothing like that is in view.")
-        val line = ThingResolver.examineLine(state, raw) ?: return refuse(state, "Nothing like that is in view.")
+        val reply = ThingResolver.examine(state, raw) ?: return refuse(state, "Nothing like that is in view.")
+        if (reply.tooFar) return refuse(state, reply.text)
         // Examining refreshes perception for the target node.
-        val node = ref.node
+        val node = reply.node
         var updated = state
         if (node != null) {
             val existing = state.resident.perception?.nodes.orEmpty()
@@ -561,7 +561,7 @@ object WorldRules {
             val next = existing.filterNot { it.id == node.id } + entry
             updated = state.copy(resident = state.resident.copy(perception = PerceptionMemory(state.slot, next)))
         }
-        return result(state, updated, line, "${state.resident.name} examined something nearby.")
+        return result(state, updated, reply.text, "${state.resident.name} examined something nearby.")
     }
 
     private fun handleCombine(state: WorldState, call: ActionCall): CallResult {
@@ -1165,7 +1165,7 @@ object WorldRules {
         return buildString {
             val lines = BodySensations.lines(state)
             if (lines.isEmpty()) {
-                appendLine("You aren't tired.")
+                appendLine("You feel rested. You aren't tired. You aren't hungry.")
             } else {
                 lines.forEach { appendLine(it) }
             }

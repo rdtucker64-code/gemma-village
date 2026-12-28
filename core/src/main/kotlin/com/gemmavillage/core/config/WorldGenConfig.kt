@@ -232,6 +232,8 @@ data class WorldGenConfig(
     val names: ThingNames = ThingNames(),
     val food: FoodConfig = FoodConfig(),
     val weatherFrequencies: WeatherFrequencies = WeatherFrequencies(),
+    /** Editable plain physical examine text for every item, node, terrain, phenomenon, and placed kind. */
+    val examine: ExamineConfig = ExamineConfig(),
     /** Scales resource yield by (1 - scarcity). */
     val resourceScarcity: Double = 0.0,
     /** Regrowth amount per whole in-world hour. */
@@ -305,7 +307,8 @@ data class WorldGenConfig(
             "seed growth ${economy.seedGrowthHours}h in ${economy.seedGrowthStages} stages, pebbles from rock ${economy.pebblesFromRock} || " +
             "fire: sparks ${fire.sparkRounds}, smoke ${fire.smokeRounds}, heat ${fire.heatRounds}, ground burning ${fire.groundBurningRounds}, " +
             "fire start ${fire.fireStartRounds}, fire cap ${fire.fireMaxRounds}, fuel stick ${fire.stickFuelRounds}/bundle ${fire.bundleFuelRounds}/log ${fire.logFuelRounds}, " +
-            "rain loss ${fire.rainLossPerRound}/round, warmth radius ${fire.warmthRadius}, cooking ${fire.cookingRounds}"
+            "rain loss ${fire.rainLossPerRound}/round, warmth radius ${fire.warmthRadius}, cooking ${fire.cookingRounds} || " +
+            "examine descriptions: " + ExamineTexts.EDITABLE.joinToString(", ") { (key, _) -> "$key=${examine.text(key)}" }
     }
 
     companion object {

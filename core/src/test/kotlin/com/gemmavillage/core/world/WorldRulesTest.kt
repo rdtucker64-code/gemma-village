@@ -629,7 +629,7 @@ class WorldRulesTest {
             assertNoClock(text)
         }
         val settled = state.copy(resident = state.resident.copy(hunger = 10, energy = 100, health = 90))
-        assertEquals("You aren't tired.", act(settled, "check_body").resultText)
+        assertEquals("You feel rested. You aren't tired. You aren't hungry.", act(settled, "check_body").resultText)
         val hungry = act(state.copy(resident = state.resident.copy(hunger = 30)), "check_body").resultText
         assertTrue(hungry.contains("Your stomach feels hollow."))
         assertFalse(hungry.any { it.isDigit() })

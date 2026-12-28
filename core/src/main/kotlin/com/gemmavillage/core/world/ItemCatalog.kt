@@ -74,6 +74,48 @@ object ItemCatalog {
 
     val BY_ID: Map<String, ItemDef> = ALL.associateBy { it.id }
 
+    /**
+     * Plain physical appearance for examine. Shape, color, and feel only. Never a use, a
+     * recipe hint, or what the thing can make.
+     */
+    private val APPEARANCE: Map<String, String> = mapOf(
+        "pebble" to "small, smooth, and round",
+        "fallen_stick" to "brown and dry, snapped at one end",
+        "fiber_strands" to "pale and stringy, with loose ends",
+        "berries" to "round and soft, with deep red skins",
+        "seeds" to "small, hard, and tan",
+        "sharp_stone" to "grey, hard, with one thin edge",
+        "twisted_fiber" to "pale and rough, wound in a tight twist",
+        "mashed_berries" to "soft and wet, deep red through",
+        "handful_of_pebbles" to "small, smooth, and rounded",
+        "cut_fiber" to "pale, straight, with clean ends",
+        "cooked_berries" to "warm, soft, and dark red",
+        "woven_hollow_shape" to "woven from pale strands, open at the top and hollow",
+        "bigger_woven_hollow_shape" to "woven from pale strands, wider and deeper than a hand spans",
+        "rock" to "rough, grey, and heavy",
+        "fallen_log" to "thick, rough-barked, and solid",
+        "stone_head_stick" to "a grey rough stone set on the end of a dry stick",
+        "loose_sharp_head_stick" to "a thin grey stone sitting loose on the end of a dry stick",
+        "bound_sharp_head_stick" to "a thin grey stone sitting tight on a dry stick, wrapped in pale fiber",
+        "stick_bundle" to "several dry sticks laid together in a row",
+        "flat_wood_piece" to "flat, smooth-grained, and thin",
+        "lashed_log" to "a rough-barked log wrapped tight in pale fiber",
+        "flat_wood_stack" to "several thin pieces laid flat in a pile",
+        "burning_stick" to "brown wood with a glowing red end",
+        "flat_wood_bound_with_fiber" to "flat wood wrapped tight in pale fiber",
+        "logs_bound_together" to "several rough logs wrapped tight in pale fiber",
+        "boulder" to "large, grey, and heavy, with rough faces",
+        "standing_tree" to "tall, with rough bark and many leaves",
+        "berry_bush" to "a low leafy bush",
+        "fiber_plant" to "a clump of tall dry stems",
+        "shelter" to "four posts and a thatch roof",
+        "broken_bridge" to "old timbers, broken in the middle",
+        "stream" to "clear water moving over stones",
+    )
+
+    /** Plain physical appearance phrase for a carried or placed item, or null when unknown. */
+    fun appearance(id: String): String? = APPEARANCE[normalizeId(id)]
+
     /** Legacy ids that old saved worlds and fixtures may still store. */
     private val LEGACY: Map<String, String> = mapOf(
         "wood" to "fallen_stick",
