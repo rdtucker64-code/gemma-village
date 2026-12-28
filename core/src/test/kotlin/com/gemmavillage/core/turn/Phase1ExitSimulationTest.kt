@@ -20,6 +20,7 @@ import com.gemmavillage.core.world.WorldSnapshot
 import com.gemmavillage.core.world.WorldSpeed
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.WorldWeather
+import com.gemmavillage.core.world.withNearbyBush
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,7 +57,7 @@ class Phase1ExitSimulationTest {
 
     private class SimStore {
         val worldId = "test_village"
-        var state: WorldState = WorldGenerator.create(worldId, WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
+        var state: WorldState = WorldGenerator.create(worldId, WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100)).withNearbyBush()
         var lastProcessedSlot: Long = -1L
         var clockMs: Long = 1_000_000L
         val journals = ArrayList<JournalEntry>()

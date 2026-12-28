@@ -16,6 +16,7 @@ import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.withNearbyBush
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -85,7 +86,7 @@ class RefusalOfferTest {
             val direct = WorldRules.apply(base, TurnKind.ACTION, ActionCall(tool, emptyMap()))
             assertFalse(direct.applied)
             assertEquals(
-                "You have too much energy to rest. Would you like to do nothing instead?",
+                "You have too much energy to rest.",
                 direct.resultText,
             )
             assertEquals(RefusalOfferKind.DO_NOTHING, direct.offer?.kind)
@@ -96,7 +97,7 @@ class RefusalOfferTest {
         offerSession.enqueue(ActionCall("rest", emptyMap()))
         val offered = run(base, offerSession)
         assertEquals(TurnPolicy.END_CALL_REFUSED, offered.endReason)
-        assertEquals("You have too much energy to rest. Would you like to do nothing instead?", offered.state.resident.pendingResult)
+        assertEquals("You have too much energy to rest.", offered.state.resident.pendingResult)
         assertEquals(RefusalOfferKind.DO_NOTHING, offered.state.resident.pendingOffer?.kind)
         assertEquals(offered.state.resident.replyCount + 1, offered.state.resident.pendingOffer?.expiresAfterReplyCount)
 
@@ -139,7 +140,7 @@ class RefusalOfferTest {
 
     @Test
     fun eatInReachOfferAcceptsThenNextEatSucceedsAndDeclineOrExpireDoesNotTake() {
-        val base = world()
+        val base = world().withNearbyBush()
         val direct = WorldRules.apply(base, TurnKind.ACTION, ActionCall("eat", mapOf("item" to "berries")))
         assertFalse(direct.applied)
         assertEquals("Would you like to take some berries to eat?", direct.resultText)
@@ -352,7 +353,7 @@ class RefusalOfferTest {
 
         val eatSession = PersistentTestSession()
         eatSession.enqueue(ActionCall("eat", mapOf("item" to "berries")))
-        val eatOffer = run(world(), eatSession)
+        val eatOffer = run(world().withNearbyBush(), eatSession)
         eatSession.enqueue(textReply("take some berries"))
         val eatAccepted = run(eatOffer.state, eatSession)
         assertEquals("take", eatAccepted.action?.tool)

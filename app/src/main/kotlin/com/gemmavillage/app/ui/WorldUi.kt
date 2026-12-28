@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gemmavillage.app.AppContainer
 import com.gemmavillage.app.shelf.EntryStatus
+import com.gemmavillage.app.world.BodyDefaultsStore
 import com.gemmavillage.app.world.PromptDefaultsStore
 import com.gemmavillage.app.world.RunLogShare
 import com.gemmavillage.app.world.ThingDefaultsStore
@@ -70,6 +71,7 @@ import com.gemmavillage.core.turn.TurnPolicy
 import com.gemmavillage.core.world.InterventionKind
 import com.gemmavillage.core.world.InterventionRecord
 import com.gemmavillage.core.world.JournalEntry
+import com.gemmavillage.core.world.PlacedKind
 import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.ResidentVoice
@@ -201,10 +203,11 @@ private fun WorldSetupCard(
     var worldConfig by remember {
         mutableStateOf(WorldConfig.DEFAULT.withThingDefaults(ThingDefaultsStore.load(appContext)))
     }
-    var bodyConfig by remember { mutableStateOf(BodyRuleConfig()) }
+    var bodyConfig by remember { mutableStateOf(BodyDefaultsStore.load(appContext)) }
     var promptConfig by remember { mutableStateOf(PromptDefaultsStore.load(appContext)) }
     var promptStatus by remember { mutableStateOf<String?>(null) }
     var thingDefaultsStatus by remember { mutableStateOf<String?>(null) }
+    var bodyDefaultsStatus by remember { mutableStateOf<String?>(null) }
     var nameMode by rememberSaveable { mutableStateOf("RANDOM") }
     var customName by rememberSaveable { mutableStateOf("") }
     var modelExpanded by rememberSaveable { mutableStateOf(true) }
@@ -594,7 +597,7 @@ private fun WorldSetupCard(
             }
             CreationSection(
                 title = "Body parameters",
-                subtitle = "Stat names, starting values, rates, costs, thresholds, sensation text, recovery",
+                subtitle = "Stat names, starting values, rates, costs, thresholds, sensation/refusal text, recovery, save as my defaults",
                 expanded = bodyExpanded,
                 onToggle = { bodyExpanded = !bodyExpanded },
             ) {
@@ -603,9 +606,27 @@ private fun WorldSetupCard(
                     energyEnabled = worldConfig.body.energyEnabled,
                     hungerEnabled = worldConfig.body.hungerEnabled,
                     enabled = canCreate,
+                    defaultsStatus = bodyDefaultsStatus,
                     onBodyChange = { bodyConfig = it },
                     onTogglesChange = { worldConfig = worldConfig.withBodyRules(it) },
-                    onReset = { bodyConfig = BodyRuleConfig() },
+                    onSaveDefaults = {
+                        BodyDefaultsStore.save(appContext, bodyConfig)
+                        bodyDefaultsStatus = "Saved the current body parameters and sensation/refusal texts as your defaults for new worlds."
+                    },
+                    onResetDefaults = {
+                        val hadSaved = BodyDefaultsStore.hasSaved(appContext)
+                        bodyConfig = BodyDefaultsStore.load(appContext)
+                        bodyDefaultsStatus = if (hadSaved) {
+                            "Body parameters reset to your saved defaults."
+                        } else {
+                            "No saved body defaults yet. Body parameters reset to factory defaults."
+                        }
+                    },
+                    onReset = {
+                        BodyDefaultsStore.clear(appContext)
+                        bodyConfig = BodyRuleConfig()
+                        bodyDefaultsStatus = "Saved body defaults cleared. Body parameters reset to factory defaults."
+                    },
                 )
             }
             Button(
@@ -877,7 +898,16 @@ fun WorldMapCard(state: WorldState) {
                         else -> Color(0xFF7D7D7D)
                     }
                     if (node.amount > 0) {
-                        drawCircle(color, radius = cell * 0.32f, center = Offset((node.x + 0.5f) * cell, (node.y + 0.5f) * cell))
+                        drawCircle(color, radius = cell * 0.18f, center = Offset((node.x + 0.5f) * cell, (node.y + 0.5f) * cell))
+                    }
+                }
+                for (placed in state.placed) {
+                    if (placed.kind == PlacedKind.GROUND_ITEM && placed.itemId == "fallen_stick" && placed.count > 0) {
+                        drawCircle(
+                            Color(0xFF6D4C2F),
+                            radius = cell * 0.18f,
+                            center = Offset((placed.x + 0.5f) * cell, (placed.y + 0.5f) * cell),
+                        )
                     }
                 }
                 drawRect(
@@ -887,8 +917,8 @@ fun WorldMapCard(state: WorldState) {
                     style = Stroke(width = 1.6f),
                 )
                 val center = Offset((state.resident.x + 0.5f) * cell, (state.resident.y + 0.5f) * cell)
-                drawCircle(Color.White, radius = cell * 0.55f, center = center)
-                drawCircle(Color.Black, radius = cell * 0.3f, center = center)
+                drawCircle(Color.White, radius = cell * 0.38f, center = center)
+                drawCircle(Color.Black, radius = cell * 0.2f, center = center)
             }
             Text(
                 "Green meadow · dark green woods · sand shore · blue water · brown broken bridge (not passable) · " +

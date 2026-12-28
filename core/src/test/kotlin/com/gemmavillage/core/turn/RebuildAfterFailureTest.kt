@@ -12,6 +12,7 @@ import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.withNearbyBush
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -172,7 +173,7 @@ class RebuildAfterFailureTest {
 
     @Test
     fun scriptedRunWithForcedMidWindowFailuresRebuildsWithPriorToolCallsAndContinues() {
-        var state = WorldGenerator.create("test_village", WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
+        var state = WorldGenerator.create("test_village", WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100)).withNearbyBush()
         val session = RebuildingSession()
         val loop = TurnLoop()
         val calls = listOf(

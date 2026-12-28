@@ -127,7 +127,7 @@ object WorldRules {
     private fun restRefusal(state: WorldState): CallResult? {
         if (!state.config.body.energyEnabled) return null
         if (state.resident.energy <= state.body.restRefusalAboveEnergy) return null
-        val prompt = "You have too much energy to rest. Would you like to do nothing instead?"
+        val prompt = BodySensations.restRefusalLine(state.body)
         return refuse(
             state,
             prompt,

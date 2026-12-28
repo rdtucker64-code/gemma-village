@@ -125,7 +125,11 @@ class WorldRulesTest {
         assertEquals("apply() does not advance time; TurnLoop owns flat time", state.slot, result.state.slot)
         assertTrue(result.resultText.contains("Where you are"))
         assertTrue(result.resultText.contains("You are in a dry shelter in a meadow."))
-        assertTrue(result.resultText.contains("A bush at your feet."))
+        assertTrue("Look lists visible things", result.resultText.contains("- "))
+        assertFalse(
+            "Generated resources keep the shelter clear",
+            result.resultText.lines().any { it.startsWith("- ") && it.contains("at your feet") },
+        )
         assertFalse("Phase 2B look has no internal ids", result.resultText.contains("berry_bush_1"))
         assertFalse("Phase 2B look has no node counts", result.resultText.contains("with 5"))
         assertTrue(result.resultText.contains("What you see"))
@@ -391,7 +395,7 @@ class WorldRulesTest {
             assertFalse("$tool refusal is a physics refusal, not invalid", refused.invalid)
             assertEquals(
                 "Refusal offers the nearest valid alternative",
-                "You have too much energy to rest. Would you like to do nothing instead?",
+                "You have too much energy to rest.",
                 refused.resultText,
             )
             assertFalse("Refusal has no numbers", refused.resultText.any { it.isDigit() })

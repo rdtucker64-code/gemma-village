@@ -21,6 +21,7 @@ import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.withNearbyBush
 import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -113,7 +114,7 @@ class UpdateVoiceComparisonTest {
     )
 
     private fun initialState(): WorldState {
-        val base = WorldGenerator.create("test_village", WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
+        val base = WorldGenerator.create("test_village", WorldKind.TEST, 7L, body = BodyRuleConfig(restRefusalAboveEnergy = 100)).withNearbyBush()
         // Same starting state for all three voices: hunger 49 so one threshold alert fires
         // inside the first three updates when the third reply advances time to slot 2.
         return base.copy(resident = base.resident.copy(hunger = 49))

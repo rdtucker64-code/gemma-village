@@ -17,6 +17,7 @@ import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.withNearbyBush
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,7 +80,7 @@ class Phase2AUiFixTest {
             11L,
             residentName = "Nova",
             body = BodyRuleConfig(restRefusalAboveEnergy = 100),
-        )
+        ).withNearbyBush()
         // hunger 49 so one threshold alert fires in the first three updates.
         return base.copy(resident = base.resident.copy(hunger = 49))
     }

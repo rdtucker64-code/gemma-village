@@ -36,7 +36,7 @@ class Phase2BTest {
         assertEquals(0.20, gen.effort.slipChance, 0.0)
 
         // Sparks: two rounds, sharp stone and rock both survive.
-        var state = CarryRules.addToPack(world(), "sharp_stone", 1)
+        var state = CarryRules.addToPack(world().withNearbyRock(), "sharp_stone", 1)
         val rockCountBefore = state.nodes.count { it.kind == NodeKind.ROCK }
         val first = combine(state, "sharp stone", "rock")
         assertTrue(first.applied)
@@ -71,7 +71,7 @@ class Phase2BTest {
 
     @Test
     fun fireChainFromSmokingFiberToBurningStickToFireAndCookedBerries() {
-        var state = CarryRules.placeOnGround(CarryRules.addToPack(world().copy(placed = emptyList()), "sharp_stone", 1), "twisted_fiber", 1)
+        var state = CarryRules.placeOnGround(CarryRules.addToPack(world().copy(placed = emptyList()).withNearbyRock(), "sharp_stone", 1), "twisted_fiber", 1)
         repeat(2) {
             val r = combine(state, "sharp stone", "rock")
             assertTrue(r.resultText, r.applied)
@@ -181,7 +181,7 @@ class Phase2BTest {
 
     @Test
     fun lookAndExamineUsePlainNamesNoIdsOrCountsAndExamineGivesDetail() {
-        val state = world()
+        val state = world().withNearbyBush().withNearbyResource("loose_stone_1", 0, -1)
         val looked = act(state, "look_around")
         assertTrue(looked.applied)
         val lookText = looked.resultText
@@ -237,7 +237,7 @@ class Phase2BTest {
 
     @Test
     fun walkResolvesDirectionsLandmarksAndPlainThingsAndHidesInternalIds() {
-        val state = world()
+        val state = world().withNearbyBush()
         val east = WorldRules.resolveWalkTarget(state, "east")
         assertNotNull(east)
         assertTrue(east!!.direction)
@@ -312,7 +312,7 @@ class Phase2BTest {
 
     @Test
     fun seededLooseHeadSlipKeepsProgressAndConsumesNoToolsOnSuccess() {
-        val slipState = world().copy(seed = 31L, rngCounter = 0L)
+        val slipState = world().withNearbyRock().copy(seed = 31L, rngCounter = 0L)
             .let { CarryRules.addToHand(it, "loose_sharp_head_stick") }
         val slipped = combine(slipState, "loose sharp head stick", "rock")
         assertTrue(slipped.resultText, slipped.applied)
@@ -323,7 +323,7 @@ class Phase2BTest {
         assertEquals(1, CarryRules.carriedCount(slipped.state, "fallen_stick"))
         assertTrue(slipped.observerDetail.contains("slip=true"))
 
-        val noSlip = world().copy(seed = 1L, rngCounter = 0L)
+        val noSlip = world().withNearbyRock().copy(seed = 1L, rngCounter = 0L)
             .let { CarryRules.addToHand(it, "loose_sharp_head_stick") }
         val first = combine(noSlip, "loose sharp head stick", "rock")
         assertTrue(first.applied)

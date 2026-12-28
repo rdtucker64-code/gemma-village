@@ -41,6 +41,8 @@ object BodySensations {
     const val KEY_HEALTH_SORE = "health.sore"
     const val KEY_HEALTH_WORN = "health.worn"
     const val KEY_HEALTH_ACHING = "health.aching"
+    const val KEY_REST_REFUSAL = "refusal.rest"
+    const val DEFAULT_REST_REFUSAL = "You have too much energy to rest."
 
     val EDITABLE_TEXTS: List<Pair<String, String>> = listOf(
         KEY_ENERGY_SPENT to "Your body has no energy left. Your eyes keep closing.",
@@ -55,8 +57,15 @@ object BodySensations {
         KEY_HEALTH_ACHING to "You are a little sore.",
     )
 
+    val EDITABLE_REFUSAL_TEXTS: List<Pair<String, String>> = listOf(
+        KEY_REST_REFUSAL to DEFAULT_REST_REFUSAL,
+    )
+
     private fun text(texts: Map<String, String>, key: String, default: String): String =
         texts[key]?.trim()?.takeIf { it.isNotEmpty() } ?: default
+
+    fun restRefusalLine(body: BodyRuleConfig): String =
+        text(body.sensationTexts, KEY_REST_REFUSAL, DEFAULT_REST_REFUSAL)
 
     fun energyLine(
         energy: Int,
@@ -212,6 +221,9 @@ object BodySensations {
                 "health=${body.statName("health", "Health")} | " +
                 "toggles energy=${toggles.energyEnabled}, hunger=${toggles.hungerEnabled} | " +
                 "sensation texts: " + EDITABLE_TEXTS.joinToString(" ; ") { (key, default) ->
+                    "$key=${body.sensationTexts[key]?.trim()?.takeIf { it.isNotEmpty() } ?: default}"
+                } +
+                " | refusal texts: " + EDITABLE_REFUSAL_TEXTS.joinToString(" ; ") { (key, default) ->
                     "$key=${body.sensationTexts[key]?.trim()?.takeIf { it.isNotEmpty() } ?: default}"
                 }
         return "thresholds: $thresholds || pressures: $pressures || extended: $extended"

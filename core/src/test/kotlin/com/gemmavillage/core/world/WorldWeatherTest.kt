@@ -102,15 +102,17 @@ class WorldWeatherTest {
     fun renamingALabelChangesWordsOnlyNotTimingOrBodyEffects() {
         val renamedConfig = WorldConfig.DEFAULT.withPhenomenonLabel(Phenomenon.RAIN, "falling water")
         val rainSlot = firstRainSlot(7L)
-        val plainState = world().copy(
+        val plainBase = world().withNearbyBush()
+        val renamedBase = world(renamedConfig).withNearbyBush()
+        val plainState = plainBase.copy(
             slot = rainSlot,
-            resident = world().resident.copy(energy = 80, perception = PerceptionMemory(rainSlot, listOf(
+            resident = plainBase.resident.copy(energy = 80, perception = PerceptionMemory(rainSlot, listOf(
                 PerceivedNode("berry_bush_1", NodeKind.BERRY_BUSH, WorldGenerator.HOME_X + 1, WorldGenerator.HOME_Y, 5, true),
             ))),
         )
-        val renamedState = world(renamedConfig).copy(
+        val renamedState = renamedBase.copy(
             slot = rainSlot,
-            resident = world(renamedConfig).resident.copy(energy = 80, perception = PerceptionMemory(rainSlot, listOf(
+            resident = renamedBase.resident.copy(energy = 80, perception = PerceptionMemory(rainSlot, listOf(
                 PerceivedNode("berry_bush_1", NodeKind.BERRY_BUSH, WorldGenerator.HOME_X + 1, WorldGenerator.HOME_Y, 5, true),
             ))),
         )

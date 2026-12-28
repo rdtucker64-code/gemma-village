@@ -117,7 +117,7 @@ class ResidentVoiceTest {
 
     @Test
     fun firstPersonLookResultUsesOwnExperienceAndNoSecondPersonLeftovers() {
-        val base = state()
+        val base = state().withNearbyBush()
         val look = WorldRules.apply(base, TurnKind.ACTION, ActionCall("look_around", emptyMap()))
         assertTrue(look.resultText.startsWith("Where you are"))
         val voiced = ResidentVoice.toFirstPerson(look.resultText)
@@ -171,8 +171,8 @@ class ResidentVoiceTest {
 
         val refusedRest = WorldRules.apply(base, TurnKind.ACTION, ActionCall("rest", emptyMap()))
         assertFalse(refusedRest.applied)
-        assertEquals("You have too much energy to rest. Would you like to do nothing instead?", refusedRest.resultText)
-        assertEquals("I have too much energy to rest. Would I like to do nothing instead?", ResidentVoice.toFirstPerson(refusedRest.resultText))
+        assertEquals("You have too much energy to rest.", refusedRest.resultText)
+        assertEquals("I have too much energy to rest.", ResidentVoice.toFirstPerson(refusedRest.resultText))
     }
 
     @Test

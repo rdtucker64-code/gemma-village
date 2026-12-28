@@ -206,10 +206,14 @@ Perception and rain exposure:
 - Tests: `PerceptionRainCoverTest` covers band boundaries (0/1, 2/4, 5/9, 10/15, out at 16), editable sight radius, landmark and voice/format output, rain walk/take/sleep arithmetic at the shelter, woods, and open meadow, enter/leave cover in rain and snow, and perception text. Core suite: **194 total, 194 passed, 0 failed, 0 errors, 0 skipped**. Sample: `dist/phase2a-perception-rain-sample.txt`. Report: `dist/phase2a-perception-rain-report.md`.
 - Version `0.2.9-perception-rain` (`versionCode = 12`).
 
-Fallen stick ground items:
+World generation cleanup, editable refusal text, and saved body defaults:
 
-- World generation places fallen stick ground items at the same places and counts as the old wood nodes. Look shows `- A fallen stick at your feet.`; take, combine, and examine use the plain name directly.
-- Old TEST worlds convert legacy wood nodes to fallen stick ground items on load. No wood pile wording is used for residents.
-- Version `0.3.10-fallen-stick-ground` (`versionCode = 23`). Core suite 236/236 passed; app suite 4/4 passed; total 240/240.
+- Woods are seeded solid blob clusters (one primary blob plus overlapping radius-grown lobes), not per-tile noise. Each island keeps open meadow, solid contiguous woods, a shore ring, and water. Meadow clearings are carved inside the main woods. The forest island has one solid woods blob. The whole 11x11 shelter clearing is forced to meadow.
+- Generated resources keep the 5-tile shelter clearance and 3-tile minimum spacing, spread across the reachable main island by farthest-point placement.
+- `WorldSnapshotGeneratorTest` covers terrain zones, contiguous main woods (one 4-neighbor component), no tiny woods fragments, interior meadow clearings, and the clear shelter across seeds.
+- Body parameters make the rest refusal text editable (`refusal.rest`); blank uses the default `You have too much energy to rest.`. Body parameters include **Save as my defaults**, **Reset to my defaults**, and **Reset body parameters to factory defaults**. Saved defaults persist app-private JSON and apply to new worlds only; all sensation/refusal texts round-trip with the rest of the body settings.
+- World generation places fallen stick ground items with the same counts as the old wood nodes. Look shows `- A fallen stick at your feet.`; take, combine, and examine use the plain name directly. Old TEST worlds convert legacy wood nodes to fallen stick ground items on load.
+- Observer map resource and resident dots are smaller; fallen stick ground items use the wood dot color.
+- Version `0.3.11-world-gen-cleanup` (`versionCode = 24`). Core suite 240/240 passed; app suite 4/4 passed; total 244/244.
 
 APK builds are not committed to this repository (about 77 MB each). Build with `:app:assembleDebug`.

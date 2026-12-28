@@ -127,6 +127,38 @@ class BodySensationsTest {
     }
 
     @Test
+    fun restRefusalTextDefaultsToPlainLineAndCanBeEdited() {
+        val defaults = BodyRuleConfig()
+        assertEquals("You have too much energy to rest.", BodySensations.restRefusalLine(defaults))
+        assertEquals("I have too much energy to rest.", ResidentVoice.toFirstPerson(BodySensations.restRefusalLine(defaults)))
+        val custom = "My legs are too full of energy to rest."
+        val edited = defaults.withSensationText(BodySensations.KEY_REST_REFUSAL, custom)
+        assertEquals(custom, BodySensations.restRefusalLine(edited))
+        val base = world(body = edited)
+        val high = base.copy(resident = base.resident.copy(energy = 100))
+        val refused = WorldRules.apply(high, TurnKind.ACTION, ActionCall("rest", emptyMap()))
+        assertFalse(refused.applied)
+        assertEquals(custom, refused.resultText)
+        val summary = BodySensations.configSummary(edited)
+        assertTrue(summary.contains("refusal texts: refusal.rest=$custom"))
+    }
+
+    @Test
+    fun savedBodyDefaultsRoundTripSensationAndRefusalTexts() {
+        val edited = BodyRuleConfig()
+            .withSensationText(BodySensations.KEY_HUNGER_EMPTY, "The belly echoes.")
+            .withSensationText(BodySensations.KEY_REST_REFUSAL, "The legs still want to move.")
+        val restored = BodyRuleConfig.fromJsonOrFactory(edited.toJson())
+        assertEquals(edited.sensationTexts, restored.sensationTexts)
+        assertEquals(edited, restored)
+        assertEquals(BodyRuleConfig(), BodyRuleConfig.fromJsonOrFactory("not json"))
+        assertEquals(BodyRuleConfig(), BodyRuleConfig.fromJsonOrFactory(null))
+        val partial = BodyRuleConfig.fromJsonOrFactory("{\"sensationTexts\":{\"refusal.rest\":\"Custom refusal.\"}}")
+        assertEquals("Custom refusal.", BodySensations.restRefusalLine(partial))
+        assertEquals(100, partial.startEnergy)
+    }
+
+    @Test
     fun configSummaryRecordsThresholdsCostsAndPressuresForTheRunHeader() {
         val summary = BodySensations.configSummary(BodyRuleConfig())
         assertTrue(summary.contains("thresholds:"))
@@ -144,5 +176,6 @@ class BodySensationsTest {
         assertTrue(summary.contains("health floor 25"))
         assertTrue(summary.contains("collapse wake at energy 30"))
         assertTrue(summary.contains("compression every 24 awake action replies"))
+        assertTrue(summary.contains("refusal texts: refusal.rest=You have too much energy to rest."))
     }
 }

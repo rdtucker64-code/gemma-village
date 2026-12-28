@@ -1,6 +1,8 @@
 package com.gemmavillage.core.config
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /**
  * Stored, versioned body numbers for the 15-minute turn clock. The rules read these values;
@@ -14,7 +16,8 @@ import kotlinx.serialization.Serializable
  * - plain rest adds at most 2 energy per awake period (1 on each of the first two rest turns,
  *   then 0) so rest-looping cannot replace sleep;
  * - rest and sleep are refused while energy is above [restRefusalAboveEnergy] (default 50),
- *   with a plain sensation refusal that counts as a physics refusal for time;
+ *   with a plain editable refusal text (default "You have too much energy to rest.") that
+ *   counts as a physics refusal for time;
  * - below [spentEnergyThreshold], a called rest becomes a long sleep instead;
  * - a long rest is 32 turns (8 hours) and restores 4 per turn in good conditions (full from 0
  *   in 25 turns), less outside, in cold or wet weather, or when very hungry;
@@ -130,7 +133,7 @@ data class BodyRuleConfig(
     /**
      * Exact sensation text per threshold band. Keys: energy.spent, energy.veryHeavy, energy.heavy,
      * energy.tired, hunger.aching, hunger.empty, hunger.hollow, health.sore, health.worn,
-     * health.aching. Missing or blank = built-in text.
+     * health.aching, refusal.rest. Missing or blank = built-in text.
      */
     val sensationTexts: Map<String, String> = emptyMap(),
 ) {
@@ -217,5 +220,21 @@ data class BodyRuleConfig(
         require(energyHeavyThreshold < energyTiredThreshold) { "Energy thresholds must ascend." }
         require(healthSoreThreshold < healthWornThreshold) { "Health thresholds must ascend." }
         require(healthWornThreshold < healthAchingThreshold) { "Health thresholds must ascend." }
+    }
+
+    fun toJson(): String = json.encodeToString(this)
+
+    companion object {
+        private val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+            prettyPrint = false
+        }
+
+        fun fromJsonOrFactory(text: String?): BodyRuleConfig {
+            if (text.isNullOrBlank()) return BodyRuleConfig()
+            return runCatching { json.decodeFromString<BodyRuleConfig>(text) }
+                .getOrElse { BodyRuleConfig() }
+        }
     }
 }

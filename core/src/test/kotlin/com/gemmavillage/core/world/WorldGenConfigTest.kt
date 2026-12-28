@@ -139,7 +139,7 @@ class WorldGenConfigTest {
         val config = WorldConfig.DEFAULT
             .withGeneration(gen)
             .withPhenomenonLabel(Phenomenon.RAIN, "drizzle")
-        var state = WorldGenerator.create("renamed", WorldKind.TEST, 7L, config)
+        var state = WorldGenerator.create("renamed", WorldKind.TEST, 7L, config).withNearbyBush()
         val look = act(state, "look_around")
         assertTrue(look.resultText, look.resultText.contains("You are in a dry shelter in a grassland."))
         assertTrue(look.resultText, look.resultText.contains("A grape vine at your feet."))
@@ -330,7 +330,7 @@ class WorldGenConfigTest {
             .withGeneration(gen)
             .withPrompts(PromptConfig(orderLine = "Pick one now.", triggerText = "Wake up now."))
         val body = BodyRuleConfig(startEnergy = 77, startHunger = 12, startHealth = 88, statNames = mapOf("energy" to "Vigor"))
-        val state = WorldGenerator.create("roundtrip", WorldKind.TEST, 11L, config, body, residentName = "Nova")
+        val state = WorldGenerator.create("roundtrip", WorldKind.TEST, 11L, config, body, residentName = "Nova").withNearbyBush()
         assertEquals("Nova", state.resident.name)
         assertEquals(77, state.resident.energy)
         assertEquals(12, state.resident.hunger)

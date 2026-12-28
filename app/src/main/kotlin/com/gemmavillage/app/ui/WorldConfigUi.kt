@@ -1118,8 +1118,11 @@ fun BodyParametersPanel(
     energyEnabled: Boolean,
     hungerEnabled: Boolean,
     enabled: Boolean,
+    defaultsStatus: String?,
     onBodyChange: (BodyRuleConfig) -> Unit,
     onTogglesChange: (BodyRuleToggles) -> Unit,
+    onSaveDefaults: () -> Unit,
+    onResetDefaults: () -> Unit,
     onReset: () -> Unit,
 ) {
     fun update(next: BodyRuleConfig) {
@@ -1204,6 +1207,20 @@ fun BodyParametersPanel(
                 },
             )
         }
+        Text("Exact refusal text", style = MaterialTheme.typography.labelLarge)
+        for ((key, default) in BodySensations.EDITABLE_REFUSAL_TEXTS) {
+            PreviewEditField(
+                label = "refusal · $key",
+                value = body.sensationTexts[key]?.trim()?.takeIf { it.isNotEmpty() } ?: "",
+                defaultText = default,
+                enabled = enabled,
+                onSave = { text ->
+                    val next = if (text.isBlank()) body.copy(sensationTexts = body.sensationTexts - key)
+                    else body.withSensationText(key, text)
+                    runCatching { onBodyChange(next) }
+                },
+            )
+        }
         Text("Rest, sleep, long rest, and limits", style = MaterialTheme.typography.labelLarge)
         CompactFlow {
             CompactNumberField("Rest energy per turn", body.restEnergyPerTurn, enabled) { v -> update(body.copy(restEnergyPerTurn = v.coerceAtLeast(0))) }
@@ -1223,7 +1240,32 @@ fun BodyParametersPanel(
             CompactNumberField("Spent threshold (rest becomes long rest)", body.spentEnergyThreshold, enabled) { v -> update { body.withSpentEnergyThreshold(v) } }
             CompactNumberField("Collapse wake energy threshold", body.collapseWakeEnergy, enabled) { v -> update { body.withCollapseWakeEnergy(v) } }
         }
-        OutlinedButton(onClick = onReset, enabled = true) { Text("Reset body parameters to defaults", style = MaterialTheme.typography.bodySmall) }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(
+                onClick = onSaveDefaults,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) { Text("Save as my defaults", style = MaterialTheme.typography.bodySmall) }
+            OutlinedButton(
+                onClick = onResetDefaults,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) { Text("Reset to my defaults", style = MaterialTheme.typography.bodySmall) }
+            OutlinedButton(
+                onClick = onReset,
+                enabled = true,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) { Text("Reset body parameters to factory defaults", style = MaterialTheme.typography.bodySmall) }
+        }
+        Text(
+            "Saved body defaults apply to new worlds only. Reset restores your saved defaults; " +
+                "factory reset clears them and restores the built-in body parameters and texts.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!defaultsStatus.isNullOrBlank()) {
+            Text(defaultsStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 

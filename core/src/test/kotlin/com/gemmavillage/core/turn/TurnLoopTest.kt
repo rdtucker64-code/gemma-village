@@ -15,6 +15,7 @@ import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.WorldWeather
+import com.gemmavillage.core.world.withNearbyBush
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -106,7 +107,7 @@ class TurnLoopTest {
 
     @Test
     fun lookFreeReplyAdvancesZeroAndNextActionSeesLookResultAsToolUpdate() {
-        val base = world()
+        val base = world().withNearbyBush()
         val session = PersistentTestSession()
         session.enqueue(ActionCall("look_around", emptyMap()), thought = "I want to see.")
         val look = run(base, session)

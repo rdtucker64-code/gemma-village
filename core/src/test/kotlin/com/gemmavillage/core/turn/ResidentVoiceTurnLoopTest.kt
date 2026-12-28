@@ -21,6 +21,7 @@ import com.gemmavillage.core.world.WorldClock
 import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.withNearbyBush
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -105,7 +106,7 @@ class ResidentVoiceTurnLoopTest {
             for (voice in ResidentUpdateVoice.entries) {
                 val session = VoiceSession()
                 session.reply = callReply(ActionCall("look_around", emptyMap()), "I look around.")
-                val look = run(state(), TurnKind.ACTION, session, format, voice, 1)
+                val look = run(state().withNearbyBush(), TurnKind.ACTION, session, format, voice, 1)
                 assertFalse(look.failed)
                 val trigger = expectedTrigger(voice)
                 assertEquals("Outcome trigger ($format $voice)", trigger, look.triggerText)

@@ -18,6 +18,7 @@ import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.withNearbyStarterResources
 import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -177,7 +178,7 @@ class FuzzyComparisonTest {
                 sizeRules = com.gemmavillage.core.config.SizeRules(packCapacity = 30, carryLimit = 40),
             ),
         )
-        var state = WorldGenerator.create("test_village", WorldKind.TEST, 7L, config, BodyRuleConfig(restRefusalAboveEnergy = 100))
+        var state = WorldGenerator.create("test_village", WorldKind.TEST, 7L, config, BodyRuleConfig(restRefusalAboveEnergy = 100)).withNearbyStarterResources()
         val session = ScriptedSession(format)
         val loop = TurnLoop()
         val journals = ArrayList<JournalEntry>()

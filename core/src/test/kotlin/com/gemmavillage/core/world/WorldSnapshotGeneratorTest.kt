@@ -2,6 +2,8 @@ package com.gemmavillage.core.world
 
 import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.tools.FuzzyActionParser
+import kotlin.math.abs
+import kotlin.math.max
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -57,22 +59,136 @@ class WorldSnapshotGeneratorTest {
             sticks.map { it.id }.toSet(),
         )
         val starter = sticks.single { it.id == "fallen_stick_1" }
-        assertEquals(WorldGenerator.HOME_X - 1, starter.x)
-        assertEquals(WorldGenerator.HOME_Y, starter.y)
         assertEquals(8, starter.count)
         assertTrue(sticks.all { it.count > 0 })
 
-        val looked = WorldRules.apply(state, TurnKind.ACTION, ActionCall("look_around", emptyMap()))
+        val atStick = state.copy(resident = state.resident.copy(x = starter.x, y = starter.y))
+        val looked = WorldRules.apply(atStick, TurnKind.ACTION, ActionCall("look_around", emptyMap()))
         assertTrue(looked.resultText, looked.resultText.contains("- A fallen stick at your feet."))
         for (old in listOf("pile of wood", "wood pile", "wood_pile", "dead branch")) {
             assertFalse("Resident-facing look has no old wording: $old", looked.resultText.contains(old, ignoreCase = true))
         }
-        assertTrue(ResidentPrompts.perceptionSummary(state).contains("fallen stick at your feet"))
+        assertTrue(ResidentPrompts.perceptionSummary(atStick).contains("fallen stick at your feet"))
+    }
+
+    @Test
+    fun generatedResourcesRespectShelterClearanceNodeSpacingAndIslandSpread() {
+        for (seed in listOf(7L, 11L, 42L, 99L, 2026L)) {
+            val state = world(seed)
+            val points = state.nodes.map { Triple(it.x, it.y, it.kind.name) } +
+                state.placed.filter { it.kind == PlacedKind.GROUND_ITEM && it.itemId == "fallen_stick" }
+                    .map { Triple(it.x, it.y, "fallen_stick") }
+            assertEquals("Resource count stays the same", 62, points.size)
+            for ((x, y, kind) in points) {
+                val fromShelter = max(abs(x - WorldGenerator.HOME_X), abs(y - WorldGenerator.HOME_Y))
+                assertTrue("$kind at ($x,$y) is within 5 tiles of shelter in seed $seed", fromShelter > 5)
+            }
+            for (i in points.indices) {
+                for (j in i + 1 until points.size) {
+                    val (ax, ay, aKind) = points[i]
+                    val (bx, by, bKind) = points[j]
+                    val spacing = max(abs(ax - bx), abs(ay - by))
+                    assertTrue("$aKind and $bKind are closer than 3 tiles in seed $seed", spacing >= 3)
+                }
+            }
+            assertTrue("Resources reach the west side in seed $seed", points.any { it.first <= 12 })
+            assertTrue("Resources reach the east side in seed $seed", points.any { it.first >= 40 })
+            assertTrue("Resources reach the north side in seed $seed", points.any { it.second <= 18 })
+            assertTrue("Resources reach the south side in seed $seed", points.any { it.second >= 46 })
+            val quadrants = points.map { (it.first >= 26) to (it.second >= 32) }.toSet()
+            assertEquals("Resources spread across all four island quadrants in seed $seed", 4, quadrants.size)
+            val outer = points.count { max(abs(it.first - WorldGenerator.HOME_X), abs(it.second - WorldGenerator.HOME_Y)) > 10 }
+            assertTrue(
+                "Resources are not center-clustered in seed $seed (outer=$outer of ${points.size})",
+                outer > points.size / 2,
+            )
+        }
+    }
+
+    private fun componentSizes(points: Set<Int>): List<Int> {
+        val remaining = points.toMutableSet()
+        val sizes = ArrayList<Int>()
+        while (remaining.isNotEmpty()) {
+            val start = remaining.first()
+            remaining.remove(start)
+            val stack = ArrayList<Int>()
+            stack.add(start)
+            var size = 0
+            while (stack.isNotEmpty()) {
+                val idx = stack.removeAt(stack.lastIndex)
+                size++
+                val x = idx % WORLD_SIZE
+                val y = idx / WORLD_SIZE
+                for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
+                    val nx = x + dx
+                    val ny = y + dy
+                    if (nx !in 0 until WORLD_SIZE || ny !in 0 until WORLD_SIZE) continue
+                    val next = ny * WORLD_SIZE + nx
+                    if (remaining.remove(next)) stack.add(next)
+                }
+            }
+            sizes.add(size)
+        }
+        return sizes
+    }
+
+    @Test
+    fun generatedTerrainHasSolidContiguousWoodsClearingsAndClearShelter() {
+        for (seed in listOf(1L, 7L, 11L, 42L, 99L, 2026L)) {
+            val map = WorldGenerator.map(seed)
+            val allWoods = HashSet<Int>()
+            val mainWoods = HashSet<Int>()
+            val terrainCounts = HashMap<Terrain, Int>()
+            for (y in 0 until WORLD_SIZE) {
+                for (x in 0 until WORLD_SIZE) {
+                    val terrain = map.terrainAt(x, y)
+                    terrainCounts[terrain] = (terrainCounts[terrain] ?: 0) + 1
+                    if (terrain != Terrain.WOODS) continue
+                    val idx = y * WORLD_SIZE + x
+                    allWoods.add(idx)
+                    if (x < 55) mainWoods.add(idx)
+                }
+            }
+            for (terrain in listOf(Terrain.MEADOW, Terrain.WOODS, Terrain.SHORE, Terrain.WATER)) {
+                assertTrue("Seed $seed has a $terrain zone", (terrainCounts[terrain] ?: 0) > 0)
+            }
+            for (dy in -WorldGenerator.SHELTER_CLEARANCE_TILES..WorldGenerator.SHELTER_CLEARANCE_TILES) {
+                for (dx in -WorldGenerator.SHELTER_CLEARANCE_TILES..WorldGenerator.SHELTER_CLEARANCE_TILES) {
+                    if (max(abs(dx), abs(dy)) > WorldGenerator.SHELTER_CLEARANCE_TILES) continue
+                    assertEquals(
+                        "Shelter clearing is meadow at (${WorldGenerator.HOME_X + dx},${WorldGenerator.HOME_Y + dy}) in seed $seed",
+                        Terrain.MEADOW,
+                        map.terrainAt(WorldGenerator.HOME_X + dx, WorldGenerator.HOME_Y + dy),
+                    )
+                }
+            }
+            val mainComponents = componentSizes(mainWoods)
+            assertEquals("Main island woods are one solid connected mass in seed $seed: $mainComponents", 1, mainComponents.size)
+            val allComponents = componentSizes(allWoods)
+            assertTrue("Woods are not scattered single tiles in seed $seed: $allComponents", allComponents.all { it >= 8 })
+            assertTrue("Main woods dominate all woods in seed $seed", allComponents.max() >= allWoods.size * 3 / 4)
+
+            var clearingTiles = 0
+            for (y in 2 until WORLD_SIZE - 2) {
+                for (x in 2 until WORLD_SIZE - 2) {
+                    if (map.terrainAt(x, y) != Terrain.MEADOW) continue
+                    fun woodsNear(dx: Int, dy: Int): Boolean = (1..3).any { step ->
+                        val nx = x + dx * step
+                        val ny = y + dy * step
+                        nx in 0 until WORLD_SIZE && ny in 0 until WORLD_SIZE && map.terrainAt(nx, ny) == Terrain.WOODS
+                    }
+                    if (woodsNear(1, 0) && woodsNear(-1, 0) && woodsNear(0, 1) && woodsNear(0, -1)) clearingTiles++
+                }
+            }
+            assertTrue("Seed $seed has a meadow clearing inside woods", clearingTiles > 0)
+        }
     }
 
     @Test
     fun fallenStickGroundItemSupportsDirectExamineTakeAndCombine() {
-        val state = world()
+        val generated = world()
+        val starter = generated.placed.single { it.id == "fallen_stick_1" }
+        val state = generated.copy(resident = generated.resident.copy(x = starter.x, y = starter.y))
         val examined = WorldRules.apply(
             state,
             TurnKind.ACTION,

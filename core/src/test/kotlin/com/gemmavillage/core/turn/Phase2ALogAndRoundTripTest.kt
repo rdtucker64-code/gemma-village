@@ -29,6 +29,7 @@ import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldSnapshot
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.WorldWeather
+import com.gemmavillage.core.world.withNearbyBush
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -119,7 +120,7 @@ class Phase2ALogAndRoundTripTest {
         val config = customConfig()
         val body = customBody()
         val seed = 11L
-        var state = WorldGenerator.create("test_village", WorldKind.TEST, seed, config, body, residentName = "Nova")
+        var state = WorldGenerator.create("test_village", WorldKind.TEST, seed, config, body, residentName = "Nova").withNearbyBush()
         // Confirm creation values and prompt effects before the run.
         assertEquals("Nova", state.resident.name)
         assertEquals(80, state.resident.energy)
