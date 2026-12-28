@@ -12,6 +12,8 @@ import com.gemmavillage.core.tools.V1Tools
 import com.gemmavillage.core.world.ActionCall
 import com.gemmavillage.core.world.CallResult
 import com.gemmavillage.core.world.JournalEntry
+import com.gemmavillage.core.world.RefusalOffer
+import com.gemmavillage.core.world.RefusalOffers
 import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.TurnKind
@@ -301,6 +303,10 @@ class TurnLoop(
         val priorInfoReplies = initialState.resident.consecutiveInfoReplies
         val maxFreeInfo = initialState.body.maxConsecutiveFreeInfoReplies
         val priorRefusals = initialState.resident.consecutiveRefusals
+        val priorOffer = initialState.resident.pendingOffer
+        val offerActiveAtStart = priorOffer != null && !journalTurn &&
+            initialState.resident.replyCount < priorOffer.expiresAfterReplyCount
+        var offerStillAvailable = offerActiveAtStart
 
         val attemptsLimit = maxAttempts.coerceAtLeast(1)
         var actionAttempt = 0
@@ -374,7 +380,102 @@ class TurnLoop(
                     fuzzyParseNote = parsed.logLine()
                     calls = listOfNotNull(parsed.action)
                 }
-                if (fuzzy && calls.isEmpty()) {
+                var currentOffer: RefusalOffer? = if (offerStillAvailable) priorOffer else null
+                offerStillAvailable = false
+                var offerAccepted = false
+                var offerDeclineNoAction = false
+                if (currentOffer != null) {
+                    // Plain text answers count during an offer even in native tool mode.
+                    if (calls.isEmpty()) {
+                        val parsed = FuzzyActionParser.parse(modelText, state, TurnKind.ACTION)
+                        if (parsed.action != null) {
+                            calls = listOf(parsed.action)
+                            if (fuzzyResult == null) fuzzyResult = parsed
+                        }
+                    }
+                    val decision = RefusalOffers.decide(currentOffer, calls, modelText)
+                    if (decision.accepted) {
+                        offerAccepted = true
+                    } else {
+                        // Declining or any other reply consumes the offer, even before a retry.
+                        state = state.copy(resident = state.resident.copy(pendingOffer = null))
+                        offerDeclineNoAction = decision.declineNoAction
+                    }
+                } else if (state.resident.pendingOffer != null) {
+                    state = state.copy(resident = state.resident.copy(pendingOffer = null))
+                }
+                if (offerAccepted) {
+                    attempted = 1
+                    val acceptedOffer = currentOffer!!
+                    val fallbackCall = RefusalOffers.fallbackCall(acceptedOffer)
+                    call = fallbackCall
+                    val callId = "${turn.turnId}#${replyIndex}"
+                    val res = RefusalOffers.executeFallback(state, acceptedOffer)
+                    callResult = res
+                    finalResult = res
+                    onCall(AppliedCall(callId, replyIndex, fallbackCall, res))
+                    if (res.applied) applied = 1
+                    validCall = true
+                    state = res.state
+                    consumed = true
+                    var resultText = res.resultText
+                    val physicsRefusal = !res.invalid && !res.applied
+                    val refusalCharged = physicsRefusal &&
+                        priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
+                    val advanceTime = res.applied || refusalCharged
+                    if (advanceTime) {
+                        val timeRes = WorldRules.advanceActionTime(state)
+                        state = timeRes.state
+                        if (timeRes.resultText.isNotBlank()) {
+                            resultText = if (resultText.isBlank()) timeRes.resultText else "$resultText ${timeRes.resultText}"
+                        }
+                        wakeReason = timeRes.wakeReason
+                        timeAdvanced = timeRes.minutes
+                    } else {
+                        wakeReason = null
+                        timeAdvanced = 0
+                    }
+                    val replyTokens = thinkingTokens + outputTokens
+                    if (mode == "seed") {
+                        ctxSeed = frame!!.totalTokens
+                        ctxUpdate = 0
+                        ctxReply = replyTokens
+                        ctxReplies = 1
+                    } else {
+                        ctxSeed = initialState.resident.contextSeedTokens
+                        ctxUpdate = initialState.resident.contextUpdateTokens + (update?.totalTokens ?: 0)
+                        ctxReply = initialState.resident.contextReplyTokens + replyTokens
+                        ctxReplies = initialState.resident.windowReplies + 1
+                    }
+                    val resident = state.resident
+                    state = state.copy(
+                        resident = resident.copy(
+                            pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
+                            pendingResult = resultText,
+                            pendingOffer = nextOffer(res.offer, replyCountBefore + 1),
+                            conversationSeeded = true,
+                            consecutiveInfoReplies = 0,
+                            consecutiveRefusals = if (physicsRefusal) {
+                                (priorRefusals + 1).coerceAtMost(1_000_000)
+                            } else {
+                                0
+                            },
+                            awakeTurnsSinceCompression = if (advanceTime) {
+                                (resident.awakeTurnsSinceCompression + 1).coerceAtMost(1_000_000)
+                            } else {
+                                resident.awakeTurnsSinceCompression
+                            },
+                            infoCallsThisTurn = emptyList(),
+                            replyCount = replyCountBefore + 1,
+                            contextSeedTokens = ctxSeed,
+                            contextUpdateTokens = ctxUpdate,
+                            contextReplyTokens = ctxReply,
+                            windowReplies = ctxReplies,
+                        ),
+                    )
+                    endReason = if (res.applied) TurnPolicy.END_ACTION_APPLIED else TurnPolicy.END_CALL_REFUSED
+                    if (!res.applied) noActionReason = "call refused: ${res.resultText}"
+                } else if ((fuzzy && calls.isEmpty()) || offerDeclineNoAction) {
                     // Fuzzy mode: no recognized verb or low confidence. The world answers
                     // descriptively and this counts like a refusal for time: first free,
                     // second in a row advances 15 minutes, no effort energy cost, no retry.
@@ -411,6 +512,7 @@ class TurnLoop(
                         resident = resident.copy(
                             pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
                             pendingResult = resultText,
+                            pendingOffer = null,
                             conversationSeeded = if (journalTurn) resident.conversationSeeded else true,
                             consecutiveInfoReplies = 0,
                             consecutiveRefusals = (priorRefusals + 1).coerceAtMost(1_000_000),
@@ -431,7 +533,9 @@ class TurnLoop(
                     validCall = false
                     endReason = TurnPolicy.END_CALL_REFUSED
                     val parsed = fuzzyResult
-                    noActionReason = if (journalTurn) {
+                    noActionReason = if (offerDeclineNoAction) {
+                        "declined the offered alternative; nothing happens"
+                    } else if (journalTurn) {
                         "fuzzy journal turn: no journal reply text; nothing happens"
                     } else {
                         "fuzzy parse found no confident action: ${parsed?.reason ?: "no reply"} (confidence " +
@@ -495,6 +599,7 @@ class TurnLoop(
                                 resident = resident.copy(
                                     pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
                                     pendingResult = resultText,
+                                    pendingOffer = nextOffer(res.offer, replyCountBefore + 1),
                                     conversationSeeded = true,
                                     consecutiveInfoReplies = (priorInfoReplies + 1).coerceAtMost(1_000_000),
                                     consecutiveRefusals = 0,
@@ -552,6 +657,7 @@ class TurnLoop(
                                         resident = resident.copy(
                                             pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
                                             pendingResult = "",
+                                            pendingOffer = null,
                                             conversationSeeded = false,
                                             consecutiveInfoReplies = 0,
                                             consecutiveRefusals = 0,
@@ -610,6 +716,7 @@ class TurnLoop(
                                         resident = resident.copy(
                                             pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
                                             pendingResult = resultText,
+                                            pendingOffer = nextOffer(res.offer, replyCountBefore + 1),
                                             conversationSeeded = true,
                                             consecutiveInfoReplies = 0,
                                             consecutiveRefusals = if (physicsRefusal) {
@@ -688,6 +795,7 @@ class TurnLoop(
                     resident = resident.copy(
                         conversationSeeded = false,
                         pendingResult = "",
+                        pendingOffer = null,
                         contextSeedTokens = 0,
                         contextUpdateTokens = 0,
                         contextReplyTokens = 0,
@@ -703,6 +811,7 @@ class TurnLoop(
                     resident = initialState.resident.copy(
                         conversationSeeded = initialSeeded,
                         pendingResult = initialState.resident.pendingResult,
+                        pendingOffer = null,
                     ),
                 )
                 ctxSeed = initialState.resident.contextSeedTokens
@@ -759,6 +868,10 @@ class TurnLoop(
 
     private     fun estimateTokens(text: String): Int =
         if (text.isEmpty()) 0 else (text.length + 3) / 4
+
+    /** A new offer is valid for one reply only: the reply after the offering turn. */
+    private fun nextOffer(offer: RefusalOffer?, replyCountAfterThisTurn: Int): RefusalOffer? =
+        offer?.copy(expiresAfterReplyCount = replyCountAfterThisTurn + 1)
 
     companion object {
         /** Plain descriptive reply for a fuzzy reply with no recognized verb. */

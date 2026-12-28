@@ -149,12 +149,12 @@ class ResolverExamineTest {
         assertFalse(tooFar.applied)
         assertTrue(tooFar.resultText, tooFar.resultText.contains("pile of wood"))
         assertTrue(tooFar.resultText, tooFar.resultText.contains("closer"))
-        assertEquals("The pile of wood is too far away. Get closer to examine it.", tooFar.resultText)
+        assertEquals("The pile of wood is too far away. Would you like to get closer to it?", tooFar.resultText)
 
         val further = nodesAt(nodeAt(base, NodeKind.DEAD_BRANCH, 12), base = base)
         val far = act(further, "examine", mapOf("target" to "pile of wood east, further away"))
         assertFalse(far.applied)
-        assertEquals("The pile of wood is too far away. Get closer to examine it.", far.resultText)
+        assertEquals("The pile of wood is too far away. Would you like to get closer to it?", far.resultText)
     }
 
     @Test

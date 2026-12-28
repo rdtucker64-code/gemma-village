@@ -171,8 +171,8 @@ class ResidentVoiceTest {
 
         val refusedRest = WorldRules.apply(base, TurnKind.ACTION, ActionCall("rest", emptyMap()))
         assertFalse(refusedRest.applied)
-        assertEquals("Your body will not settle.", refusedRest.resultText)
-        assertEquals("My body will not settle.", ResidentVoice.toFirstPerson(refusedRest.resultText))
+        assertEquals("You have too much energy to rest. Would you like to do nothing instead?", refusedRest.resultText)
+        assertEquals("I have too much energy to rest. Would I like to do nothing instead?", ResidentVoice.toFirstPerson(refusedRest.resultText))
     }
 
     @Test

@@ -186,14 +186,14 @@ class Phase2ARoundTest {
         val refusedRest = WorldRules.apply(high, TurnKind.ACTION, ActionCall("rest", emptyMap()))
         assertFalse(refusedRest.invalid)
         assertFalse(refusedRest.applied)
-        assertEquals("Your body will not settle.", refusedRest.resultText)
+        assertEquals("You have too much energy to rest. Would you like to do nothing instead?", refusedRest.resultText)
         assertEquals(51, refusedRest.state.resident.energy)
         val refusedSleep = WorldRules.apply(high, TurnKind.ACTION, ActionCall("sleep", emptyMap()))
         assertFalse(refusedSleep.invalid)
         assertFalse(refusedSleep.applied)
-        assertEquals("Your body will not settle.", refusedSleep.resultText)
+        assertEquals("You have too much energy to rest. Would you like to do nothing instead?", refusedSleep.resultText)
         assertEquals("First-person refusal is voiced from the plain sensation",
-            "My body will not settle.",
+            "I have too much energy to rest. Would I like to do nothing instead?",
             ResidentVoice.frameText(refusedRest.resultText, ResidentUpdateVoice.FIRST_PERSON))
 
         // At the threshold itself rest and sleep are allowed.
@@ -212,7 +212,7 @@ class Phase2ARoundTest {
         assertTrue(relaxedRest.applied)
         val energy71 = wide.copy(resident = wide.resident.copy(energy = 71))
         val refusedAt71 = WorldRules.apply(energy71, TurnKind.ACTION, ActionCall("rest", emptyMap()))
-        assertEquals("Your body will not settle.", refusedAt71.resultText)
+        assertEquals("You have too much energy to rest. Would you like to do nothing instead?", refusedAt71.resultText)
 
         // A rest when energy is spent becomes a long rest (no nap).
         val spent = base.copy(
@@ -330,7 +330,7 @@ class Phase2ARoundTest {
         assertTrue(compression.text.contains("Since you last remembered"))
         assertTrue(looked.contains("Where you are"))
         assertTrue(looked.contains("What you see"))
-        assertTrue(refuse.contains("Your body will not settle."))
+        assertTrue(refuse.contains("You have too much energy to rest. Would you like to do nothing instead?"))
         assertTrue(update.startsWith("Result\n"))
         assertTrue("Update has Alerts header when alert exists", alertUpdate.contains("\n\nAlerts\n- Your stomach feels empty."))
     }
@@ -353,7 +353,7 @@ class Phase2ARoundTest {
         completed += 1
         assertEquals(TurnPolicy.END_CALL_REFUSED, first.endReason)
         assertEquals("First refusal is free", 0, first.timeAdvancedMinutes)
-        assertEquals("Your body will not settle.", first.state.resident.pendingResult)
+        assertEquals("You have too much energy to rest. Would you like to do nothing instead?", first.state.resident.pendingResult)
         assertEquals(100, first.state.resident.energy)
         val seed = session.starts.first()
         assertEquals(FrameKind.SEED, seed.kind)
@@ -370,10 +370,10 @@ class Phase2ARoundTest {
         assertEquals(TurnPolicy.END_CALL_REFUSED, second.endReason)
         assertEquals("Second consecutive refusal advances 15 minutes", 15, second.timeAdvancedMinutes)
         assertEquals(state.slot + 1, second.state.slot)
-        assertEquals("Your body will not settle.", second.state.resident.pendingResult)
+        assertEquals("You have too much energy to rest. Would you like to do nothing instead?", second.state.resident.pendingResult)
         assertEquals(
             "First-person update carries the plain refusal",
-            "Result\nMy body will not settle.",
+            "Result\nI have too much energy to rest. Would I like to do nothing instead?",
             session.updates.first(),
         )
         state = second.state
@@ -384,7 +384,7 @@ class Phase2ARoundTest {
         val third = run(state, session, attempted - 1, journals)
         assertFalse(third.failed)
         completed += 1
-        assertEquals("Result\nMy body will not settle.", session.updates.last())
+        assertEquals("Result\nI have too much energy to rest. Would I like to do nothing instead?", session.updates.last())
         state = third.state
 
         // Round 4: compression journal turn in a TEST world, still first person.
@@ -459,9 +459,9 @@ class Phase2ARoundTest {
             appendLine("Rounds: attempted $attempted | completed $completed | failed $failed | journal entries ${journals.size}")
             appendLine()
             appendLine("REST REFUSAL ABOVE 50")
-            appendLine("Canonical refusal: \"Your body will not settle.\" (not invalid; counts as a physics refusal for time)")
+            appendLine("Canonical refusal: \"You have too much energy to rest. Would you like to do nothing instead?\" (not invalid; counts as a physics refusal for time)")
             appendLine("First refusal time advanced: 0 min | second consecutive refusal time advanced: 15 min")
-            appendLine("First-person voiced update: <<<${session.updates.firstOrNull { it.contains("body will not settle") } ?: "Result\\nMy body will not settle."}>>>")
+            appendLine("First-person voiced update: <<<${session.updates.firstOrNull { it.contains("too much energy to rest") } ?: "Result\\nI have too much energy to rest. Would I like to do nothing instead?"}>>>")
             appendLine("Rest at energy 40 (at or below 50): applied, restGainUsed ${lowRest.state.resident.restGainUsed}, pending result: <<<$lowRestResult>>>")
             appendLine()
             appendLine("FIRST-PERSON VOICE")

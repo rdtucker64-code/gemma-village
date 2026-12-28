@@ -26,6 +26,8 @@ data class CallResult(
     val invalid: Boolean = false,
     /** Observer-only detail: recipe id, progress rounds, slip result, refusal reason. */
     val observerDetail: String = "",
+    /** Nearest valid alternative when the refusal is fixable. */
+    val offer: RefusalOffer? = null,
 )
 
 data class SleepResult(
@@ -53,8 +55,13 @@ data class TimeResult(
 object WorldRules {
     fun mapOf(state: WorldState): WorldMap = WorldGenerator.map(state.seed)
 
-    private fun refuse(state: WorldState, text: String, invalid: Boolean = false, observerDetail: String = ""): CallResult =
-        CallResult(state, false, text, invalid = invalid, observerDetail = observerDetail)
+    private fun refuse(
+        state: WorldState,
+        text: String,
+        invalid: Boolean = false,
+        observerDetail: String = "",
+        offer: RefusalOffer? = null,
+    ): CallResult = CallResult(state, false, text, invalid = invalid, observerDetail = observerDetail, offer = offer)
 
     private fun result(
         original: WorldState,
@@ -120,7 +127,12 @@ object WorldRules {
     private fun restRefusal(state: WorldState): CallResult? {
         if (!state.config.body.energyEnabled) return null
         if (state.resident.energy <= state.body.restRefusalAboveEnergy) return null
-        return refuse(state, "Your body will not settle.")
+        val prompt = "You have too much energy to rest. Would you like to do nothing instead?"
+        return refuse(
+            state,
+            prompt,
+            offer = RefusalOffer(RefusalOfferKind.DO_NOTHING, prompt = prompt),
+        )
     }
 
     private fun zeroEnergyRefusal(state: WorldState, tool: String): String? {
@@ -302,6 +314,10 @@ object WorldRules {
         val raw = call.arguments.getValue("target")!!.trim()
         val target = resolveWalkTarget(state, raw)
             ?: return refuse(state, "You do not know that place.")
+        return walkToTarget(state, target)
+    }
+
+    private fun walkToTarget(state: WorldState, target: WalkTarget): CallResult {
         if (target.blocked != null) return refuse(state, target.blocked)
         val x = target.pos.x
         val y = target.pos.y
@@ -386,7 +402,7 @@ object WorldRules {
     private fun packMessage(state: WorldState, itemId: String, taken: Int): String =
         "You add ${state.config.generation.itemCount(itemId, taken)} to your pack."
 
-    private fun handleTake(state: WorldState, call: ActionCall): CallResult {
+    private fun handleTake(state: WorldState, call: ActionCall, exactRef: ThingRef? = null): CallResult {
         val target = call.arguments.getValue("target")!!.trim()
         val count = call.arguments["count"]?.trim()?.toInt() ?: 1
         if (count < 1) return refuse(state, "The count must be at least 1.")
@@ -394,7 +410,7 @@ object WorldRules {
         val resident = state.resident
         val reach = state.body.takeReachTiles
         val looksInternal = target.contains('_') || state.nodes.any { it.id.equals(target, ignoreCase = true) }
-        val ref = if (looksInternal) {
+        val ref = exactRef ?: if (looksInternal) {
             ThingResolver.find(state, target, requirePerceivedId = true)
         } else {
             ThingResolver.find(state, target, requirePerceivedId = false)
@@ -413,7 +429,20 @@ object WorldRules {
             if (!node.kind.takeable) return refuse(state, "The $nodeLabel is too large to lift.")
             val itemId = node.yieldItem
             if (!CarryRules.canTakeItem(state, itemId)) return refuse(state, "The $nodeLabel is too large to lift.")
-            if (distance > reach) return refuse(state, "The $nodeLabel is out of reach.")
+            if (distance > reach) {
+                if (node.amount <= 0) return refuse(state, "The $nodeLabel is out of reach.")
+                val prompt = "The $nodeLabel is out of reach. Would you like to walk to it?"
+                return refuse(
+                    state,
+                    prompt,
+                    offer = RefusalOffer(
+                        kind = RefusalOfferKind.WALK_TO_TAKE,
+                        prompt = prompt,
+                        target = "the $nodeLabel",
+                        targetId = node.id,
+                    ),
+                )
+            }
             if (node.amount <= 0) {
                 return refuse(
                     state,
@@ -468,7 +497,19 @@ object WorldRules {
         val itemId = placed.itemId ?: return refuse(state, "Nothing is within reach to take.")
         val label = gen.itemLabel(itemId)
         if (!CarryRules.canTakeItem(state, itemId)) return refuse(state, "The $label is too large to lift.")
-        if (distance > reach) return refuse(state, "The $label is out of reach.")
+        if (distance > reach) {
+            val prompt = "The $label is out of reach. Would you like to walk to it?"
+            return refuse(
+                state,
+                prompt,
+                offer = RefusalOffer(
+                    kind = RefusalOfferKind.WALK_TO_TAKE,
+                    prompt = prompt,
+                    target = "the $label",
+                    targetId = placed.id,
+                ),
+            )
+        }
         val size = CarryRules.effectiveSize(state, itemId)
         var taken = min(count, placed.count)
         if (size == ItemSize.MEDIUM) taken = min(taken, 1)
@@ -487,12 +528,94 @@ object WorldRules {
         return result(state, s, "You take from the ground. $carryText", "${resident.name} took ${gen.itemCount(itemId, taken)} from the ground.")
     }
 
+    private fun eatInReachOffer(state: WorldState, raw: String): RefusalOffer? {
+        val gen = state.config.generation
+        val resident = state.resident
+        val reach = state.body.takeReachTiles
+        val requestedId = gen.findItemId(raw)?.let { ItemCatalog.normalizeId(it) }
+        val clean = ThingResolver.stripRelation(raw).trim().lowercase(Locale.US)
+            .removePrefix("the ").removePrefix("a ").removePrefix("an ").trim()
+        fun distance(x: Int, y: Int): Int = max(abs(x - resident.x), abs(y - resident.y))
+        fun matchesItem(itemId: String): Boolean {
+            val norm = ItemCatalog.normalizeId(itemId)
+            if (requestedId != null && norm == requestedId) return true
+            val label = gen.itemLabel(norm).lowercase(Locale.US)
+            val names = ItemCatalog.aliasesFor(norm, gen.itemLabel(norm))
+            return clean == norm || clean == norm.replace('_', ' ') || clean == label ||
+                clean in names || clean.replace('_', ' ') in names
+        }
+        fun words(itemId: String): String =
+            gen.itemCount(itemId, 2).substringAfter(' ', gen.itemLabel(itemId))
+
+        val effective = gen.effectiveYield()
+        val node = state.nodes
+            .filter { node ->
+                val norm = ItemCatalog.normalizeId(node.yieldItem)
+                distance(node.x, node.y) <= reach && node.kind.takeable && node.amount > 0 &&
+                    effective > 0 && matchesItem(node.yieldItem) &&
+                    CarryRules.canTakeItem(state, norm) &&
+                    CarryRules.effectiveSize(state, norm) == ItemSize.SMALL
+            }
+            .map { node ->
+                val norm = ItemCatalog.normalizeId(node.yieldItem)
+                val taken = if (node.kind.takeAll) {
+                    min(node.amount, effective)
+                } else {
+                    min(1, min(node.amount, effective))
+                }
+                node to taken
+            }
+            .filter { (node, taken) ->
+                taken > 0 && CarryRules.canAddToPack(state, ItemCatalog.normalizeId(node.yieldItem), taken)
+            }
+            .sortedWith(compareBy({ (node, _) -> distance(node.x, node.y) }, { (node, _) -> node.id }))
+            .firstOrNull()
+            ?.first
+        if (node != null) {
+            val itemId = ItemCatalog.normalizeId(node.yieldItem)
+            val prompt = "Would you like to take some ${words(itemId)} to eat?"
+            return RefusalOffer(
+                kind = RefusalOfferKind.TAKE_TO_EAT,
+                prompt = prompt,
+                target = "the ${gen.nodeLabel(node.kind)}",
+                targetId = node.id,
+                itemId = itemId,
+            )
+        }
+        val placed = state.placed
+            .filter { placed ->
+                val itemId = placed.itemId ?: return@filter false
+                val norm = ItemCatalog.normalizeId(itemId)
+                (placed.kind == PlacedKind.GROUND_ITEM || placed.kind == PlacedKind.BURIED_ITEM) &&
+                    placed.count > 0 && distance(placed.x, placed.y) <= reach &&
+                    matchesItem(itemId) && CarryRules.canTakeItem(state, norm) &&
+                    CarryRules.effectiveSize(state, norm) == ItemSize.SMALL &&
+                    CarryRules.canAddToPack(state, norm, 1)
+            }
+            .sortedWith(compareBy({ placed -> distance(placed.x, placed.y) }, { placed -> placed.id }))
+            .firstOrNull()
+        if (placed != null) {
+            val itemId = ItemCatalog.normalizeId(placed.itemId.orEmpty())
+            val prompt = "Would you like to take some ${words(itemId)} to eat?"
+            return RefusalOffer(
+                kind = RefusalOfferKind.TAKE_TO_EAT,
+                prompt = prompt,
+                target = PlaceText.placedName(state, placed),
+                targetId = placed.id,
+                itemId = itemId,
+            )
+        }
+        return null
+    }
+
     private fun handleEat(state: WorldState, call: ActionCall): CallResult {
         val raw = call.arguments.getValue("item")!!.trim()
         val gen = state.config.generation
         val found = carriedRaw(state, raw)
         if (found == null) {
             val label = gen.findItemId(raw)?.let { gen.itemLabel(it) }
+            val offer = eatInReachOffer(state, raw)
+            if (offer != null) return refuse(state, offer.prompt, offer = offer)
             return refuse(state, if (label != null) "You do not carry any $label." else "You do not carry anything like that.")
         }
         val itemId = found.first
@@ -550,7 +673,26 @@ object WorldRules {
     private fun handleExamine(state: WorldState, call: ActionCall): CallResult {
         val raw = call.arguments.getValue("target")!!.trim()
         val reply = ThingResolver.examine(state, raw) ?: return refuse(state, "Nothing like that is in view.")
-        if (reply.tooFar) return refuse(state, reply.text)
+        if (reply.tooFar) {
+            val ref = ThingResolver.find(state, raw, maxDistance = state.body.sightRadius)
+            val target = ThingResolver.stripRelation(raw).trim().ifEmpty { raw.trim() }
+            val name = reply.text.substringBefore(" is too far away").removePrefix("The ")
+            val prompt = if (name.isNotBlank() && reply.text.contains(" is too far away")) {
+                "The $name is too far away. Would you like to get closer to it?"
+            } else {
+                "It is too far away. Would you like to get closer to it?"
+            }
+            return refuse(
+                state,
+                prompt,
+                offer = RefusalOffer(
+                    kind = RefusalOfferKind.WALK_CLOSER_EXAMINE,
+                    prompt = prompt,
+                    target = target,
+                    targetId = ref?.id.orEmpty(),
+                ),
+            )
+        }
         // Examining refreshes perception for the target node.
         val node = reply.node
         var updated = state
@@ -629,7 +771,11 @@ object WorldRules {
                 val fire = PlacedThing(fireId, state.resident.x, state.resident.y, PlacedKind.FIRE, burnRounds = gen.fire.fireStartRounds)
                 s = s.copy(nextThingSeq = s.nextThingSeq + 1, placed = s.placed + fire)
                 s = s.copy(resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.placeEnergy)))
-                return result(state, s, "The fuel catches. A fire burns here.", "${resident.name} placed a burning stick on fuel.", observerDetail = "place=fire startRounds=${gen.fire.fireStartRounds}")
+                val carriedAway = ArrayList<String>()
+                carriedAway += noLongerInPack("burning stick")
+                if (groundFuel == null) carriedAway += noLongerInPack(gen.itemLabel(fuelId))
+                val fireText = "The fuel catches. A fire burns here. " + carriedAway.joinToString(" ")
+                return result(state, s, fireText, "${resident.name} placed a burning stick on fuel.", observerDetail = "place=fire startRounds=${gen.fire.fireStartRounds}")
             }
             // Bare ground: a short-lived ground burning stick, not a fire.
             var s = CarryRules.removeCarried(state, itemId, 1).first
@@ -637,7 +783,8 @@ object WorldRules {
             val placed = PlacedThing(id, state.resident.x, state.resident.y, PlacedKind.GROUND_ITEM, "burning_stick", 1, burnRounds = gen.fire.groundBurningRounds)
             s = s.copy(nextThingSeq = s.nextThingSeq + 1, placed = s.placed + placed)
             s = s.copy(resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.placeEnergy)))
-            return result(state, s, "The burning stick lies on the ground.", "${resident.name} set down a burning stick.", observerDetail = "place=ground burning stick rounds=${gen.fire.groundBurningRounds}")
+            val groundText = "The burning stick lies on the ground. ${noLongerInPack("burning stick")}"
+            return result(state, s, groundText, "${resident.name} set down a burning stick.", observerDetail = "place=ground burning stick rounds=${gen.fire.groundBurningRounds}")
         }
 
         if (occupiedSpot(state, state.resident.x, state.resident.y)) {
@@ -652,7 +799,7 @@ object WorldRules {
         }
         s = s.copy(nextThingSeq = s.nextThingSeq + 1, placed = s.placed + placed)
         s = s.copy(resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.placeEnergy)))
-        val text = if (placed.kind == PlacedKind.PLATFORM) "You place the $label on the ground." else "You place the $label on the ground."
+        val text = "You place the $label on the ground. ${noLongerInPack(label)}"
         return result(state, s, text, "${resident.name} placed $label.", observerDetail = "place=${placed.kind.name}")
     }
 
@@ -677,8 +824,71 @@ object WorldRules {
         }
         s = s.copy(nextThingSeq = s.nextThingSeq + 1, placed = s.placed + placed)
         s = s.copy(resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.putInGroundEnergy)))
-        val text = if (placed.kind == PlacedKind.PLANTED_SEEDS) "You put the seeds in the ground." else "You put the $label in the ground."
+        val text = if (placed.kind == PlacedKind.PLANTED_SEEDS) {
+            "You put the seeds in the ground. ${noLongerInPack("seeds")}"
+        } else {
+            "You put the $label in the ground. ${noLongerInPack(label)}"
+        }
         return result(state, s, text, "${state.resident.name} put $label in the ground.", observerDetail = "putInGround=${placed.kind.name}")
+    }
+
+    private fun noLongerInPack(label: String): String {
+        val verb = if (label.endsWith("s", ignoreCase = true)) "are" else "is"
+        return "The $label $verb no longer in your pack."
+    }
+
+    private fun refById(state: WorldState, id: String): ThingRef? {
+        if (id.isBlank()) return null
+        state.nodes.firstOrNull { it.id == id }?.let { return ThingRef(node = it) }
+        state.placed.firstOrNull { it.id == id }?.let { return ThingRef(placed = it) }
+        return null
+    }
+
+    /**
+     * Run the nearest valid alternative for a pending refusal offer. Acceptance keeps the
+     * exact node or placed thing that was offered, so a same-kind neighbor cannot be used
+     * by mistake. The turn loop handles time, logs, and confirmations.
+     */
+    fun applyFallback(state: WorldState, offer: RefusalOffer): CallResult {
+        if (state.resident.asleep) return refuse(state, "You are asleep.")
+        return when (offer.kind) {
+            RefusalOfferKind.DO_NOTHING -> handleDoNothing(state)
+            RefusalOfferKind.TAKE_TO_EAT -> {
+                val ref = refById(state, offer.targetId)
+                    ?: return refuse(state, "Nothing is within reach to take.")
+                handleTake(state, ActionCall("take", mapOf("target" to offer.targetId)), exactRef = ref)
+            }
+            RefusalOfferKind.WALK_TO_TAKE, RefusalOfferKind.WALK_CLOSER_EXAMINE -> {
+                zeroEnergyRefusal(state, "walk_to")?.let { return refuse(state, it) }
+                val ref = refById(state, offer.targetId)
+                val target = if (ref != null) {
+                    val label = if (ref.node != null) {
+                        "the ${state.config.generation.nodeLabel(ref.node.kind)}"
+                    } else {
+                        "the ${PlaceText.placedName(state, ref.placed!!)}"
+                    }
+                    WalkTarget(ref.pos, label)
+                } else {
+                    resolveWalkTarget(state, offer.target)
+                }
+                if (target == null) {
+                    refuse(state, "You do not know that place.")
+                } else {
+                    var res = walkToTarget(state, target)
+                    var guard = 0
+                    while (res.applied && guard++ < WORLD_SIZE) {
+                        val pos = res.state.resident.pos
+                        val distance = max(abs(pos.x - target.pos.x), abs(pos.y - target.pos.y))
+                        if (distance == 0) break
+                        if (res.state.config.body.energyEnabled && res.state.resident.energy <= 0) break
+                        val next = walkToTarget(res.state, target)
+                        if (!next.applied || next.state.resident.pos == pos) break
+                        res = next
+                    }
+                    res
+                }
+            }
+        }
     }
 
     private fun handleRest(state: WorldState): CallResult {

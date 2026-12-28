@@ -335,6 +335,8 @@ data class ResidentState(
     val pendingAlerts: List<String> = emptyList(),
     /** Result of the last reply, delivered as the next environment/tool message. */
     val pendingResult: String = "",
+    /** One fixable-refusal offer waiting for the next reply; null when none is pending. */
+    val pendingOffer: RefusalOffer? = null,
     /** True when the persistent action conversation has a live seed for this resident. */
     val conversationSeeded: Boolean = false,
     /** Consecutive information-only replies (look/check_body/check_pack). */

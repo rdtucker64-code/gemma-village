@@ -466,7 +466,8 @@ class TurnLoopTest {
         val session = PersistentTestSession()
 
         // First refusal in a row: physics fact only, 0 in-world minutes, no effort energy cost.
-        session.enqueue(ActionCall("take", mapOf("target" to "berry_bush_1")))
+        // Unknown walk targets have no refusal offer, so consecutive refusals stay consecutive.
+        session.enqueue(ActionCall("walk_to", mapOf("target" to "nowhere_special")))
         val first = run(moved, session)
         assertFalse(first.failed)
         assertTrue(first.consumedSlot)
@@ -481,10 +482,10 @@ class TurnLoopTest {
         assertEquals("First refusal costs no effort energy", 50, afterFirst.resident.energy)
         assertEquals(1, afterFirst.resident.consecutiveRefusals)
         assertEquals("Free refusal does not count as an awake action turn", moved.resident.awakeTurnsSinceCompression, afterFirst.resident.awakeTurnsSinceCompression)
-        assertTrue(afterFirst.resident.pendingResult.contains("out of reach"))
+        assertTrue(afterFirst.resident.pendingResult.contains("do not know"))
 
         // Second consecutive refusal: advances 15 minutes, still no effort energy cost.
-        session.enqueue(ActionCall("take", mapOf("target" to "berry_bush_1")))
+        session.enqueue(ActionCall("walk_to", mapOf("target" to "nowhere_special")))
         val second = run(afterFirst, session)
         assertFalse(second.failed)
         assertEquals(TurnPolicy.END_CALL_REFUSED, second.endReason)
@@ -505,7 +506,7 @@ class TurnLoopTest {
         assertEquals(0, info.state.resident.consecutiveRefusals)
 
         // Next refusal starts a new streak: free again.
-        session.enqueue(ActionCall("take", mapOf("target" to "berry_bush_1")))
+        session.enqueue(ActionCall("walk_to", mapOf("target" to "nowhere_special")))
         val third = run(info.state, session)
         assertEquals(TurnPolicy.END_CALL_REFUSED, third.endReason)
         assertEquals("Refusal after an info reply is free again", 0, third.timeAdvancedMinutes)
@@ -518,7 +519,7 @@ class TurnLoopTest {
         assertEquals(TurnPolicy.END_ACTION_APPLIED, action.endReason)
         assertEquals(15, action.timeAdvancedMinutes)
         assertEquals(0, action.state.resident.consecutiveRefusals)
-        session.enqueue(ActionCall("take", mapOf("target" to "berry_bush_1")))
+        session.enqueue(ActionCall("walk_to", mapOf("target" to "nowhere_special")))
         val fourth = run(action.state, session)
         assertEquals(TurnPolicy.END_CALL_REFUSED, fourth.endReason)
         assertEquals("Refusal after an applied action is free again", 0, fourth.timeAdvancedMinutes)

@@ -13,8 +13,8 @@ android {
         applicationId = "com.gemmavillage.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.3.8-background-world"
+        versionCode = 22
+        versionName = "0.3.9-refusal-offers"
     }
 
     buildTypes {

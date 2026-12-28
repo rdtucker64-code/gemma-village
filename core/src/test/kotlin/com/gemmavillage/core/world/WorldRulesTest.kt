@@ -389,7 +389,11 @@ class WorldRulesTest {
             val refused = act(high, tool)
             assertFalse("$tool is refused above the threshold", refused.applied)
             assertFalse("$tool refusal is a physics refusal, not invalid", refused.invalid)
-            assertEquals("Plain sensation refusal only", "Your body will not settle.", refused.resultText)
+            assertEquals(
+                "Refusal offers the nearest valid alternative",
+                "You have too much energy to rest. Would you like to do nothing instead?",
+                refused.resultText,
+            )
             assertFalse("Refusal has no numbers", refused.resultText.any { it.isDigit() })
             assertEquals("Refusal changes nothing", high, refused.state)
         }

@@ -141,6 +141,14 @@ Background world service (2026-12-28, `0.3.8-background-world`, `versionCode = 2
 - The service returns `START_STICKY`, does not stop when the task is removed, and resumes an active world loop after a process restart. It still shows only the world clock, never journal, thought, or reason text.
 - Tests: `ServiceStateSelectionTest` adds 4 app unit tests for running versus paused world selection and empty state. Core suite 227/227 passed; app unit tests 4/4 passed. TEST worlds only; seed 3 was not opened, migrated, or touched.
 
+Refusal offers with fallback (2026-12-28, `0.3.9-refusal-offers`, `versionCode = 22`):
+
+- Four fixable refusals now carry a one-turn offer: rest or sleep with too much energy offers `do_nothing` (`You have too much energy to rest. Would you like to do nothing instead?`); eating a thing in reach that is not in the pack offers taking it first (`Would you like to take some berries to eat?`); taking a thing out of reach offers walking to it; and examining a thing too far away offers getting closer. The offer is stored with the next reply count, so it is valid only on the next turn and expires otherwise.
+- Accepting with `yes`, `yeah`, `ok`, or `sure`, with the matching `do_nothing`, `walk_to`, or `take` tool call, or with plain agreeing words runs the fallback. Any other tool call or a no declines the offer and runs the resident's own choice instead.
+- Confirmation reports what actually happened: rest/sleep accepts confirm `You do nothing instead. You stay still. Nothing happens.`; the eat fallback takes the offered thing and confirms `Berries added to your pack. You can eat them now.` (the next `eat` then succeeds from the pack); walking offers move into reach or examine range and confirm arrival and reach; declined or expired offers change no inventory or position.
+- Successful `place` and `put_in_ground` results now confirm that the item is no longer in the pack. Burning-stick placement names only items that were actually carried.
+- Tests: `RefusalOfferTest` adds 6 tests covering accept, decline, expiry, yes-word parsing, tool-call and plain-text fallback, next-eat success, reachable walking, and pack confirmations. TEST worlds only; seed 3 was not opened or touched.
+
 The living world (seed 3) is kept separate from test worlds and is not touched by tests.
 
 ## Build and test
