@@ -388,11 +388,31 @@ object WorldRules {
             ThingResolver.find(state, target, requirePerceivedId = false)
         }
         if (ref == null) {
-            return if (target.contains('_') || state.nodes.any { it.id.equals(target, ignoreCase = true) }) {
-                refuse(state, "Nothing is within reach to take.")
-            } else {
-                refuse(state, "Nothing is within reach to take.")
+            val cleanTarget = ThingResolver.stripRelation(target).trim().lowercase(Locale.US)
+            // Bare-hand carcass processing when taking "meat" / "raw meat" while carrying or standing by a carcass (D3).
+            if (cleanTarget in setOf("meat", "raw meat", "fresh meat")) {
+                val carriedCarcass = listOf("dead_rabbit", "dead_bird", "dead_fish").firstOrNull { CarryRules.carriedCount(state, it) > 0 }
+                if (carriedCarcass != null) return HuntingResolver.tryBareHandProcess(state, carriedCarcass, null)
+                val groundCarcass = state.placed.firstOrNull { p ->
+                    p.kind == PlacedKind.GROUND_ITEM && p.itemId != null &&
+                        ItemCatalog.hasTag(p.itemId, ItemCatalog.TAG_CARCASS) &&
+                        max(abs(p.x - resident.x), abs(p.y - resident.y)) <= reach
+                }
+                if (groundCarcass != null) return HuntingResolver.tryBareHandProcess(state, groundCarcass.itemId!!, groundCarcass)
             }
+            // Bare-hand catch/kill attempt on a visible live animal (D1).
+            val animalKind = when {
+                cleanTarget in setOf("rabbit", "bunny", "hare") || cleanTarget.startsWith("rabbit_") -> AnimalKind.RABBIT
+                cleanTarget in setOf("bird") || cleanTarget.startsWith("bird_") -> AnimalKind.BIRD
+                cleanTarget in setOf("fish") || cleanTarget.startsWith("fish_") -> AnimalKind.FISH
+                cleanTarget in setOf("insects", "insect", "bugs", "bug") || cleanTarget.startsWith("insects_") -> AnimalKind.INSECTS
+                else -> null
+            }
+            if (animalKind != null) {
+                val animal = WorldAnimals.visibleAnimals(state).firstOrNull { it.kind == animalKind }
+                if (animal != null) return HuntingResolver.tryBareHandCatch(state, animal)
+            }
+            return refuse(state, "Nothing is within reach to take.")
         }
         val distance = max(abs(ref.x - resident.x), abs(ref.y - resident.y))
         val node = ref.node
@@ -442,8 +462,22 @@ object WorldRules {
             } else {
                 CarryRules.addToHand(state, itemId)
             }
+            var stingNote = ""
+            var nextHealth = s.resident.health
+            if (node.kind == NodeKind.BERRY_BUSH && WorldAnimals.insectsNear(state, node.x, node.y)) {
+                val stingCounter = s.rngCounter + 1L
+                val stingRoll = WorldAnimals.hash01(s.seed, s.slot, stingCounter.toInt(), 9103)
+                s = s.copy(rngCounter = stingCounter)
+                if (stingRoll < gen.animals.insectStingChance) {
+                    nextHealth = (nextHealth - gen.animals.insectStingHealthLoss).coerceAtLeast(s.body.healthFloor)
+                    stingNote = " An insect stings your skin."
+                }
+            }
             s = s.copy(
-                resident = clearActivity(s.resident).copy(energy = effortEnergy(state, state.body.takeEnergy, rainExtra = true)),
+                resident = clearActivity(s.resident).copy(
+                    energy = effortEnergy(state, state.body.takeEnergy, rainExtra = true),
+                    health = nextHealth,
+                ),
                 nodes = s.nodes.map { if (it.id == node.id) it.copy(amount = left) else it },
             )
             val carryText = if (size == ItemSize.SMALL) packMessage(s, itemId, taken) else "You pick up the ${gen.itemLabel(itemId)}."
@@ -452,7 +486,7 @@ object WorldRules {
                 node.kind == NodeKind.BERRY_BUSH -> " The $nodeLabel has no berries on it."
                 else -> " The $nodeLabel is picked clean."
             }
-            val text = "You take from the $nodeLabel. $carryText$leftText"
+            val text = "You take from the $nodeLabel. $carryText$leftText$stingNote"
             return result(
                 state,
                 s,
@@ -461,7 +495,48 @@ object WorldRules {
             )
         }
         val placed = ref.placed ?: return refuse(state, "Nothing is within reach to take.")
-        if (placed.kind == PlacedKind.PLANTED_SEEDS) return refuse(state, "The seeds are planted in the ground.")
+        if (placed.kind == PlacedKind.PLANTED_SEEDS) {
+            val matureStage = gen.economy.seedGrowthStages - 1
+            if (placed.growthStage < matureStage) {
+                return refuse(state, "The seeds are planted in the ground.")
+            }
+            if (distance > reach) {
+                val prompt = "The grown plant is out of reach. Would you like to walk to it?"
+                return refuse(
+                    state,
+                    prompt,
+                    offer = RefusalOffer(RefusalOfferKind.WALK_TO_TAKE, prompt, "the grown plant", placed.id),
+                )
+            }
+            // D6: Mature planted seeds yield berries + 1 seed and reset to stage 1 (farming loop).
+            val hoursPerStage = gen.economy.seedGrowthHours / (gen.economy.seedGrowthStages - 1).coerceAtLeast(1)
+            val resetPlaced = state.placed.map {
+                if (it.id == placed.id) it.copy(growthStage = 1, growthHours = hoursPerStage) else it
+            }
+            var s = state.copy(placed = resetPlaced)
+            val rBerries = CarryRules.routeResult(s, "berries", 2)
+            s = rBerries.state
+            val rSeeds = CarryRules.routeResult(s, "seeds", 1)
+            s = rSeeds.state.copy(
+                resident = clearActivity(rSeeds.state.resident).copy(
+                    energy = effortEnergy(state, state.body.takeEnergy, rainExtra = true),
+                ),
+            )
+            val text = "You harvest ${gen.itemCount("berries", 2)} and ${gen.itemCount("seeds", 1)} from the grown plant. The stems remain in the earth."
+            return result(state, s, text, "${resident.name} harvested a grown plant.", observerDetail = "harvest=planted_seeds")
+        }
+        if (placed.kind == PlacedKind.SNARE) {
+            if (distance > reach) {
+                val snareLabel = gen.itemLabel("snare")
+                val prompt = "The $snareLabel is out of reach. Would you like to walk to it?"
+                return refuse(
+                    state,
+                    prompt,
+                    offer = RefusalOffer(RefusalOfferKind.WALK_TO_TAKE, prompt, "the $snareLabel", placed.id),
+                )
+            }
+            return HuntingResolver.handleTakeSnare(state, placed)
+        }
         if (placed.kind != PlacedKind.GROUND_ITEM && placed.kind != PlacedKind.BURIED_ITEM) {
             val label = PlaceText.placedName(state, placed)
             return refuse(state, "The $label cannot be lifted.")
@@ -681,6 +756,7 @@ object WorldRules {
     private fun handleCombine(state: WorldState, call: ActionCall): CallResult {
         val a = call.arguments.getValue("a")!!.trim()
         val b = call.arguments.getValue("b")!!.trim()
+        HuntingResolver.tryCombine(state, a, b)?.let { return it }
         val outcome = CombineResolver.tryCombine(state, a, b)
         if (!outcome.applied) {
             return refuse(state, outcome.text, observerDetail = outcome.observerDetail)
@@ -712,6 +788,10 @@ object WorldRules {
         val itemId = ItemCatalog.normalizeId(found.first)
         val label = gen.itemLabel(itemId)
         val resident = state.resident
+
+        if (itemId == "snare") {
+            return HuntingResolver.handlePlaceSnare(state)
+        }
 
         if (itemId == "burning_stick") {
             if (onto.isNotBlank() && onto.lowercase(Locale.US) != "ground" && onto.lowercase(Locale.US) != "the ground") {
@@ -1089,10 +1169,11 @@ object WorldRules {
         val body = s.body
         val cfg = s.config
         val newEvents = ArrayList<String>()
-        val oldWeather = WorldWeather.weatherFor(s.seed, oldSlot, cfg.generation.weatherFrequencies)
-        val newWeather = WorldWeather.weatherFor(s.seed, newSlot, cfg.generation.weatherFrequencies)
+        val oldWeather = WorldWeather.weatherFor(s.seed, oldSlot, cfg.generation.weatherFrequencies, cfg.generation.seasons)
+        val newWeather = WorldWeather.weatherFor(s.seed, newSlot, cfg.generation.weatherFrequencies, cfg.generation.seasons)
         val wet = newWeather == Phenomenon.RAIN || newWeather == Phenomenon.STORM || newWeather == Phenomenon.SNOW
-        val cold = newWeather == Phenomenon.COLD_NIGHT
+        val season = WorldSeasons.seasonForSlot(newSlot, cfg.generation.seasons)
+        val cold = newWeather == Phenomenon.COLD_NIGHT || (season == Season.WINTER && newWeather == Phenomenon.SNOW)
         var woke = false
         var wakeReason: String? = null
         var interrupted = false
@@ -1111,7 +1192,7 @@ object WorldRules {
                         newWeather != oldWeather && newWeather == Phenomenon.STORM -> "thunder rolls nearby"
                         newWeather != oldWeather && newWeather == Phenomenon.RAIN && openToSky() -> "rain touches your skin"
                         newWeather != oldWeather && newWeather == Phenomenon.SNOW && openToSky() -> "snow touches your skin"
-                        newWeather != oldWeather && !s.isAtHome() && newWeather == Phenomenon.COLD_NIGHT -> "cold air bites at your skin"
+                        newWeather != oldWeather && !s.isAtHome() && newWeather == Phenomenon.COLD_NIGHT && !WeatherExposure.hasFireWarmth(s) -> "cold air bites at your skin"
                         else -> null
                     }
                     if (reason != null) {
@@ -1136,10 +1217,18 @@ object WorldRules {
                 if (resident.asleep) {
                     val atHome = s.isAtHome()
                     val wetExposed = wet && WeatherExposure.cover(s, mapOf(s)) == WeatherExposure.Cover.OPEN
+                    val fireWarm = WeatherExposure.hasFireWarmth(s)
+                    val hideWarm = WeatherExposure.hasHideWrap(s)
                     var recovery = body.longRestEnergyPerTurn
                     if (!atHome) {
                         recovery -= body.sleepExposedPenaltyPerTurn
-                        if (cold) recovery -= (body.sleepColdPenaltyPerTurn * cfg.generation.coldEnergyMultiplier).roundToInt()
+                        if (cold && !fireWarm) {
+                            var coldPenalty = (body.sleepColdPenaltyPerTurn * cfg.generation.coldEnergyMultiplier).roundToInt()
+                            if (hideWarm) {
+                                coldPenalty = (coldPenalty * (1.0 - cfg.generation.hunting.hideWrapColdReduction)).roundToInt()
+                            }
+                            recovery -= coldPenalty
+                        }
                         if (wetExposed) recovery -= (body.sleepWetPenaltyPerTurn * cfg.generation.wetEnergyMultiplier).roundToInt()
                     }
                     recovery = recovery.coerceAtLeast(0)
@@ -1149,7 +1238,8 @@ object WorldRules {
                     var energy = resident.energy
                     if (cfg.body.energyEnabled) energy = (energy + recovery).coerceAtMost(100)
                     var healthLoss = 0
-                    if (((!atHome && cold) || wetExposed) && WorldClock.isHourStart(newSlot)) {
+                    val coldHealthExposed = !atHome && cold && !fireWarm && !hideWarm
+                    if ((coldHealthExposed || wetExposed) && WorldClock.isHourStart(newSlot)) {
                         healthLoss = body.sleepExposedHealthLossPerHour
                     }
                     val health = (resident.health - healthLoss).coerceAtLeast(body.healthFloor)
@@ -1370,12 +1460,14 @@ object WorldRules {
         null -> null
     }
 
-    /** Ambient perception for awake action turns: place, weather/light, and visible things in distance bands. */
+    /** Ambient perception for awake action turns: place, weather/light/plant state, and visible things/animals in distance bands. */
     fun ambientPerceptionLines(state: WorldState, map: WorldMap = mapOf(state)): List<String> {
         val lines = ArrayList<String>()
         lines += PlaceText.whereYouAre(state, map)
         lines += SkyText.lightLine(state)
         lines += SkyText.weatherOnSkinLines(state)
+        val terrain = map.terrainAt(state.resident.x, state.resident.y)
+        lines += WorldSeasons.plantStateLine(WorldSeasons.seasonAt(state), terrain)
         val seen = ArrayList<String>()
         visibleNodes(state).forEach { seen += PlaceText.nodeLine(state, it) }
         val radius = state.body.sightRadius
@@ -1387,6 +1479,19 @@ object WorldRules {
             }
             .sortedBy { it.id }
             .mapNotNull { PlaceText.placedLine(state, it) }
+        WorldAnimals.visibleAnimals(state).forEach { seen += PlaceText.animalLine(state, it) }
+        for (effect in state.effects) {
+            if (effect.roundsLeft <= 0) continue
+            val dx = effect.x - state.resident.x
+            val dy = effect.y - state.resident.y
+            if (dx * dx + dy * dy > radius * radius) continue
+            seen += when (effect.kind) {
+                EffectKind.SPARKS -> "Small sparks jump in the air."
+                EffectKind.SMOKE -> "A thin thread of smoke rises."
+                EffectKind.HEAT -> "The air shimmers with heat."
+                EffectKind.TRACKS -> "Small animal tracks press into the ground ${PlaceText.lookRelation(dx, dy)}."
+            }
+        }
         if (seen.isEmpty()) {
             lines += "Nothing comes into view."
         } else {
@@ -1395,13 +1500,14 @@ object WorldRules {
         return lines
     }
 
-    /** Look result: place, nearby things without use-labels, placed things, light, and weather on skin. */
+    /** Look result: place, nearby things without use-labels, placed things, animals, light, and weather on skin. */
     fun describeLookAround(state: WorldState, map: WorldMap = mapOf(state)): String {
         return buildString {
             appendLine("Where you are")
             PlaceText.whereYouAre(state, map).forEach { appendLine(it) }
             appendLine(SkyText.lightLine(state))
             SkyText.weatherOnSkinLines(state).forEach { appendLine(it) }
+            appendLine(WorldSeasons.plantStateLine(WorldSeasons.seasonAt(state), map.terrainAt(state.resident.x, state.resident.y)))
             appendLine("What you see")
             val lines = visibleNodes(state).map { PlaceText.nodeLine(state, it) }.toMutableList()
             val radius = state.body.sightRadius
@@ -1411,6 +1517,7 @@ object WorldRules {
                 dx * dx + dy * dy <= radius * radius
             }.sortedBy { it.id }.mapNotNull { PlaceText.placedLine(state, it) }
             lines += placedLines
+            WorldAnimals.visibleAnimals(state).forEach { lines += PlaceText.animalLine(state, it) }
             for (effect in state.effects) {
                 if (effect.roundsLeft <= 0) continue
                 val dx = effect.x - state.resident.x
@@ -1420,11 +1527,26 @@ object WorldRules {
                     EffectKind.SPARKS -> "Small sparks jump in the air."
                     EffectKind.SMOKE -> "A thin thread of smoke rises."
                     EffectKind.HEAT -> "The air shimmers with heat."
+                    EffectKind.TRACKS -> "Small animal tracks press into the ground ${PlaceText.lookRelation(dx, dy)}."
                 }
             }
             if (lines.isEmpty()) appendLine("- Nothing comes into view.") else lines.forEach { appendLine("- $it") }
         }.trimEnd()
     }
+
+    internal fun refusePublic(state: WorldState, reason: String, observerDetail: String = ""): CallResult =
+        refuse(state, reason, observerDetail = observerDetail)
+
+    internal fun resultPublic(
+        before: WorldState,
+        after: WorldState,
+        resultText: String,
+        eventText: String,
+        observerDetail: String = "",
+    ): CallResult = result(before, after, resultText, eventText, observerDetail = observerDetail)
+
+    internal fun effortEnergyPublic(state: WorldState, cost: Int, rainExtra: Boolean = false): Int =
+        effortEnergy(state, cost, rainExtra)
 
     /** Body sensations and current activity in plain words. No numbers, no clock. */
     fun describeSelf(state: WorldState): String {

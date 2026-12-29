@@ -157,13 +157,23 @@ object WorldThingCatalog {
                 examineKeys = listOf(ExamineTexts.phenomenonKey(phenomenon)),
             )
         }
+        val animalCards = com.gemmavillage.core.world.AnimalKind.entries.map { kind ->
+            WorldThing(
+                id = "animal.${kind.idPrefix}",
+                defaultName = kind.label,
+                examineKeys = listOf(ExamineTexts.animalKey(kind)),
+            )
+        }
         val placedCards = listOf(
             WorldThing("placed.fire", "fire", examineKeys = listOf(ExamineTexts.PLACED_FIRE)),
             WorldThing("placed.fire_out", "fire out", examineKeys = listOf(ExamineTexts.PLACED_FIRE_OUT)),
             WorldThing("placed.platform", "platform", examineKeys = listOf(ExamineTexts.PLACED_PLATFORM)),
             WorldThing("placed.buried_item", "buried item", examineKeys = listOf(ExamineTexts.PLACED_BURIED_ITEM)),
+            WorldThing("placed.burrow", "burrow", examineKeys = listOf(ExamineTexts.PLACED_BURROW)),
+            WorldThing("placed.snare", "loop of long twisted fiber held by sticks (set)", examineKeys = listOf(ExamineTexts.PLACED_SNARE)),
+            WorldThing("placed.snare_caught", "loop of long twisted fiber held by sticks (caught)", examineKeys = listOf(ExamineTexts.PLACED_SNARE_CAUGHT)),
         )
-        itemCards + nodeCards + terrainCards + phenomenonCards + placedCards
+        itemCards + nodeCards + terrainCards + phenomenonCards + animalCards + placedCards
     }
 
     val BY_ID: Map<String, WorldThing> = ALL.associateBy { it.id }

@@ -120,7 +120,7 @@ object ThingResolver {
             PlacedKind.FIRE -> base in setOf("fire", "burning fire", "campfire")
             PlacedKind.PLATFORM -> base in setOf("platform", "flat platform", "low platform")
             PlacedKind.SHELTER_IMPROVEMENT -> base in setOf("shelter improvement", "improvement")
-            PlacedKind.PLANTED_SEEDS -> base in setOf("planted seeds", "seeds", "plant", "shoot", "seedling")
+            PlacedKind.PLANTED_SEEDS -> base in setOf("planted seeds", "seeds", "plant", "shoot", "seedling", "grown plant", "leafy plant")
             PlacedKind.BURIED_ITEM -> {
                 val itemLabel = gen.itemLabel(placed.itemId.orEmpty()).lowercase(Locale.US)
                 base in setOf("buried $itemLabel", itemLabel, "buried item")
@@ -129,6 +129,8 @@ object ThingResolver {
                 val itemId = placed.itemId.orEmpty()
                 base in ItemCatalog.aliasesFor(itemId, gen.itemLabel(itemId))
             }
+            PlacedKind.BURROW -> base in setOf("burrow", "rabbit burrow", "hole")
+            PlacedKind.SNARE -> base in ItemCatalog.aliasesFor("snare", gen.itemLabel("snare"))
         }
     }
 
@@ -361,6 +363,8 @@ object ThingResolver {
         }
         // Carried and held things are always at hand.
         carriedExamineLine(state, base)?.let { return ExamineResult(it) }
+        // Live visible animals can be examined within examine range (4 tiles).
+        animalExamine(state, base)?.let { return it }
         if (ref != null) {
             val name = when {
                 ref.node != null -> state.config.generation.nodeLabel(ref.node.kind)
@@ -371,12 +375,33 @@ object ThingResolver {
         }
         terrainExamine(state, base)?.let { return it }
         phenomenonExamine(state, base)?.let { return ExamineResult(it) }
+        if (base in setOf("season", "sky", "air", "weather", "plants", "leaves")) {
+            val season = WorldSeasons.seasonAt(state)
+            val terrain = WorldRules.mapOf(state).terrainAt(state.resident.x, state.resident.y)
+            return ExamineResult("${WorldSeasons.plantStateLine(season, terrain)} ${WorldSeasons.examineSeasonCue(season)}")
+        }
         return null
     }
 
     /** Plain physical examine line when the thing is in range, or null when unknown or too far. */
     fun examineLine(state: WorldState, raw: String): String? =
         examine(state, raw)?.takeIf { !it.tooFar }?.text
+
+    private fun animalExamine(state: WorldState, base: String): ExamineResult? {
+        val kind = when {
+            base in setOf("rabbit", "bunny", "hare") || base.startsWith("rabbit_") -> AnimalKind.RABBIT
+            base in setOf("bird") || base.startsWith("bird_") -> AnimalKind.BIRD
+            base in setOf("fish") || base.startsWith("fish_") -> AnimalKind.FISH
+            base in setOf("insects", "insect", "bugs", "bug") || base.startsWith("insects_") -> AnimalKind.INSECTS
+            else -> null
+        } ?: return null
+        val visible = WorldAnimals.visibleAnimals(state).firstOrNull { it.kind == kind } ?: return null
+        val dist = max(abs(visible.x - state.resident.x), abs(visible.y - state.resident.y))
+        if (dist > EXAMINE_RANGE) {
+            return ExamineResult("The ${kind.label} is too far away. Get closer to examine it.", tooFar = true)
+        }
+        return ExamineResult(state.config.generation.examine.text(ExamineTexts.animalKey(kind)))
+    }
 
     private fun nodeExamineLine(state: WorldState, node: ResourceNode): String =
         state.config.generation.examine.text(ExamineTexts.nodeKey(node.kind))
@@ -389,6 +414,8 @@ object ThingResolver {
             PlacedKind.SHELTER_IMPROVEMENT -> examine.text(ExamineTexts.PLACED_SHELTER_IMPROVEMENT)
             PlacedKind.PLANTED_SEEDS -> seedStageLine(placed)
             PlacedKind.BURIED_ITEM -> examine.text(ExamineTexts.PLACED_BURIED_ITEM)
+            PlacedKind.BURROW -> examine.text(ExamineTexts.PLACED_BURROW)
+            PlacedKind.SNARE -> if (placed.caughtKind != null) examine.text(ExamineTexts.PLACED_SNARE_CAUGHT) else examine.text(ExamineTexts.PLACED_SNARE)
             PlacedKind.GROUND_ITEM -> when (placed.itemId) {
                 "twisted_fiber" -> {
                     val smoke = state.effects.any { it.kind == EffectKind.SMOKE && it.roundsLeft > 0 && it.anchorId == placed.id }

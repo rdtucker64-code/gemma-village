@@ -224,8 +224,111 @@ data class FireRules(
 }
 
 /**
- * World generation and world-rule parameters locked at world creation. Defaults for 2B:
- * yield 6, regrowth 1.0 per hour, depletion on, pack capacity 30, carry limit 20.
+ * Seasonal cycle and weather/regrowth gating locked at world creation.
+ * Default: 30 days per season starting in SPRING.
+ */
+@Serializable
+data class SeasonConfig(
+    val daysPerSeason: Int = 30,
+    val startingSeason: com.gemmavillage.core.world.Season = com.gemmavillage.core.world.Season.SPRING,
+    val snowOnlyWinter: Boolean = true,
+    val coldNightsFallWinter: Boolean = true,
+    val warmDaysSummer: Boolean = true,
+    val springRegrowth: Double = 1.0,
+    val summerRegrowth: Double = 1.0,
+    val fallRegrowth: Double = 0.75,
+    val winterRegrowth: Double = 0.10,
+) {
+    init {
+        require(daysPerSeason >= 1) { "Days per season must be at least 1." }
+        require(springRegrowth >= 0.0 && summerRegrowth >= 0.0 && fallRegrowth >= 0.0 && winterRegrowth >= 0.0) {
+            "Seasonal regrowth multipliers must not be negative."
+        }
+    }
+
+    fun summary(): String =
+        "days/season $daysPerSeason, start ${startingSeason.label}, snow winter only $snowOnlyWinter, " +
+            "cold nights fall/winter $coldNightsFallWinter, warm days summer $warmDaysSummer, " +
+            "regrowth spring $springRegrowth/summer $summerRegrowth/fall $fallRegrowth/winter $winterRegrowth"
+}
+
+/**
+ * Finite animal populations, slow regrowth, fleeing, snare catch rate, and insect sting config.
+ */
+@Serializable
+data class AnimalConfig(
+    /** 0.0 = full caps, 1.0 = zero animals. */
+    val scarcity: Double = 0.0,
+    val rabbitCap: Int = 6,
+    val birdCap: Int = 6,
+    val fishCap: Int = 6,
+    val insectCap: Int = 4,
+    val regrowthHoursPerAnimal: Double = 48.0,
+    val fleeRadiusTiles: Int = 4,
+    val snareCatchChancePerHour: Double = 0.20,
+    val insectStingChance: Double = 0.10,
+    val insectStingHealthLoss: Int = 1,
+) {
+    init {
+        require(scarcity in 0.0..1.0) { "Animal scarcity must be 0..1." }
+        require(rabbitCap >= 0 && birdCap >= 0 && fishCap >= 0 && insectCap >= 0) { "Animal caps must not be negative." }
+        require(regrowthHoursPerAnimal > 0.0) { "Animal regrowth hours must be positive." }
+        require(fleeRadiusTiles >= 0) { "Flee radius must not be negative." }
+        require(snareCatchChancePerHour in 0.0..1.0) { "Snare catch chance must be 0..1." }
+        require(insectStingChance in 0.0..1.0) { "Insect sting chance must be 0..1." }
+        require(insectStingHealthLoss >= 0) { "Insect sting health loss must not be negative." }
+    }
+
+    fun effectiveCap(baseCap: Int): Int =
+        if (baseCap <= 0) 0 else kotlin.math.floor(baseCap * (1.0 - scarcity) + 0.5).toInt().coerceAtLeast(0)
+
+    fun summary(): String =
+        "scarcity $scarcity, caps rabbit ${effectiveCap(rabbitCap)}/bird ${effectiveCap(birdCap)}/fish ${effectiveCap(fishCap)}/insects ${effectiveCap(insectCap)}, " +
+            "regrowth ${regrowthHoursPerAnimal}h, flee radius $fleeRadiusTiles, snare $snareCatchChancePerHour/h, " +
+            "insect sting $insectStingChance (-$insectStingHealthLoss health)"
+}
+
+/**
+ * Deterministic hunting, fishing, arrow recovery, and cold-warmth parameters.
+ */
+@Serializable
+data class HuntingConfig(
+    val bareHandCatchChance: Double = 0.15,
+    val toolKillChance: Double = 0.55,
+    val spearKillChance: Double = 0.70,
+    val bowHitClose: Double = 0.75,
+    val bowHitMid: Double = 0.50,
+    val bowHitFar: Double = 0.25,
+    val tippedArrowBonus: Double = 0.15,
+    val arrowRecoveryChance: Double = 0.60,
+    val rodFishRounds: Int = 2,
+    val rodFishChance: Double = 0.45,
+    val netFishRounds: Int = 2,
+    val netFishChance: Double = 0.70,
+    val netBirdChance: Double = 0.55,
+    val hideWrapColdReduction: Double = 0.50,
+) {
+    init {
+        require(
+            listOf(
+                bareHandCatchChance, toolKillChance, spearKillChance,
+                bowHitClose, bowHitMid, bowHitFar, tippedArrowBonus, arrowRecoveryChance,
+                rodFishChance, netFishChance, netBirdChance, hideWrapColdReduction,
+            ).all { it in 0.0..1.0 },
+        ) { "Hunting and warmth chances must be 0..1." }
+        require(rodFishRounds >= 1 && netFishRounds >= 1) { "Fishing rounds must be at least 1." }
+    }
+
+    fun summary(): String =
+        "hands $bareHandCatchChance, tool $toolKillChance, spear $spearKillChance, " +
+            "bow close/mid/far $bowHitClose/$bowHitMid/$bowHitFar (+$tippedArrowBonus tip, $arrowRecoveryChance recovery), " +
+            "rod ${rodFishRounds}r/$rodFishChance, net fish ${netFishRounds}r/$netFishChance, net bird $netBirdChance, " +
+            "hide wrap cold reduction $hideWrapColdReduction"
+}
+
+/**
+ * World generation and world-rule parameters locked at world creation. Defaults for 2B/2C:
+ * yield 6, regrowth 1.0 per hour, depletion on, pack capacity 30, carry limit 20, 30 days/season.
  */
 @Serializable
 data class WorldGenConfig(
@@ -251,6 +354,9 @@ data class WorldGenConfig(
     val effort: EffortRules = EffortRules(),
     val economy: EconomyRules = EconomyRules(),
     val fire: FireRules = FireRules(),
+    val seasons: SeasonConfig = SeasonConfig(),
+    val animals: AnimalConfig = AnimalConfig(),
+    val hunting: HuntingConfig = HuntingConfig(),
 ) {
     init {
         require(resourceScarcity in 0.0..1.0) { "Resource scarcity must be 0..1." }
@@ -294,7 +400,7 @@ data class WorldGenConfig(
         }
         val sizes = ItemCatalog.ALL.joinToString(", ") { def -> "${def.id} ${sizeOf(def.id).label}" }
         val rounds = TechTree.RECIPES.joinToString(", ") { "${it.id}=${roundsFor(it.id)}" }
-        return "thing names: $labels || food: $foodText || cooked berries are a designed incentive (more filling than raw) || " +
+        return "thing names: $labels || food: $foodText || cooked berries are a designed incentive (more filling than raw); cooked meat is most filling || " +
             "weather weights: ${weatherFrequencies.summary()} || " +
             "cold energy multiplier ${coldEnergyMultiplier}x, wet energy multiplier ${wetEnergyMultiplier}x || " +
             "minutes per action reply $minutesPerActionReply || " +
@@ -308,6 +414,9 @@ data class WorldGenConfig(
             "fire: sparks ${fire.sparkRounds}, smoke ${fire.smokeRounds}, heat ${fire.heatRounds}, ground burning ${fire.groundBurningRounds}, " +
             "fire start ${fire.fireStartRounds}, fire cap ${fire.fireMaxRounds}, fuel stick ${fire.stickFuelRounds}/bundle ${fire.bundleFuelRounds}/log ${fire.logFuelRounds}, " +
             "rain loss ${fire.rainLossPerRound}/round, warmth radius ${fire.warmthRadius}, cooking ${fire.cookingRounds} || " +
+            "seasons: ${seasons.summary()} || " +
+            "animals: ${animals.summary()} || " +
+            "hunting: ${hunting.summary()} || " +
             "examine descriptions: " + ExamineTexts.EDITABLE.joinToString(", ") { (key, _) -> "$key=${examine.text(key)}" }
     }
 

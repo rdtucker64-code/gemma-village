@@ -199,28 +199,54 @@ object PlaceText {
             PlacedKind.FIRE -> "fire"
             PlacedKind.PLATFORM -> "platform"
             PlacedKind.SHELTER_IMPROVEMENT -> "shelter improvement"
-            PlacedKind.PLANTED_SEEDS -> "planted seeds"
+            PlacedKind.PLANTED_SEEDS -> if (placed.growthStage >= gen.economy.seedGrowthStages - 1) "grown plant" else "planted seeds"
             PlacedKind.BURIED_ITEM -> "buried ${gen.itemLabel(placed.itemId.orEmpty())}"
             PlacedKind.GROUND_ITEM -> gen.itemLabel(placed.itemId.orEmpty())
+            PlacedKind.BURROW -> "burrow"
+            PlacedKind.SNARE -> gen.itemLabel("snare")
         }
     }
 
     fun placedLine(state: WorldState, placed: PlacedThing): String {
         val dx = placed.x - state.resident.x
         val dy = placed.y - state.resident.y
+        val gen = state.config.generation
         val label = placedName(state, placed)
         val where = lookRelation(dx, dy)
         val descriptor = when (placed.kind) {
             PlacedKind.FIRE -> if (placed.burnRounds > 0) "A fire burns" else "The remains of a fire lie"
             PlacedKind.PLATFORM -> "A low platform rests"
             PlacedKind.SHELTER_IMPROVEMENT -> "The shelter looks sturdier"
-            PlacedKind.PLANTED_SEEDS -> "Planted seeds lie"
+            PlacedKind.PLANTED_SEEDS -> if (placed.growthStage >= gen.economy.seedGrowthStages - 1) {
+                "A full leafy plant with berries grows"
+            } else {
+                "Planted seeds lie"
+            }
             PlacedKind.BURIED_ITEM -> "Something is buried"
             PlacedKind.GROUND_ITEM -> "${article(label)} $label"
+            PlacedKind.BURROW -> "A small burrow opens in the earth"
+            PlacedKind.SNARE -> if (placed.caughtKind != null) {
+                "${article(label)} $label holds a dead ${placed.caughtKind.label}"
+            } else {
+                "${article(label)} $label rests"
+            }
         }
         return when (placed.kind) {
             PlacedKind.SHELTER_IMPROVEMENT -> "$descriptor."
             else -> "$descriptor $where."
+        }
+    }
+
+    /** Plain-words line for one visible animal, using distance bands and no internal id. */
+    fun animalLine(state: WorldState, animal: AnimalEntity): String {
+        val dx = animal.x - state.resident.x
+        val dy = animal.y - state.resident.y
+        val where = lookRelation(dx, dy)
+        return when (animal.kind) {
+            AnimalKind.RABBIT -> "A rabbit grazes $where."
+            AnimalKind.BIRD -> "A bird moves $where."
+            AnimalKind.FISH -> "A fish moves in the water $where."
+            AnimalKind.INSECTS -> "Small insects hum $where."
         }
     }
 

@@ -33,6 +33,9 @@ object ExamineTexts {
     const val PLACED_PLATFORM = "placed.platform"
     const val PLACED_SHELTER_IMPROVEMENT = "placed.shelter_improvement"
     const val PLACED_BURIED_ITEM = "placed.buried_item"
+    const val PLACED_BURROW = "placed.burrow"
+    const val PLACED_SNARE = "placed.snare"
+    const val PLACED_SNARE_CAUGHT = "placed.snare_caught"
 
     fun itemKey(id: String): String = "item.$id"
 
@@ -41,6 +44,8 @@ object ExamineTexts {
     fun terrainKey(terrain: Terrain): String = "terrain.${terrain.name.lowercase(Locale.US)}"
 
     fun phenomenonKey(phenomenon: Phenomenon): String = "phenomenon.${phenomenon.key}"
+
+    fun animalKey(kind: com.gemmavillage.core.world.AnimalKind): String = "animal.${kind.idPrefix}"
 
     private val ITEM_DEFAULTS: Map<String, String> = ItemCatalog.ALL.associate { def ->
         val look = ItemCatalog.appearance(def.id) ?: "coarse and ${def.property}"
@@ -76,12 +81,22 @@ object ExamineTexts {
         phenomenonKey(Phenomenon.WARM_DAY) to "The air is warm and still, and the light is bright.",
     )
 
+    private val ANIMAL_DEFAULTS: Map<String, String> = mapOf(
+        animalKey(com.gemmavillage.core.world.AnimalKind.RABBIT) to "The rabbit is small, grey-brown, with long ears and quick hind legs.",
+        animalKey(com.gemmavillage.core.world.AnimalKind.BIRD) to "The bird is small and brown-feathered, with a sharp beak and thin legs.",
+        animalKey(com.gemmavillage.core.world.AnimalKind.FISH) to "The fish is narrow and silver-backed, moving through the clear water.",
+        animalKey(com.gemmavillage.core.world.AnimalKind.INSECTS) to "Small dark winged insects hum and dart near the leaves.",
+    )
+
     private val PLACED_DEFAULTS: Map<String, String> = mapOf(
         PLACED_FIRE to "Flames move over the dry sticks.",
         PLACED_FIRE_OUT to "The fire has gone out.",
         PLACED_PLATFORM to "The platform is low and level.",
         PLACED_SHELTER_IMPROVEMENT to "The shelter looks sturdier.",
         PLACED_BURIED_ITEM to "The ground is loose here, with something just under the surface.",
+        PLACED_BURROW to "A narrow dark hole runs down under the grass roots, with loose earth at its mouth.",
+        PLACED_SNARE to "A loop of long twisted fiber is propped open between dry sticks.",
+        PLACED_SNARE_CAUGHT to "The loop of long twisted fiber is pulled tight around a dead rabbit.",
     )
 
     /** Every editable examine key with its built-in default, in screen order. */
@@ -90,10 +105,12 @@ object ExamineTexts {
         val nodes = NodeKind.entries.map { nodeKey(it) to NODE_DEFAULTS.getValue(nodeKey(it)) }
         val terrains = Terrain.entries.map { terrainKey(it) to TERRAIN_DEFAULTS.getValue(terrainKey(it)) }
         val phenomena = Phenomenon.entries.map { phenomenonKey(it) to PHENOMENON_DEFAULTS.getValue(phenomenonKey(it)) }
+        val animals = com.gemmavillage.core.world.AnimalKind.entries.map { animalKey(it) to ANIMAL_DEFAULTS.getValue(animalKey(it)) }
         val placed = listOf(
             PLACED_FIRE, PLACED_FIRE_OUT, PLACED_PLATFORM, PLACED_SHELTER_IMPROVEMENT, PLACED_BURIED_ITEM,
+            PLACED_BURROW, PLACED_SNARE, PLACED_SNARE_CAUGHT,
         ).map { it to PLACED_DEFAULTS.getValue(it) }
-        items + nodes + terrains + phenomena + placed
+        items + nodes + terrains + phenomena + animals + placed
     }
 
     val defaults: Map<String, String> = EDITABLE.toMap()

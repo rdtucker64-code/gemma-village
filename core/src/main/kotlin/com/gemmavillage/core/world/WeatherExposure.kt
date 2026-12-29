@@ -28,4 +28,25 @@ object WeatherExposure {
         return (weather == Phenomenon.RAIN || weather == Phenomenon.STORM || weather == Phenomenon.SNOW) &&
             cover(state, map) == Cover.OPEN
     }
+
+    /** True when an active fire or lingering heat lies within the configured warmth radius (D8). */
+    fun hasFireWarmth(state: WorldState): Boolean {
+        val radius = state.config.generation.fire.warmthRadius
+        if (radius <= 0) return false
+        val rx = state.resident.x
+        val ry = state.resident.y
+        val nearFire = state.placed.any { p ->
+            p.kind == PlacedKind.FIRE && p.burnRounds > 0 &&
+                kotlin.math.max(kotlin.math.abs(p.x - rx), kotlin.math.abs(p.y - ry)) <= radius
+        }
+        if (nearFire) return true
+        return state.effects.any { e ->
+            e.kind == EffectKind.HEAT && e.roundsLeft > 0 &&
+                kotlin.math.max(kotlin.math.abs(e.x - rx), kotlin.math.abs(e.y - ry)) <= radius
+        }
+    }
+
+    /** True when the resident carries a passive hide wrap for cold protection (D5). */
+    fun hasHideWrap(state: WorldState): Boolean =
+        CarryRules.carriedCount(state, "hide_wrap") > 0
 }

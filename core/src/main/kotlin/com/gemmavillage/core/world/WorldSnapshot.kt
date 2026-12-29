@@ -27,8 +27,8 @@ object WorldSnapshot {
     fun decodeRaw(text: String): WorldState = json.decodeFromString(WorldState.serializer(), text)
 
     /**
-     * Decode with the living-world migration gate. Schema-3 LIVING snapshots are refused and
-     * left untouched. Schema-3 TEST snapshots migrate on load under the repository rule.
+     * Decode with the living-world migration gate. Pre-v5 LIVING snapshots are refused and
+     * left untouched. Pre-v5 TEST snapshots migrate on load under the repository rule.
      */
     fun decode(text: String): WorldState {
         val root = json.parseToJsonElement(text) as? JsonObject
@@ -36,13 +36,16 @@ object WorldSnapshot {
         val promptsNode = (root?.get("config") as? JsonObject)?.get("prompts") as? JsonObject
         val promptVersion = (promptsNode?.get("verbSetVersion") as? JsonPrimitive)?.content?.toIntOrNull()
         var state = decodeRaw(text)
-        if (schema < 4 || state.schemaVersion < 4) {
+        if (schema < state.schemaVersion) {
+            state = state.copy(schemaVersion = schema)
+        }
+        if (schema < 5 || state.schemaVersion < 5) {
             if (state.kind == WorldKind.LIVING) {
                 throw WorldMigrationRequiredException(
-                    "Living world schema ${state.schemaVersion} was not migrated. Migration needs explicit approval.",
+                    "Living world schema $schema was not migrated. Migration needs explicit approval.",
                 )
             }
-            state = WorldMigration.toV4(state, allowLiving = false)
+            state = WorldMigration.toV5(state, allowLiving = false)
         }
         if (state.kind == WorldKind.TEST) {
             state = WorldMigration.migrateFallenStickNodes(state)

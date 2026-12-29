@@ -17,27 +17,37 @@ object WorldWeather {
     private const val DAY_SALT = 733
     private const val NIGHT_SALT = 911
 
-    /** Weather at the state's current slot. */
+    /** Weather at the state's current slot, gated by the world's season config. */
     fun weatherAt(state: WorldState): Phenomenon =
-        weatherFor(state.seed, state.slot, state.config.generation.weatherFrequencies)
+        weatherFor(state.seed, state.slot, state.config.generation.weatherFrequencies, state.config.generation.seasons)
 
-    /** Weather for a seed at a clock slot. */
-    fun weatherFor(seed: Long, slot: Long, frequencies: WeatherFrequencies = WeatherFrequencies()): Phenomenon =
-        weatherFor(seed, WorldClock.dayOf(slot), WorldClock.hourOf(slot), frequencies)
+    /** Weather for a seed at a clock slot (optional season gating). */
+    fun weatherFor(
+        seed: Long,
+        slot: Long,
+        frequencies: WeatherFrequencies = WeatherFrequencies(),
+        seasons: com.gemmavillage.core.config.SeasonConfig? = null,
+    ): Phenomenon = weatherFor(seed, WorldClock.dayOf(slot), WorldClock.hourOf(slot), frequencies, seasons)
 
-    /** Weather for a seed, world day, and hour of day. */
+    /** Weather for a seed, world day, and hour of day (optional season gating). */
     fun weatherFor(
         seed: Long,
         day: Int,
         hour: Int,
         frequencies: WeatherFrequencies = WeatherFrequencies(),
+        seasons: com.gemmavillage.core.config.SeasonConfig? = null,
     ): Phenomenon {
         require(day >= 1) { "Day must be at least 1." }
         require(hour in 0..23) { "Hour must be 0..23." }
         val block = blockOf(hour)
         val isNight = block >= nightBlockStart()
         val roll = hash01(seed, day, block, if (isNight) NIGHT_SALT else DAY_SALT)
-        return if (isNight) pickNight(roll, frequencies) else pickDay(roll, frequencies)
+        val picked = if (isNight) pickNight(roll, frequencies) else pickDay(roll, frequencies)
+        return if (seasons != null) {
+            WorldSeasons.gatePhenomenon(picked, WorldSeasons.seasonFor(day, seasons), seasons)
+        } else {
+            picked
+        }
     }
 
     /** Hour block index 0..5 for an hour of day, counting from the wake hour. */

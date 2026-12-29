@@ -323,8 +323,10 @@ class WorldRulesTest {
                 WorldWeather.weatherFor(7L, s) == Phenomenon.CLEAR && WorldWeather.weatherFor(7L, s - 1) == Phenomenon.CLEAR
             }
         }
-        val coldStart = (1L until WorldClock.TURNS_PER_DAY * 60L).first { s ->
-            WorldWeather.weatherFor(7L, s) == Phenomenon.COLD_NIGHT && WorldWeather.weatherFor(7L, s - 1) == Phenomenon.COLD_NIGHT
+        val seasons = com.gemmavillage.core.config.SeasonConfig()
+        val coldStart = (1L until WorldClock.TURNS_PER_DAY * 120L).first { s ->
+            WorldWeather.weatherFor(7L, s, seasons = seasons) == Phenomenon.COLD_NIGHT &&
+                WorldWeather.weatherFor(7L, s - 1, seasons = seasons) == Phenomenon.COLD_NIGHT
         }
         fun oneSleepTurn(atShelter: Boolean, hunger: Int, slot: Long): Int {
             val start = base.copy(

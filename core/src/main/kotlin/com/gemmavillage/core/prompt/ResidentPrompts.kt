@@ -443,8 +443,9 @@ object ResidentPrompts {
         while (s <= state.slot) {
             if (s > 0L) {
                 val frequencies = state.config.generation.weatherFrequencies
-                val weather = WorldWeather.weatherFor(state.seed, s, frequencies)
-                if (weather != WorldWeather.weatherFor(state.seed, s - 1, frequencies)) {
+                val seasons = state.config.generation.seasons
+                val weather = WorldWeather.weatherFor(state.seed, s, frequencies, seasons)
+                if (weather != WorldWeather.weatherFor(state.seed, s - 1, frequencies, seasons)) {
                     events += Triple(s, "The weather changed to ${state.config.phenomena.labelFor(weather)}.", 1)
                 }
             }

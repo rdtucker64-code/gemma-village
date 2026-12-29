@@ -444,11 +444,6 @@ object CombineResolver {
                 }
                 resultParts += "The fire takes the fuel."
             }
-            recipe.id == "l3_shelter_improvement" -> {
-                s = s.copy(placed = s.placed.filterNot { it.kind == PlacedKind.SHELTER_IMPROVEMENT })
-                s = addPlaced(s, state.homeX, state.homeY, PlacedKind.SHELTER_IMPROVEMENT, null, 1)
-                resultParts += "The shelter is sturdier."
-            }
             recipe.id == "l3_sparks" -> {
                 s = addEffect(s, EffectKind.SPARKS, state.resident.x, state.resident.y, null, gen.fire.sparkRounds)
                 resultParts += "Sparks jump from the stone."
@@ -468,6 +463,11 @@ object CombineResolver {
                 }
                 if (recipe.id == "l3_burning_stick") resultParts.add(0, "The stick catches fire.")
                 if (recipe.id == "l3_cooked_berries") resultParts.add(0, "The berries are warm and soft.")
+                if (recipe.id == "l2_cooked_meat") resultParts.add(0, "The meat cooks through over the fire.")
+                if (recipe.id == "l2_cooked_egg") resultParts.add(0, "The egg cooks firm over the fire.")
+                if (recipe.id.startsWith("l2_process_") && recipe.result.note.isNotBlank()) {
+                    resultParts.add(0, recipe.result.note)
+                }
             }
         }
         if (recipe.consumesEffectOperand) {

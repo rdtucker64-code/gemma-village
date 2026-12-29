@@ -139,14 +139,49 @@ object TechTree {
         ),
         RecipeDef("l3_flat_wood_bound_with_fiber", 3, listOf(item("flat_wood_piece"), item("twisted_fiber")), result = RecipeResult(items = listOf(ItemStack("flat_wood_bound_with_fiber", 1))), defaultRounds = 5),
         RecipeDef("l3_logs_bound_together", 3, listOf(item("lashed_log"), item("lashed_log")), result = RecipeResult(items = listOf(ItemStack("logs_bound_together", 1))), defaultRounds = 5),
-        RecipeDef(
-            "l3_shelter_improvement", 3,
-            listOf(item("flat_wood_piece"), InputSpec(tag = ItemCatalog.TAG_STONE_HEAD, keep = true)),
-            condition = RecipeCondition.AT_SHELTER,
-            result = RecipeResult(placed = listOf(PlacedThing(id = "shelter_improvement", x = -1, y = -1, kind = PlacedKind.SHELTER_IMPROVEMENT)), note = "shelter improves"),
-            defaultRounds = 5, slipCheck = true,
-        ),
         RecipeDef("l3_bigger_woven_hollow_shape", 3, listOf(item("woven_hollow_shape"), item("twisted_fiber")), result = RecipeResult(items = listOf(ItemStack("bigger_woven_hollow_shape", 1))), defaultRounds = 5),
+
+        // Phase 2C: hunting, fishing, trapping, warmth, cooking, and carcass processing.
+        RecipeDef("l2_long_twisted_fiber", 2, listOf(item("twisted_fiber"), item("twisted_fiber")), result = RecipeResult(items = listOf(ItemStack("long_twisted_fiber", 1))), defaultRounds = 2),
+        RecipeDef("l2_bow", 2, listOf(item("fallen_stick"), item("twisted_fiber")), result = RecipeResult(items = listOf(ItemStack("bow", 1))), defaultRounds = 2),
+        RecipeDef("l2_fishing_rod", 2, listOf(item("fallen_stick"), item("long_twisted_fiber")), result = RecipeResult(items = listOf(ItemStack("fishing_rod", 1))), defaultRounds = 2),
+        RecipeDef("l2_arrow", 2, listOf(item("fallen_stick"), item("feather")), result = RecipeResult(items = listOf(ItemStack("arrow", 1))), defaultRounds = 2),
+        RecipeDef("l2_stone_tipped_arrow", 2, listOf(item("arrow"), item("sharp_stone")), result = RecipeResult(items = listOf(ItemStack("stone_tipped_arrow", 1))), defaultRounds = 2),
+        RecipeDef("l3_fiber_net", 3, listOf(item("long_twisted_fiber"), item("long_twisted_fiber")), result = RecipeResult(items = listOf(ItemStack("fiber_net", 1))), defaultRounds = 3),
+        RecipeDef("l3_snare", 3, listOf(item("stick_bundle"), item("long_twisted_fiber")), result = RecipeResult(items = listOf(ItemStack("snare", 1))), defaultRounds = 2),
+        RecipeDef("l2_hide_wrap", 2, listOf(item("hide"), item("twisted_fiber")), result = RecipeResult(items = listOf(ItemStack("hide_wrap", 1))), defaultRounds = 2),
+        RecipeDef(
+            "l2_cooked_meat", 2,
+            listOf(item("raw_meat"), fire),
+            condition = RecipeCondition.FIRE_REACHABLE,
+            result = RecipeResult(items = listOf(ItemStack("cooked_meat", 1))),
+            defaultRounds = 2,
+        ),
+        RecipeDef(
+            "l2_cooked_egg", 2,
+            listOf(item("egg"), fire),
+            condition = RecipeCondition.FIRE_REACHABLE,
+            result = RecipeResult(items = listOf(ItemStack("cooked_egg", 1))),
+            defaultRounds = 2,
+        ),
+        RecipeDef(
+            "l2_process_rabbit", 2,
+            listOf(InputSpec(ids = setOf("sharp_stone"), tag = ItemCatalog.TAG_STONE_HEAD, keep = true), item("dead_rabbit")),
+            result = RecipeResult(items = listOf(ItemStack("raw_meat", 2), ItemStack("hide", 1), ItemStack("bone", 1)), note = "You cut the rabbit open and skin it."),
+            defaultRounds = 2,
+        ),
+        RecipeDef(
+            "l2_process_bird", 2,
+            listOf(InputSpec(ids = setOf("sharp_stone"), tag = ItemCatalog.TAG_STONE_HEAD, keep = true), item("dead_bird")),
+            result = RecipeResult(items = listOf(ItemStack("raw_meat", 1), ItemStack("feather", 2)), note = "You pluck and cut the bird."),
+            defaultRounds = 1,
+        ),
+        RecipeDef(
+            "l2_process_fish", 2,
+            listOf(InputSpec(ids = setOf("sharp_stone"), tag = ItemCatalog.TAG_STONE_HEAD, keep = true), item("dead_fish")),
+            result = RecipeResult(items = listOf(ItemStack("raw_meat", 1), ItemStack("bone", 1)), note = "You cut the fish open and strip the meat."),
+            defaultRounds = 1,
+        ),
     )
 
     val BY_ID: Map<String, RecipeDef> = RECIPES.associateBy { it.id }

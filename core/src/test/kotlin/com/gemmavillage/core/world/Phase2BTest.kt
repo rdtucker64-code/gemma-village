@@ -559,7 +559,7 @@ class Phase2BTest {
         // TEST fixtures migrate on load, and explicit LIVING migration keeps all overflow.
         val testFixture = legacy.copy(kind = WorldKind.TEST)
         val migratedTest = WorldSnapshot.decode(WorldSnapshot.encode(testFixture))
-        assertEquals(4, migratedTest.schemaVersion)
+        assertEquals(5, migratedTest.schemaVersion)
         assertTrue(migratedTest.resident.inventory.isEmpty())
         assertTrue(migratedTest.nodes.all { it.itemId.isNotBlank() && it.maxAmount > 0 })
         assertTrue(migratedTest.migrationNote.contains("TEST"))

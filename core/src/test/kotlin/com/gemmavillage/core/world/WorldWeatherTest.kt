@@ -170,8 +170,9 @@ class WorldWeatherTest {
             state = WorldRules.advanceActionTime(state).state
             val slotEvents = state.events
                 .filter { it.slot == state.slot && it.text.startsWith("The weather changes to ") }
-            val before = WorldWeather.weatherFor(7L, previousSlot)
-            val after = WorldWeather.weatherFor(7L, state.slot)
+            val seasons = state.config.generation.seasons
+            val before = WorldWeather.weatherFor(7L, previousSlot, seasons = seasons)
+            val after = WorldWeather.weatherFor(7L, state.slot, seasons = seasons)
             if (after != before) {
                 expected += state.slot to "The weather changes to ${WorldConfig.DEFAULT.phenomena.labelFor(after)}."
                 assertEquals("Exactly one weather-change event at slot ${state.slot}", 1, slotEvents.size)

@@ -236,8 +236,9 @@ class WorldGenConfigTest {
         assertTrue(runCatching { WorldGenConfig(coldEnergyMultiplier = 1.3) }.isFailure)
         assertTrue(runCatching { WorldGenConfig(wetEnergyMultiplier = 0.5) }.isFailure)
         val seed = 7L
-        val coldSlot = (1L..600L).first { WorldWeather.weatherFor(seed, it) == Phenomenon.COLD_NIGHT }
-        val rainSlot = (1L..600L).first { WorldWeather.weatherFor(seed, it) == Phenomenon.RAIN }
+        val seasons = com.gemmavillage.core.config.SeasonConfig()
+        val coldSlot = (1L..WorldClock.TURNS_PER_DAY * 120L).first { WorldWeather.weatherFor(seed, it, seasons = seasons) == Phenomenon.COLD_NIGHT }
+        val rainSlot = (1L..WorldClock.TURNS_PER_DAY * 120L).first { WorldWeather.weatherFor(seed, it, seasons = seasons) == Phenomenon.RAIN }
 
         fun sleepEnergy(slot: Long, gen: WorldGenConfig): Int {
             val cfg = WorldConfig.DEFAULT.withGeneration(gen)

@@ -205,7 +205,48 @@ data class ResourceNode(
 data class ItemStack(val itemId: String, val count: Int = 1)
 
 @Serializable
-enum class PlacedKind { GROUND_ITEM, PLATFORM, FIRE, PLANTED_SEEDS, BURIED_ITEM, SHELTER_IMPROVEMENT }
+enum class Season(val label: String) {
+    SPRING("spring"),
+    SUMMER("summer"),
+    FALL("fall"),
+    WINTER("winter");
+
+    companion object {
+        fun fromStored(raw: String?): Season =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: SPRING
+    }
+}
+
+@Serializable
+enum class AnimalKind(val idPrefix: String, val label: String) {
+    RABBIT("rabbit", "rabbit"),
+    BIRD("bird", "bird"),
+    FISH("fish", "fish"),
+    INSECTS("insects", "insects");
+
+    companion object {
+        fun fromStored(raw: String?): AnimalKind? =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) || it.idPrefix.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
+
+@Serializable
+data class AnimalEntity(
+    val id: String,
+    val kind: AnimalKind,
+    val x: Int,
+    val y: Int,
+    val homeX: Int = x,
+    val homeY: Int = y,
+    val alive: Boolean = true,
+    val hiding: Boolean = false,
+    val lastMovedSlot: Long = 0L,
+) {
+    val pos: TilePos get() = TilePos(x, y)
+}
+
+@Serializable
+enum class PlacedKind { GROUND_ITEM, PLATFORM, FIRE, PLANTED_SEEDS, BURIED_ITEM, SHELTER_IMPROVEMENT, BURROW, SNARE }
 
 @Serializable
 data class PlacedThing(
@@ -218,6 +259,8 @@ data class PlacedThing(
     val burnRounds: Int = 0,
     val growthStage: Int = 0,
     val growthHours: Double = 0.0,
+    val snareArmed: Boolean = true,
+    val caughtKind: AnimalKind? = null,
 ) {
     val pos: TilePos get() = TilePos(x, y)
 }
@@ -232,7 +275,7 @@ data class WorkProgress(
 )
 
 @Serializable
-enum class EffectKind { SPARKS, SMOKE, HEAT }
+enum class EffectKind { SPARKS, SMOKE, HEAT, TRACKS }
 
 @Serializable
 data class TimedEffect(
@@ -357,7 +400,7 @@ data class ResidentState(
 
 @Serializable
 data class WorldState(
-    val schemaVersion: Int = 4,
+    val schemaVersion: Int = 5,
     val worldId: String = "living",
     val kind: WorldKind = WorldKind.LIVING,
     val seed: Long = 1L,
@@ -368,6 +411,8 @@ data class WorldState(
     val nodes: List<ResourceNode> = emptyList(),
     val placed: List<PlacedThing> = emptyList(),
     val effects: List<TimedEffect> = emptyList(),
+    val animals: List<AnimalEntity> = emptyList(),
+    val animalRegrowthProgress: Double = 0.0,
     val nextThingSeq: Int = 1,
     /** Deterministic counter for loose-head slip rolls and other seeded world luck. */
     val rngCounter: Long = 0L,

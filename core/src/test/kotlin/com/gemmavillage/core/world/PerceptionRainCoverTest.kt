@@ -25,8 +25,9 @@ class PerceptionRainCoverTest {
         WorldRules.apply(state, TurnKind.ACTION, ActionCall(tool, mapOf(*args)))
 
     private fun slotWithWeather(seed: Long, weather: Phenomenon, hourRange: IntRange = 0..23): Long {
-        for (s in 1L until WorldClock.TURNS_PER_DAY * 60L) {
-            if (WorldClock.hourOf(s) in hourRange && WorldWeather.weatherFor(seed, s) == weather) return s
+        val seasons = com.gemmavillage.core.config.SeasonConfig()
+        for (s in 1L until WorldClock.TURNS_PER_DAY * 120L) {
+            if (WorldClock.hourOf(s) in hourRange && WorldWeather.weatherFor(seed, s, seasons = seasons) == weather) return s
         }
         throw AssertionError("No slot for $weather in $hourRange")
     }

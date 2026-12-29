@@ -118,4 +118,44 @@ object WorldMigration {
         )
         return migrateFallenStickNodes(migrated)
     }
+
+    /**
+     * Explicit schema 4 -> 5 migration (Phase 2C: seasons and animals).
+     * Living worlds are blocked unless [allowLiving] = true; Seed 3 is never auto-migrated.
+     */
+    fun toV5(state: WorldState, allowLiving: Boolean = false): WorldState {
+        if (state.schemaVersion >= 5) {
+            return if (state.kind == WorldKind.TEST) migrateFallenStickNodes(state) else state
+        }
+        if (state.kind == WorldKind.LIVING && !allowLiving) {
+            throw WorldMigrationRequiredException(
+                "Living world schema ${state.schemaVersion} was not migrated. Migration needs explicit approval.",
+            )
+        }
+        val v4 = if (state.schemaVersion < 4) toV4(state, allowLiving) else migrateFallenStickNodes(state)
+        val map = WorldGenerator.map(v4.seed)
+        val hasAnimals = v4.animals.isNotEmpty()
+        val (animals, burrows, nextSeq) = if (hasAnimals) {
+            Triple(v4.animals, emptyList<PlacedThing>(), v4.nextThingSeq)
+        } else {
+            WorldAnimals.spawnInitial(
+                seed = v4.seed,
+                map = map,
+                nodes = v4.nodes,
+                homeX = v4.homeX,
+                homeY = v4.homeY,
+                config = v4.config.generation.animals,
+                startSeq = v4.nextThingSeq.coerceAtLeast(v4.placed.size + 1),
+            )
+        }
+        val note = "Explicit schema ${v4.schemaVersion} to 5 migration (${v4.kind.name})."
+        val mergedNote = if (v4.migrationNote.isBlank()) note else "${v4.migrationNote} $note"
+        return v4.copy(
+            schemaVersion = 5,
+            animals = animals,
+            placed = v4.placed + burrows,
+            nextThingSeq = nextSeq,
+            migrationNote = mergedNote,
+        )
+    }
 }

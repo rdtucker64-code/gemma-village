@@ -29,8 +29,9 @@ object SkyText {
         val rainLabel = state.config.phenomena.labelFor(Phenomenon.RAIN)
         val cover = WeatherExposure.cover(state)
         fun cap(text: String) = text.replaceFirstChar { it.uppercase() }
-        return when (weather) {
-            Phenomenon.CLEAR -> listOf("The air feels mild on your skin.")
+        val season = WorldSeasons.seasonAt(state)
+        val base = when (weather) {
+            Phenomenon.CLEAR -> listOf(WorldSeasons.clearAirLine(season))
             Phenomenon.WARM_DAY -> listOf("Warm air touches your skin.")
             Phenomenon.RAIN -> when (cover) {
                 WeatherExposure.Cover.SHELTER -> listOf("${cap(rainLabel)} falls outside the dry shelter.")
@@ -52,6 +53,11 @@ object SkyText {
             } else {
                 listOf("The $label air bites at your skin.")
             }
+        }
+        return if (WeatherExposure.hasFireWarmth(state)) {
+            base + "Warmth from the fire reaches your skin."
+        } else {
+            base
         }
     }
 }

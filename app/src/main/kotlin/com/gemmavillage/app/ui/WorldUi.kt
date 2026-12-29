@@ -936,7 +936,23 @@ fun WorldMapCard(state: WorldState) {
                             radius = cell * 0.18f,
                             center = Offset((placed.x + 0.5f) * cell, (placed.y + 0.5f) * cell),
                         )
+                    } else if (placed.kind == PlacedKind.SNARE) {
+                        drawCircle(
+                            Color(0xFFE67E22),
+                            radius = cell * 0.22f,
+                            center = Offset((placed.x + 0.5f) * cell, (placed.y + 0.5f) * cell),
+                        )
                     }
+                }
+                for (animal in state.animals) {
+                    if (!animal.alive || animal.hiding) continue
+                    val color = when (animal.kind) {
+                        com.gemmavillage.core.world.AnimalKind.RABBIT -> Color(0xFFF5E6CA)
+                        com.gemmavillage.core.world.AnimalKind.BIRD -> Color(0xFF8E44AD)
+                        com.gemmavillage.core.world.AnimalKind.FISH -> Color(0xFF00BCD4)
+                        com.gemmavillage.core.world.AnimalKind.INSECTS -> Color(0xFF555555)
+                    }
+                    drawCircle(color, radius = cell * 0.2f, center = Offset((animal.x + 0.5f) * cell, (animal.y + 0.5f) * cell))
                 }
                 drawRect(
                     Color(0xFF1F3A93),
@@ -949,8 +965,8 @@ fun WorldMapCard(state: WorldState) {
                 drawCircle(Color.Black, radius = cell * 0.2f, center = center)
             }
             Text(
-                "Green meadow · dark green woods · sand shore · blue water · brown broken bridge (not passable) · " +
-                    "dots: berries, wood, fiber, stone · blue square: the shelter · black dot: resident",
+                "Green meadow · dark green woods · sand shore · blue water · brown broken bridge · " +
+                    "dots: berries, wood, fiber, stone, animals, snares · blue square: shelter · black dot: resident",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

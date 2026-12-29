@@ -101,8 +101,9 @@ class BodySensationsTest {
     }
 
     private fun slotWith(seed: Long, weather: Phenomenon): Long {
+        val seasons = com.gemmavillage.core.config.SeasonConfig()
         for (s in 0L until WorldClock.TURNS_PER_DAY * 120L) {
-            if (WorldWeather.weatherFor(seed, s) == weather) return s
+            if (WorldWeather.weatherFor(seed, s, seasons = seasons) == weather) return s
         }
         throw AssertionError("No slot with $weather found")
     }

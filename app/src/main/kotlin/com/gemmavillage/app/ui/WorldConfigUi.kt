@@ -1009,9 +1009,43 @@ fun WorldGenerationPanel(
             )
         }
         Text(
+            "Seasons & animals (Phase 2C)",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        ChoiceRow(
+            label = "Starting season",
+            options = com.gemmavillage.core.world.Season.entries.map { it.name to it.label },
+            selected = gen.seasons.startingSeason.name,
+            enabled = enabled,
+        ) { selected ->
+            updateGen { gen.copy(seasons = gen.seasons.copy(startingSeason = com.gemmavillage.core.world.Season.fromStored(selected))) }
+        }
+        CompactFlow {
+            CompactNumberField(
+                label = "Days per season",
+                value = gen.seasons.daysPerSeason,
+                enabled = enabled,
+                onChange = { value -> updateGen { gen.copy(seasons = gen.seasons.copy(daysPerSeason = value.coerceIn(1, 365))) } },
+            )
+            CompactNumberField(
+                label = "Insect sting %",
+                value = (gen.animals.insectStingChance * 100.0).roundToInt(),
+                enabled = enabled,
+                onChange = { value -> updateGen { gen.copy(animals = gen.animals.copy(insectStingChance = (value.coerceIn(0, 100) / 100.0))) } },
+            )
+        }
+        ConfigSliderRow(
+            label = "Animal scarcity",
+            valueText = String.format(Locale.US, "%.0f%%", gen.animals.scarcity * 100.0),
+            value = (gen.animals.scarcity * 100.0).toFloat(),
+            min = 0f,
+            max = 100f,
+            enabled = enabled,
+            steps = 9,
+        ) { raw -> updateGen { gen.copy(animals = gen.animals.copy(scarcity = (raw.roundToInt() / 100.0))) } }
+        Text(
             "Thing names, sizes, food values, examine descriptions, pack capacity, carry limit, not-takeable, " +
-                "yield per take, depletion, scarcity, and regrowth are saved with the world and enforced in Phase 2B. " +
-                "Cooked berries are more filling than raw berries as a designed incentive.",
+                "yield per take, depletion, scarcity, regrowth, seasons, and animals are saved with the world and locked at creation.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

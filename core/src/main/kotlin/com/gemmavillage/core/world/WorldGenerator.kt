@@ -197,7 +197,17 @@ object WorldGenerator {
             eventsSeen = 0,
         )
         val (nodes, placed) = placeNodes(seed, map)
+        val (animals, burrows, nextSeq) = WorldAnimals.spawnInitial(
+            seed = seed,
+            map = map,
+            nodes = nodes,
+            homeX = HOME_X,
+            homeY = HOME_Y,
+            config = config.generation.animals,
+            startSeq = placed.size + 1,
+        )
         return WorldState(
+            schemaVersion = 5,
             worldId = worldId,
             kind = kind,
             seed = seed,
@@ -205,7 +215,9 @@ object WorldGenerator {
             nextEventId = 2,
             events = listOf(PublicEvent(id = 1, slot = 0L, text = "A new day begins.")),
             nodes = nodes,
-            placed = placed,
+            placed = placed + burrows,
+            animals = animals,
+            nextThingSeq = nextSeq,
             resident = resident,
             homeX = HOME_X,
             homeY = HOME_Y,
