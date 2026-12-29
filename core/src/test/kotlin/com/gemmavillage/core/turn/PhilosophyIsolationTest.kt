@@ -84,14 +84,22 @@ class PhilosophyIsolationTest {
                 conversationSeeded = true,
             ),
         )
-        r1Session.enqueue(ActionCall("write_journal", mapOf("entry" to "RESIDENT_ONE_SECRET_JOURNAL")), thought = "RESIDENT_ONE_SECRET_THOUGHT")
+        r1Session.enqueue(
+            ModelTurnReply(
+                calls = emptyList(),
+                text = "RESIDENT_ONE_SECRET_JOURNAL",
+                thought = "RESIDENT_ONE_SECRET_THOUGHT",
+                finishReason = "STOP",
+                rawText = "RESIDENT_ONE_SECRET_JOURNAL",
+            ),
+        )
         val r1Journal = run(r1JournalState, r1Session, kind = TurnKind.JOURNAL)
         assertFalse(r1Journal.failed)
         val r1Entry = r1Journal.journalEntry!!
         r1 = r1Journal.state
 
         // Resident 2 seeds and takes an action with its own secret thought/result.
-        r2Session.enqueue(ActionCall("look_around", emptyMap()), thought = "RESIDENT_TWO_SECRET_THOUGHT")
+        r2Session.enqueue(ActionCall("check_body", emptyMap()), thought = "RESIDENT_TWO_SECRET_THOUGHT")
         val r2Look = run(r2, r2Session)
         assertFalse(r2Look.failed)
         r2 = r2Look.state
@@ -113,7 +121,15 @@ class PhilosophyIsolationTest {
                 conversationSeeded = true,
             ),
         )
-        r2Session.enqueue(ActionCall("write_journal", mapOf("entry" to "RESIDENT_TWO_SECRET_JOURNAL")), thought = "RESIDENT_TWO_SECRET_THOUGHT")
+        r2Session.enqueue(
+            ModelTurnReply(
+                calls = emptyList(),
+                text = "RESIDENT_TWO_SECRET_JOURNAL",
+                thought = "RESIDENT_TWO_SECRET_THOUGHT",
+                finishReason = "STOP",
+                rawText = "RESIDENT_TWO_SECRET_JOURNAL",
+            ),
+        )
         val r2Journal = run(r2JournalState, r2Session, kind = TurnKind.JOURNAL)
         assertFalse(r2Journal.failed)
         r2 = r2Journal.state

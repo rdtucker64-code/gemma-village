@@ -15,7 +15,7 @@ import org.junit.Test
 
 class ContextualToolsTest {
     private val stable = setOf(
-        "look_around", "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
+        "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
         "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
     )
 
@@ -41,8 +41,8 @@ class ContextualToolsTest {
             assertEquals(stable, V1Tools.offeredIn(state, TurnKind.ACTION))
             assertEquals(stable, V1Tools.offeredTools(state, TurnKind.ACTION).map { it.name }.toSet())
         }
-        assertEquals(setOf("write_journal"), V1Tools.offeredIn(world(), TurnKind.JOURNAL))
-        assertEquals(listOf("write_journal"), V1Tools.offeredTools(world(), TurnKind.JOURNAL).map { it.name })
+        assertEquals(emptySet<String>(), V1Tools.offeredIn(world(), TurnKind.JOURNAL))
+        assertEquals(emptyList<String>(), V1Tools.offeredTools(world(), TurnKind.JOURNAL).map { it.name })
         assertFalse("nap is gone from the offered set", "nap" in V1Tools.offeredIn(world(), TurnKind.ACTION))
         assertFalse("nap is gone from the tool catalog", "nap" in V1Tools.NAMES)
         assertFalse("nap is gone from offered tools", V1Tools.offeredTools(world(), TurnKind.ACTION).map { it.name }.contains("nap"))
@@ -87,11 +87,17 @@ class ContextualToolsTest {
         val action = WorldRules.apply(state, TurnKind.JOURNAL, ActionCall("rest", emptyMap()))
         assertFalse(action.applied)
         assertTrue(action.invalid)
-        assertTrue(action.resultText.contains("only for writing in the journal"))
-        val journal = WorldRules.apply(
+        val toolJournal = WorldRules.apply(
             state.copy(resident = state.resident.copy(pendingCompression = true)),
             TurnKind.JOURNAL,
             ActionCall("write_journal", mapOf("entry" to "I remember the berries.")),
+        )
+        assertFalse("Journal turns are plain text and accept no tool calls", toolJournal.applied)
+        assertTrue(toolJournal.invalid)
+        val journal = WorldRules.writeCompressionJournal(
+            state.copy(resident = state.resident.copy(pendingCompression = true)),
+            "I remember the berries.",
+            1L,
         )
         assertTrue(journal.applied)
         assertTrue(journal.endTurn)
@@ -110,14 +116,15 @@ class ContextualToolsTest {
         assertTrue(walk.applied)
         assertFalse(walk.resultText.contains("home", ignoreCase = true))
         assertTrue(walk.resultText.contains("the shelter"))
-        val lookAt = WorldRules.apply(start, TurnKind.ACTION, ActionCall("look_around", emptyMap())).resultText
+        val lookAt = WorldRules.ambientPerceptionLines(start).joinToString("\n")
         assertTrue(lookAt.contains("You are in a dry shelter"))
-        val lookAway = WorldRules.apply(away, TurnKind.ACTION, ActionCall("look_around", emptyMap())).resultText
+        val lookAway = WorldRules.ambientPerceptionLines(away).joinToString("\n")
         assertTrue(lookAway.contains("of the shelter"))
         assertFalse(lookAway.contains("home", ignoreCase = true))
         val prompt = com.gemmavillage.core.prompt.ResidentPrompts.buildSeedFrame(start, emptyList()).text
         assertFalse(prompt.contains("home", ignoreCase = true))
-        assertFalse("Seed rules no longer hand her the shelter", prompt.contains("shelter", ignoreCase = true))
+        val rulesPart = prompt.substringBefore("\n\nPerception\n")
+        assertFalse("Seed rules no longer hand her the shelter", rulesPart.contains("shelter", ignoreCase = true))
         assertTrue("Honest perception text still names the shelter", lookAt.contains("You are in a dry shelter"))
         for (tool in V1Tools.ALL) {
             val text = tool.description + " " + tool.params.joinToString(" ") { it.description }

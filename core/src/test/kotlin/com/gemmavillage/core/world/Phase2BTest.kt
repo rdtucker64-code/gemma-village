@@ -163,18 +163,18 @@ class Phase2BTest {
         val state = world()
         val settled = state.copy(resident = state.resident.copy(energy = 100, hunger = 10, health = 90))
         val body = act(settled, "check_body").resultText
-        assertEquals("You feel rested. You aren't tired. You aren't hungry.", body)
-        assertEquals("I feel rested. I am not tired. I am not hungry.", ResidentVoice.toFirstPerson(body))
+        assertEquals("You feel fine.", body)
+        assertEquals("I feel fine.", ResidentVoice.toFirstPerson(body))
         assertEquals(
-            "Calla — you feel rested. You aren't tired. You aren't hungry.",
+            "Calla — you feel fine.",
             ResidentVoice.residentText(body, ResidentUpdateVoice.NAME_ADDRESSED, "Calla"),
         )
 
         val hungry = state.copy(resident = state.resident.copy(energy = 100, hunger = 30, health = 90))
         val hungryBody = act(hungry, "check_body").resultText
         assertTrue(hungryBody, hungryBody.contains("Your stomach feels hollow."))
-        assertFalse(hungryBody.contains("You aren't tired."))
-        assertFalse("Sensation lines stay as before, no addendum", hungryBody.contains("not tired"))
+        assertFalse(hungryBody.contains("You feel fine."))
+        assertFalse("No not-tired addendum below threshold", hungryBody.contains("not tired"))
         assertFalse("No rested addendum while hungry", hungryBody.contains("feel rested"))
         assertFalse("No hunger addendum while hungry", hungryBody.contains("not hungry"))
     }
@@ -182,30 +182,28 @@ class Phase2BTest {
     @Test
     fun lookAndExamineUsePlainNamesNoIdsOrCountsAndExamineGivesDetail() {
         val state = world().withNearbyBush().withNearbyResource("loose_stone_1", 0, -1)
-        val looked = act(state, "look_around")
-        assertTrue(looked.applied)
-        val lookText = looked.resultText
-        assertFalse("Look has no internal ids", lookText.contains("berry_bush_1"))
-        assertFalse("Look has no raw item ids", lookText.contains("fallen_stick"))
-        assertFalse("Look has no item counts", Regex("\\bwith \\d+\\b").containsMatchIn(lookText))
+        val lookText = WorldRules.ambientPerceptionLines(state).joinToString("\n") { "- $it" }
+        assertFalse("Perception has no internal ids", lookText.contains("berry_bush_1"))
+        assertFalse("Perception has no raw item ids", lookText.contains("fallen_stick"))
+        assertFalse("Perception has no item counts", Regex("\\bwith \\d+\\b").containsMatchIn(lookText))
         assertTrue(lookText.contains("- A bush at your feet."))
 
-        val examined = act(looked.state, "examine", mapOf("target" to "bush"))
+        val examined = act(state, "examine", mapOf("target" to "bush"))
         assertTrue(examined.resultText, examined.applied)
         assertEquals("The bush has red berries on it.", examined.resultText)
         assertFalse(examined.resultText.any { it.isDigit() })
-        val examinedStone = act(looked.state, "examine", mapOf("target" to "loose stone"))
+        val examinedStone = act(state, "examine", mapOf("target" to "loose stone"))
         assertEquals("The loose stone is small and rough.", examinedStone.resultText)
-        val missing = act(looked.state, "examine", mapOf("target" to "moon"))
+        val missing = act(state, "examine", mapOf("target" to "moon"))
         assertFalse(missing.applied)
         assertEquals("Nothing like that is in view.", missing.resultText)
 
         // A carried item can be examined by its plain name; answers are physical only.
-        val carrying = CarryRules.addToPack(looked.state, "sharp_stone", 1)
+        val carrying = CarryRules.addToPack(state, "sharp_stone", 1)
         val sharp = act(carrying, "examine", mapOf("target" to "sharp stone"))
         assertTrue(sharp.resultText, sharp.applied)
         assertEquals("The sharp stone is grey, hard, with one thin edge.", sharp.resultText)
-        val carriedStone = CarryRules.addToPack(looked.state, "loose_sharp_head_stick", 1)
+        val carriedStone = CarryRules.addToPack(state, "loose_sharp_head_stick", 1)
         val head = act(carriedStone, "examine", mapOf("target" to "loose sharp head stick"))
         assertTrue(head.resultText, head.applied)
         assertFalse("Carried examine stays physical", head.resultText.contains("spark"))
@@ -254,11 +252,8 @@ class Phase2BTest {
         assertNotNull("Landmark walk target resolves", woods)
         assertEquals("the woods", woods!!.label)
 
-        assertNotNull("Internal id needs a prior look", WorldRules.resolveWalkTarget(state, "berry_bush_1") == null)
-        val looked = act(state, "look_around")
-        val knownId = WorldRules.resolveWalkTarget(looked.state, "berry_bush_1")
-        assertNotNull("Internal id works as hidden alias after look", knownId)
-        assertEquals("the bush", knownId!!.label)
+        assertNotNull("Internal id is refused without a perception memory", WorldRules.resolveWalkTarget(state, "berry_bush_1") == null)
+        assertEquals("the bush", WorldRules.resolveWalkTarget(state, "bush")!!.label)
 
         val unknown = act(state, "walk_to", mapOf("target" to "moon"))
         assertFalse(unknown.applied)
@@ -471,11 +466,9 @@ class Phase2BTest {
         lines += "PHASE 2B SCRIPTED TEST WORLD SAMPLE (WorldKind.TEST, seed 7)"
         lines += "world=${state.worldId} kind=${state.kind} seed=${state.seed} schema=${state.schemaVersion}"
         lines += ""
-        val look = act(state, "look_around")
-        lines += "LOOK (result, plain names only):"
-        lines += look.resultText
+        lines += "PERCEPTION (ambient, plain names only):"
+        lines += WorldRules.ambientPerceptionLines(state).joinToString("\n") { "- $it" }
         lines += ""
-        state = look.state
         val examine = act(state, "examine", mapOf("target" to "bush"))
         lines += "EXAMINE bush: ${examine.resultText}"
         lines += ""

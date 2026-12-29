@@ -137,6 +137,10 @@ class Phase1ExitSimulationTest {
             return true
         }
 
+        override fun saveJournal(entry: JournalEntry, turnId: String, nowMs: Long) {
+            if (store.journals.none { it.id == entry.id }) store.journals += entry
+        }
+
         override fun finishTurn(
             turn: TurnSpec,
             outcome: TurnOutcome,
@@ -208,12 +212,11 @@ class Phase1ExitSimulationTest {
         val berries = com.gemmavillage.core.world.CarryRules.carriedCount(state, "berries")
         val hour = WorldClock.hourOf(state.slot)
         return when {
-            r.perception == null -> ActionCall("look_around", emptyMap())
             hour in 20..21 && r.energy < 90 -> ActionCall("sleep", emptyMap())
             r.hunger >= 35 && berries > 0 -> ActionCall("eat", mapOf("item" to "berries"))
             bush != null && bush.amount > 0 && berries < 5 -> {
                 val count = if (bush.amount >= 2) "2" else "1"
-                ActionCall("take", mapOf("target" to "berry_bush_1", "count" to count))
+                ActionCall("take", mapOf("target" to "berry bush", "count" to count))
             }
             r.replyCount % 3 == 0 -> ActionCall("rest", emptyMap())
             else -> ActionCall("do_nothing", emptyMap())
@@ -221,7 +224,7 @@ class Phase1ExitSimulationTest {
     }
 
     private fun thoughtFor(call: ActionCall, index: Int): String = when (call.tool) {
-        "look_around" -> "I look before I choose."
+        "check_body" -> "I check how I feel."
         "take" -> "I gather berries within reach."
         "eat" -> "I eat what I carry."
         "rest" -> "I rest a little."
@@ -247,12 +250,21 @@ class Phase1ExitSimulationTest {
         while (store.state.slot < 192L && guard++ < 600) {
             val state = store.state
             val kind = WorldRules.turnKindDue(state)
-            val call = if (kind == TurnKind.JOURNAL) {
-                ActionCall("write_journal", mapOf("entry" to "Entry ${state.resident.journalCount + 1}: I remember the shelter, berries, and rest."))
+            val call = if (kind == TurnKind.JOURNAL) null else plannedAction(state)
+            if (kind == TurnKind.JOURNAL) {
+                val entry = "Entry ${state.resident.journalCount + 1}: I remember the shelter, berries, and rest."
+                session.enqueue(
+                    ModelTurnReply(
+                        calls = emptyList(),
+                        text = entry,
+                        thought = "I choose what to remember.",
+                        finishReason = "STOP",
+                        rawText = entry,
+                    ),
+                )
             } else {
-                plannedAction(state)
+                session.enqueue(call!!, thought = thoughtFor(call, outcomes.size))
             }
-            session.enqueue(call, thought = thoughtFor(call, outcomes.size))
             val slow = !slowInjected && outcomes.size == 30
             if (slow) slowInjected = true
             val outcome = runtime.executeTurn(state, kind, session, slow)
@@ -284,8 +296,8 @@ class Phase1ExitSimulationTest {
                 }
             }
             if (capture.firstLookResult == null) {
-                store.turns.lastOrNull()?.calls?.firstOrNull { it.call.tool == "look_around" && it.result.applied }?.let {
-                    capture.firstLookResult = it.result.resultText
+                session.updates.lastOrNull { it.text.contains("Perception") }?.let {
+                    capture.firstLookResult = it.text
                 }
             }
         }
@@ -305,7 +317,7 @@ class Phase1ExitSimulationTest {
         assertTrue("Long rest happened", turnsSorted.any { it.outcome?.wakeReason == "long rest complete" })
         assertTrue("do_nothing happened", actionTurns.any { it.calls.any { c -> c.call.tool == "do_nothing" && c.result.applied } })
         assertTrue("Eating happened", actionTurns.any { it.calls.any { c -> c.call.tool == "eat" && c.result.applied } })
-        assertTrue("Look happened", turnsSorted.any { it.calls.any { c -> c.call.tool == "look_around" && c.result.applied } })
+        assertTrue("Ambient perception is in seed frames and awake updates", capture.windowSeedTexts.any { it.contains("Perception") } && turnsSorted.any { it.spec.kind == TurnKind.ACTION })
         assertTrue("All calls applied; tool validity intact", turnsSorted.flatMap { it.calls }.all { it.result.applied })
         assertTrue("Pre-sleep compression or collapse compression saved", journalTurns.any { it.outcome?.conversationMode == "compression" })
 
@@ -322,8 +334,10 @@ class Phase1ExitSimulationTest {
         val postJournalOutcome = turnsSorted[firstJournalIndex + 1].outcome!!
         assertEquals("seed", postJournalOutcome.conversationMode)
         assertTrue(
-            "Post-compression context resets: seed total is below the compression prompt total",
-            postJournalOutcome.contextSeedTokens < firstJournalOutcome.promptTotalTokens,
+            "Post-compression context resets to a fresh seed window",
+            postJournalOutcome.windowReplies == 1 &&
+                postJournalOutcome.contextUpdateTokens == 0 &&
+                postJournalOutcome.contextSeedTokens > 0,
         )
         assertTrue("Pre-compression window context grew beyond its seed", turnsSorted[firstJournalIndex - 1].outcome!!.contextTotalTokens > turnsSorted.first().outcome!!.contextTotalTokens)
         assertTrue("Mid-window context includes updates", outcomes.any { it.conversationMode == "update" && it.contextUpdateTokens > 0 })
@@ -347,7 +361,8 @@ class Phase1ExitSimulationTest {
                 assertTrue(outcome.promptTotalTokens <= PromptBudget.TOTAL_TOKENS)
             }
             if (outcome.conversationMode == "update") {
-                assertTrue(outcome.promptLayerTokens.keys.all { it in setOf("result", "alerts") })
+                assertTrue(outcome.promptLayerTokens.keys.all { it in setOf("result", "perception", "alerts") })
+                assertTrue("Awake updates include perception", outcome.promptLayerTokens.containsKey("perception"))
             }
             assertTrue("No prompt budget overflow", outcome.warnings.none { it.startsWith("prompt budget:") })
         }
@@ -373,15 +388,16 @@ class Phase1ExitSimulationTest {
         assertFalse(added.contains("How things work"))
         assertFalse(added.contains("You wrote down"))
         assertTrue(compressionPrompt.contains("Since you last remembered"))
-        assertTrue(compressionPrompt.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
+        assertTrue(compressionPrompt.endsWith("write something"))
         assertFalse(compressionPrompt.contains("Call exactly one tool now."))
+        assertFalse("Compression has no ambient perception", compressionPrompt.contains("Perception\n"))
         assertFalse(compressionPrompt.contains("shelter is dry", ignoreCase = true))
         assertFalse(compressionPrompt.contains("two naps", ignoreCase = true))
         assertFalse(compressionPrompt.contains("home", ignoreCase = true))
         assertFalse("Compression prompt has no numeric body stats", compressionPrompt.contains("/100"))
         assertFalse("Compression prompt has no clock labels", Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(compressionPrompt))
         assertNotNull(capture.firstLookResult)
-        assertTrue(capture.firstLookResult!!.contains("Where you are"))
+        assertTrue(capture.firstLookResult!!.contains("Perception\n"))
         assertTrue(capture.firstLookResult!!.contains("You are in a dry shelter"))
         assertFalse(capture.firstLookResult!!.contains("home", ignoreCase = true))
 
@@ -510,7 +526,7 @@ class Phase1ExitSimulationTest {
         val replyRecord = "==== ROUND 1 ====" + log.substringAfter("==== ROUND 1 ====").substringBefore("==== ROUND 2 ====")
         assertTrue(replyRecord.contains("Prompt sent (seed system frame):"))
         assertTrue(replyRecord.contains("Trigger sent: You are awake."))
-        assertTrue(replyRecord.contains("Chain of thought: I look before I choose."))
+        assertTrue(replyRecord.contains("Chain of thought: I gather berries within reach."))
         assertTrue(replyRecord.contains("Actual output:"))
         assertTrue(replyRecord.contains("Action taken:"))
         assertFalse("Saved reply record has no attempt plumbing", replyRecord.contains("Attempt 1:"))
@@ -533,7 +549,7 @@ class Phase1ExitSimulationTest {
             .firstOrNull { "Action taken: take" in it && "Actual output:" in it }
             .orEmpty()
         assertTrue("At least one saved reply record shows a tool call with arguments", takeRecord.isNotEmpty())
-        assertTrue(takeRecord.contains("Action taken: take target=berry_bush_1 count=2"))
+        assertTrue(takeRecord.contains("Action taken: take target=berry bush count=2"))
         File(outDir, "reply-record-tool-args.txt").writeText(takeRecord + "\n", Charsets.UTF_8)
 
         // Snapshot round-trip and state hash at the end of the run.
@@ -552,7 +568,7 @@ class Phase1ExitSimulationTest {
         assertTrue(File(outDir, "run-log.txt").length() > 5_000L)
         assertTrue(File(outDir, "prompt-seed.txt").readText().isNotBlank())
         assertTrue(File(outDir, "prompt-mid-window.txt").readText().contains("ADDED ROLE.TOOL"))
-        assertTrue(File(outDir, "prompt-compression.txt").readText().contains("What happened, and what do you want to remember?"))
+        assertTrue(File(outDir, "prompt-compression.txt").readText().endsWith("write something"))
         assertTrue(File(outDir, "prompt-trigger.txt").readText().contains("You are awake."))
         assertTrue(File(outDir, "reply-record-round1.txt").readText().contains("Prompt sent (seed system frame):"))
     }

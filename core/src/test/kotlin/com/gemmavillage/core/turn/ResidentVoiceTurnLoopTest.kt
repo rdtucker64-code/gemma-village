@@ -105,19 +105,23 @@ class ResidentVoiceTurnLoopTest {
             val firstUpdateTexts = HashMap<ResidentUpdateVoice, String>()
             for (voice in ResidentUpdateVoice.entries) {
                 val session = VoiceSession()
-                session.reply = callReply(ActionCall("look_around", emptyMap()), "I look around.")
-                val look = run(state().withNearbyBush(), TurnKind.ACTION, session, format, voice, 1)
-                assertFalse(look.failed)
+                session.reply = callReply(ActionCall("check_body", emptyMap()), "I check my body.")
+                val firstReply = run(state().withNearbyBush(), TurnKind.ACTION, session, format, voice, 1)
+                assertFalse(firstReply.failed)
                 val trigger = expectedTrigger(voice)
-                assertEquals("Outcome trigger ($format $voice)", trigger, look.triggerText)
+                assertEquals("Outcome trigger ($format $voice)", trigger, firstReply.triggerText)
                 val seed = session.starts.single()
                 assertEquals("Frame trigger ($format $voice)", trigger, seed.triggerText)
                 assertEquals(FrameKind.SEED, seed.kind)
                 seedTexts[voice] = seed.text
+                assertTrue("Awake seed carries ambient perception", seed.text.contains("\n\nPerception\n"))
+                val bushLine = if (voice == FIRST_PERSON) "- I see a bush at my feet." else "- A bush at your feet."
+                assertTrue(seed.text.contains(bushLine))
                 when (voice) {
                     SECOND_PERSON -> {
                         assertTrue(seed.text.startsWith("Your name is Calla."))
                         assertTrue(seed.text.contains("- You are not in the middle of anything."))
+                        assertTrue(seed.text.contains("- You are in a dry shelter in a meadow."))
                     }
                     NAME_ADDRESSED -> {
                         assertTrue(seed.text.startsWith("Your name is Calla."))
@@ -126,38 +130,37 @@ class ResidentVoiceTurnLoopTest {
                     FIRST_PERSON -> {
                         assertTrue(seed.text.startsWith("My name is Calla."))
                         assertTrue(seed.text.contains("- I am not in the middle of anything."))
+                        assertTrue(seed.text.contains("- I am in a dry shelter in a meadow."))
                         assertTrue(seed.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
                     }
                 }
 
-                // The next round is an environment update carrying the look result in the voice.
-                assertEquals(true, look.state.resident.conversationSeeded)
+                // The next round is an environment update carrying the result and awake perception.
+                assertEquals(true, firstReply.state.resident.conversationSeeded)
                 session.reply = callReply(ActionCall("do_nothing", emptyMap()), "I stay still.")
-                val second = run(look.state, TurnKind.ACTION, session, format, voice, 2)
+                val second = run(firstReply.state, TurnKind.ACTION, session, format, voice, 2)
                 assertFalse(second.failed)
                 val update = session.updates.single().text
                 firstUpdateTexts[voice] = update
                 when (voice) {
                     SECOND_PERSON -> {
-                        assertTrue(update.startsWith("Result\nWhere you are\nYou are in a dry shelter in a meadow."))
-                        assertTrue(update.contains("What you see"))
+                        assertTrue(update.startsWith("Result\nYour stomach feels hollow.\n\nPerception\n- You are in a dry shelter in a meadow."))
                         assertTrue(update.contains("- A bush at your feet."))
-                        assertFalse("Phase 2B look hides internal ids", update.contains("berry_bush_1"))
+                        assertFalse("Phase 2B perception hides internal ids", update.contains("berry_bush_1"))
                     }
                     NAME_ADDRESSED -> {
-                        assertTrue("Look update is name-prefixed: $update", update.startsWith("Result\nCalla — Where you are\nYou are in a dry shelter in a meadow."))
+                        assertTrue("Update is name-prefixed: $update", update.startsWith("Result\nCalla — your stomach feels hollow.\n\nPerception\n- You are in a dry shelter in a meadow."))
                         assertTrue(update.contains("- A bush at your feet."))
-                        assertFalse("Phase 2B look hides internal ids", update.contains("berry_bush_1"))
+                        assertFalse("Phase 2B perception hides internal ids", update.contains("berry_bush_1"))
                     }
                     FIRST_PERSON -> {
-                        assertTrue("First-person look update: $update", update.startsWith("Result\nWhere I am\nI am in a dry shelter in a meadow."))
-                        assertTrue(update.contains("What I see"))
+                        assertTrue("First-person update: $update", update.startsWith("Result\nMy stomach feels hollow.\n\nPerception\n- I am in a dry shelter in a meadow."))
                         assertTrue(update.contains("- I see a bush at my feet."))
                         assertTrue(ResidentVoice.leftoverSecondPerson(update).isEmpty())
                     }
                 }
             }
-            assertEquals("Name-addressed first update keeps second-person wording", firstUpdateTexts[SECOND_PERSON]?.replaceFirst("Result\n", "Result\nCalla — "), firstUpdateTexts[NAME_ADDRESSED])
+            assertEquals("Name-addressed first update keeps second-person perception wording", firstUpdateTexts[SECOND_PERSON]?.replaceFirst("Result\nYou", "Result\nCalla — you"), firstUpdateTexts[NAME_ADDRESSED])
         }
     }
 
@@ -180,12 +183,18 @@ class ResidentVoiceTurnLoopTest {
                 val alertRun = run(alertBase, TurnKind.ACTION, alertSession, format, voice, 1)
                 assertFalse(alertRun.failed)
                 val alertText = alertSession.updates.single().text
-                val expectedAlert = when (voice) {
-                    SECOND_PERSON -> "Result\nYou stay still. Nothing happens.\n\nAlerts\n- Your stomach feels hollow."
-                    NAME_ADDRESSED -> "Result\nCalla — you stay still. Nothing happens.\n\nAlerts\n- Calla — your stomach feels hollow."
-                    FIRST_PERSON -> "Result\nI stay still. Nothing happens.\n\nAlerts\n- My stomach feels hollow."
+                val expectedResult = when (voice) {
+                    SECOND_PERSON -> "Result\nYou stay still. Nothing happens."
+                    NAME_ADDRESSED -> "Result\nCalla — you stay still. Nothing happens."
+                    FIRST_PERSON -> "Result\nI stay still. Nothing happens."
                 }
-                assertEquals("Alert update ($format $voice)", expectedAlert, alertText)
+                val expectedAlert = when (voice) {
+                    SECOND_PERSON -> "Alerts\n- Your stomach feels hollow."
+                    NAME_ADDRESSED -> "Alerts\n- Calla — your stomach feels hollow."
+                    FIRST_PERSON -> "Alerts\n- My stomach feels hollow."
+                }
+                assertTrue("Alert update starts with result ($format $voice): $alertText", alertText.startsWith("$expectedResult\n\nPerception\n"))
+                assertTrue("Alert update keeps alerts after perception ($format $voice): $alertText", alertText.contains("\n\n$expectedAlert"))
 
                 // Refusal result stored canonically, delivered voiced on the next update.
                 // Native walks to an unknown place; fuzzy takes from an unperceived bush.
@@ -222,7 +231,8 @@ class ResidentVoiceTurnLoopTest {
                         FIRST_PERSON -> "Result\nNothing happens."
                     }
                 }
-                assertEquals("Refusal update ($format $voice)", expectedRefusal, refusalUpdate)
+                assertTrue("Refusal update ($format $voice): $refusalUpdate", refusalUpdate.startsWith("$expectedRefusal\n\nPerception\n"))
+                assertFalse(refusalUpdate.contains("Alerts"))
 
                 // Wake result stored canonically, delivered voiced on the next update.
                 val wakeSession = VoiceSession()
@@ -252,11 +262,7 @@ class ResidentVoiceTurnLoopTest {
                 )
                 val compressionBase = state().copy(resident = state().resident.copy(pendingCompression = true, conversationSeeded = false))
                 val compSession = VoiceSession()
-                compSession.reply = if (format == NATIVE_TOOL_CALLS) {
-                    callReply(ActionCall("write_journal", mapOf("entry" to "Today I was calm.")), "Today I was calm.")
-                } else {
-                    ModelTurnReply(text = "Today I was calm.", finishReason = "STOP", rawText = "Today I was calm.")
-                }
+                compSession.reply = ModelTurnReply(text = "Today I was calm.", finishReason = "STOP", rawText = "Today I was calm.")
                 val compOutcome = TurnLoop().run(
                     compressionBase,
                     spec(compressionBase, TurnKind.JOURNAL, 6),
@@ -274,16 +280,18 @@ class ResidentVoiceTurnLoopTest {
                 assertEquals(expectedTrigger(voice), compOutcome.triggerText)
                 assertTrue(comp.text.contains("- I remember you at the water."))
                 assertTrue(comp.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
+                assertTrue("Plain text journal turn ends with write something", comp.text.endsWith("\n\nwrite something"))
+                assertFalse(comp.text.contains("What happened, and what do you"))
+                assertFalse(comp.text.contains("What happened, and what do I"))
+                assertFalse("Compression has no ambient perception", comp.text.contains("\n\nPerception\n"))
+                assertEquals("Today I was calm.", compOutcome.journalEntry?.text)
                 when (voice) {
                     SECOND_PERSON, NAME_ADDRESSED -> {
-                        assertTrue(comp.text.contains("What happened, and what do you want to remember?"))
-                        assertFalse(comp.text.contains("What happened, and what do I want to remember?"))
+                        assertTrue(comp.text.startsWith("Your name is Calla."))
                     }
                     FIRST_PERSON -> {
-                        assertTrue(comp.text.contains("What happened, and what do I want to remember?"))
-                        assertFalse(comp.text.contains("What happened, and what do you want to remember?"))
-                        assertTrue(comp.text.startsWith("How things work\nTime passes because I act."))
-                        assertFalse(comp.text.contains("Other residents cannot read my journal"))
+                        assertTrue(comp.text.startsWith("My name is Calla."))
+                        assertTrue(comp.text.contains("How things work\nTime passes because I act."))
                     }
                 }
             }
@@ -301,8 +309,12 @@ class ResidentVoiceTurnLoopTest {
             NATIVE_TOOL_CALLS,
             FIRST_PERSON,
         )
-        assertTrue(frame.text.contains("\nWhat happened, and what do I want to remember?\nChoose a tool to use."))
+        assertTrue(frame.text.startsWith("My name is Calla."))
+        assertTrue(frame.text.contains("How things work\nTime passes because I act."))
+        assertTrue(frame.text.endsWith("\n\nwrite something"))
+        assertFalse(frame.text.contains("What happened, and what do I want to remember?"))
         assertTrue(frame.text.contains("- You told me about your shelter."))
+        assertFalse("Compression has no perception", frame.text.contains("Perception"))
         assertEquals("I am awake.", frame.triggerText)
     }
 }

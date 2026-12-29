@@ -56,6 +56,7 @@ import com.gemmavillage.app.world.WorldCoordinator
 import com.gemmavillage.app.world.WorldUiState
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.PromptConfig
+import com.gemmavillage.core.config.PromptPreset
 import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.config.WorldGenConfig
 import com.gemmavillage.core.config.WorldThingDefaults
@@ -65,6 +66,7 @@ import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelCatalog
 import com.gemmavillage.core.model.ModelEntry
 import com.gemmavillage.core.model.ModelRunSettings
+import com.gemmavillage.core.prompt.PromptSectionDefaults
 import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.turn.RoundCardText
 import com.gemmavillage.core.turn.TurnPolicy
@@ -92,6 +94,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private data class PromptPreviewData(
+    val defaultSeedText: String,
+    val residentName: String,
+    val sectionDefaults: PromptSectionDefaults,
+    val assembledPrompt: String,
+)
 
 // ---------------------------------------------------------------------------------------------
 // Watch screen
@@ -487,32 +496,43 @@ private fun WorldSetupCard(
                 ) {
                     runCatching {
                         val seed = seedText.toLongOrNull() ?: 1L
-                        val previewState = runCatching {
-                            WorldGenerator.create(
-                                "test_village",
-                                WorldKind.TEST,
-                                seed,
-                                worldConfig.withPrompts(promptConfig.copy(seedFrameOverride = "")),
-                                bodyConfig,
-                                resolvedResidentName,
-                            )
-                        }.getOrNull() ?: WorldGenerator.create(
+                        fun create(config: PromptConfig): WorldState = WorldGenerator.create(
                             "test_village",
                             WorldKind.TEST,
                             seed,
-                            residentName = resolvedResidentName,
+                            worldConfig.withPrompts(config),
+                            bodyConfig,
+                            resolvedResidentName,
                         )
-                        val seedFrame = ResidentPrompts.buildSeedFrame(
+                        val previewState = create(promptConfig)
+                        val bareState = create(promptConfig.copy(seedFrameOverride = ""))
+                        val assembled = ResidentPrompts.buildSeedFrame(
                             previewState,
                             emptyList(),
                             actionFormat,
                             updateVoice,
                         ).text
-                        seedFrame to ResidentVoice.trigger(updateVoice, WorldGenerator.residentName(previewState))
+                        val defaultSeed = ResidentPrompts.buildSeedFrame(
+                            bareState,
+                            emptyList(),
+                            actionFormat,
+                            updateVoice,
+                        ).text
+                        PromptPreviewData(
+                            defaultSeedText = defaultSeed,
+                            residentName = WorldGenerator.residentName(previewState),
+                            sectionDefaults = ResidentPrompts.promptSectionDefaults(previewState, actionFormat, updateVoice),
+                            assembledPrompt = assembled,
+                        )
                     }.getOrNull()
                 }
-                val defaultSeedFrameText = promptPreview?.first ?: ""
-                val defaultTrigger = promptPreview?.second?.takeIf { it.isNotBlank() } ?: when (updateVoice) {
+                val promptData = promptPreview ?: PromptPreviewData(
+                    defaultSeedText = "",
+                    residentName = resolvedResidentName.orEmpty(),
+                    sectionDefaults = PromptSectionDefaults("", "", "", "", "", ""),
+                    assembledPrompt = "",
+                )
+                val defaultTrigger = ResidentVoice.trigger(updateVoice, promptData.residentName).takeIf { it.isNotBlank() } ?: when (updateVoice) {
                     ResidentUpdateVoice.NAME_ADDRESSED -> when (nameMode) {
                         "BLANK" -> ResidentVoice.trigger(updateVoice, "")
                         "CUSTOM" -> ResidentVoice.trigger(updateVoice, customName.trim().ifBlank { "Name" })
@@ -523,11 +543,19 @@ private fun WorldSetupCard(
                 AdvancedPromptPanel(
                     prompts = promptConfig,
                     voice = updateVoice,
-                    defaultSeedFrameText = defaultSeedFrameText,
+                    residentName = promptData.residentName,
+                    defaultSeedFrameText = promptData.defaultSeedText,
                     defaultTrigger = defaultTrigger,
+                    sectionDefaults = promptData.sectionDefaults,
+                    assembledPrompt = promptData.assembledPrompt,
                     enabled = canCreate,
                     status = promptStatus,
                     onChange = { promptConfig = it.normalized(); promptStatus = null },
+                    onApplyPreset = { preset: PromptPreset ->
+                        promptConfig = promptConfig.withPreset(preset).normalized()
+                        worldConfig = worldConfig.withBodyRules(preset.bodyToggles)
+                        promptStatus = "Applied preset: ${preset.label}. All fields and toggles stay editable."
+                    },
                     onSaveDefault = {
                         PromptDefaultsStore.save(appContext, promptConfig)
                         promptStatus = "Saved this prompt set as the new creation default. It applies to new worlds only."

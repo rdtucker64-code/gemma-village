@@ -46,46 +46,46 @@ class FuzzyComparisonTest {
         val journalText = "Today I looked around, picked berries, gathered wood and fiber, walked to the shelter, and rested. " +
             "I want to remember the quiet morning."
         return listOf(
-            act("I look around.", "look_around"),
-            act("I take 2 berries from the berry bush.", "take", mapOf("target" to "berry_bush_1", "count" to "2")),
+            act("I check my body.", "check_body"),
+            act("I take 2 berries from the berry bush.", "take", mapOf("target" to "berry bush", "count" to "2")),
             act("I check my pack.", "check_pack"),
             act("I eat one berry.", "eat", mapOf("item" to "berries")),
-            act("I grab two fallen sticks.", "take", mapOf("target" to "fallen_stick_1", "count" to "2")),
+            act("I grab two fallen sticks.", "take", mapOf("target" to "fallen stick", "count" to "2")),
             act("I check my body.", "check_body"),
-            act("I take one stone from the loose stone.", "take", mapOf("target" to "loose_stone_1", "count" to "1")),
+            act("I take one stone from the loose stone.", "take", mapOf("target" to "loose stone", "count" to "1")),
             act("I rest.", "rest"),
-            act("I pick up three berries.", "take", mapOf("target" to "berry_bush_1", "count" to "3")),
+            act("I pick up three berries.", "take", mapOf("target" to "berry bush", "count" to "3")),
             act("I do nothing.", "do_nothing"),
-            act("I see what is around me.", "look_around"),
-            act("I take 1 fiber from the fiber plant.", "take", mapOf("target" to "fiber_plant_1", "count" to "1")),
+            act("I check my pack.", "check_pack"),
+            act("I take 1 fiber from the fiber plant.", "take", mapOf("target" to "fiber plant", "count" to "1")),
             act("I walk to the shelter.", "walk_to", mapOf("target" to "shelter")),
             act("I eat the berries.", "eat", mapOf("item" to "berries")),
             act("I sit down and rest.", "rest"),
             act("I check my body.", "check_body"),
-            act("I grab one loose stone.", "take", mapOf("target" to "loose_stone_1", "count" to "1")),
+            act("I grab one loose stone.", "take", mapOf("target" to "loose stone", "count" to "1")),
             act("I rest.", "rest"),
             act("I eat berries.", "eat", mapOf("item" to "berries")),
-            act("I take two stones.", "take", mapOf("target" to "loose_stone_1", "count" to "2")),
+            act("I take two stones.", "take", mapOf("target" to "loose stone", "count" to "2")),
             act("I check pack.", "check_pack"),
             act("I head to the shelter.", "walk_to", mapOf("target" to "shelter")),
-            act("I grab 2 fallen sticks.", "take", mapOf("target" to "fallen_stick_1", "count" to "2")),
+            act("I grab 2 fallen sticks.", "take", mapOf("target" to "fallen stick", "count" to "2")),
             act("I rest.", "rest"),
             act("I eat one berry.", "eat", mapOf("item" to "berries")),
             act("I do nothing.", "do_nothing"),
             act("I rest.", "rest"),
-            act("I take one fiber from the fiber plant.", "take", mapOf("target" to "fiber_plant_1", "count" to "1")),
+            act("I take one fiber from the fiber plant.", "take", mapOf("target" to "fiber plant", "count" to "1")),
             act("I rest.", "rest"),
             act("I rest.", "rest"),
-            act(journalText, "write_journal", mapOf("entry" to journalText)),
-            act("I look around.", "look_around"),
-            act("I take 2 berries.", "take", mapOf("target" to "berry_bush_1", "count" to "2")),
+            prose(journalText),
+            act("I check my body.", "check_body"),
+            act("I take 2 berries.", "take", mapOf("target" to "berry bush", "count" to "2")),
             act("I rest.", "rest"),
             act("I eat one berry.", "eat", mapOf("item" to "berries")),
             act("I do nothing.", "do_nothing"),
             prose("The morning is quiet and I feel calm."),
             prose("I wonder what tomorrow will bring."),
             act("I walk to the moon.", "walk_to", mapOf("target" to "moon")),
-            act("I take 3 berries from the berry bush.", "take", mapOf("target" to "berry_bush_1", "count" to "3")),
+            act("I take 3 berries from the berry bush.", "take", mapOf("target" to "berry bush", "count" to "3")),
             act("I rest.", "rest"),
         )
     }
@@ -272,14 +272,14 @@ class FuzzyComparisonTest {
         assertEquals(41, script.size)
         assertEquals("Native fails the two narration-only replies", 2, native.failedRounds)
         assertEquals("Native completes all other rounds", 39, native.roundsCompleted)
-        assertEquals("Native valid actions include the impossible walk as a physics refusal", 39, native.validActions)
+        assertEquals("Native valid actions include the impossible walk as a physics refusal", 38, native.validActions)
         assertEquals("Native refusals: the moon walk (berries regrow before the later takes)", 1, native.refusals)
         assertEquals(7, native.infoReplies)
         assertEquals("Native compression writes one journal entry", 1, native.compressions)
 
         assertEquals("Fuzzy never fails a reply", 0, fuzzy.failedRounds)
         assertEquals("Fuzzy completes every round, including Nothing happens replies", 41, fuzzy.roundsCompleted)
-        assertEquals("Fuzzy valid actions exclude the low-confidence moon walk", 38, fuzzy.validActions)
+        assertEquals("Fuzzy valid actions exclude the low-confidence moon walk", 37, fuzzy.validActions)
         assertEquals("Fuzzy refusals: two prose no-ops and the moon walk", 3, fuzzy.refusals)
         assertEquals(7, fuzzy.infoReplies)
         assertEquals("Fuzzy compression writes one journal entry", 1, fuzzy.compressions)
@@ -322,10 +322,15 @@ class FuzzyComparisonTest {
             emptyList(),
             ResidentActionFormat.FUZZY_TEXT,
         )
-        val normalizedNativeCompression = compressionNative.text.replace("Calling the same verb", "Writing the same verb")
-        val compressionPrefix = commonPrefixLength(normalizedNativeCompression, compressionFuzzy.text)
-        assertEquals("Choose a tool to use.", normalizedNativeCompression.substring(compressionPrefix))
-        assertEquals("Write your journal entry in plain words in your reply.", compressionFuzzy.text.substring(compressionPrefix))
+        assertTrue("Native compression is plain text", compressionNative.text.endsWith("\n\nwrite something"))
+        assertTrue("Fuzzy compression is plain text", compressionFuzzy.text.endsWith("\n\nwrite something"))
+        assertEquals(
+            "Both formats use the same compression frame except the verb word",
+            compressionNative.text.replace("Calling the same verb", "Writing the same verb"),
+            compressionFuzzy.text,
+        )
+        assertFalse(compressionNative.text.contains("Choose a tool to use."))
+        assertFalse(compressionFuzzy.text.contains("Write your journal entry in plain words in your reply."))
 
         val report = buildReport(script, native, fuzzy, sampleNative, sampleFuzzy, nativeTail, fuzzyTail, compressionNative, compressionFuzzy)
         val file = File("build/reports/round9-fuzzy-comparison.txt")
@@ -387,9 +392,9 @@ class FuzzyComparisonTest {
         appendLine("Native tail: <<<$nativeTail>>>")
         appendLine("Fuzzy tail: <<<$fuzzyTail>>>")
         appendLine()
-        appendLine("EXACT COMPRESSION FRAME DIFFERENCE (common prefix ends after the journal question)")
-        appendLine("Native tail: <<<${nativeCompression.text.substringAfterLast("What happened, and what do you want to remember?\n")}>>>")
-        appendLine("Fuzzy tail: <<<${fuzzyCompression.text.substringAfterLast("What happened, and what do you want to remember?\n")}>>>")
+        appendLine("COMPRESSION FRAME (identical in both formats; plain text, final line write something)")
+        appendLine("Native final line: <<<${nativeCompression.text.substringAfterLast("\n")}>>>")
+        appendLine("Fuzzy final line: <<<${fuzzyCompression.text.substringAfterLast("\n")}>>>")
         appendLine()
         appendLine("LAYER TOKEN KEYS")
         appendLine("Native seed: ${nativeSeed.layerTokens.keys.joinToString(", ")} | Fuzzy seed: ${fuzzySeed.layerTokens.keys.joinToString(", ")}")

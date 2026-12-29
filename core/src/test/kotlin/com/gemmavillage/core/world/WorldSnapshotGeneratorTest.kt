@@ -63,10 +63,10 @@ class WorldSnapshotGeneratorTest {
         assertTrue(sticks.all { it.count > 0 })
 
         val atStick = state.copy(resident = state.resident.copy(x = starter.x, y = starter.y))
-        val looked = WorldRules.apply(atStick, TurnKind.ACTION, ActionCall("look_around", emptyMap()))
-        assertTrue(looked.resultText, looked.resultText.contains("- A fallen stick at your feet."))
+        val looked = WorldRules.ambientPerceptionLines(atStick).joinToString("\n") { "- $it" }
+        assertTrue(looked, looked.contains("- A fallen stick at your feet."))
         for (old in listOf("pile of wood", "wood pile", "wood_pile", "dead branch")) {
-            assertFalse("Resident-facing look has no old wording: $old", looked.resultText.contains(old, ignoreCase = true))
+            assertFalse("Resident-facing perception has no old wording: $old", looked.contains(old, ignoreCase = true))
         }
         assertTrue(ResidentPrompts.perceptionSummary(atStick).contains("fallen stick at your feet"))
     }

@@ -55,8 +55,8 @@ class PromptConfigTest {
         assertFalse(seed.text.contains(PromptConfig.DEFAULT_HONESTY_LINE))
 
         val compression = ResidentPrompts.buildCompressionFrame(state, emptyList())
-        assertTrue(compression.text.contains("\nWhat stays with you?\n"))
-        assertTrue(compression.text.endsWith("Pick one now."))
+        assertTrue(compression.text.endsWith("\n\nWhat stays with you?"))
+        assertFalse("Compression is plain text and never appends the native order line", compression.text.contains("Pick one now."))
         assertEquals("Wake up now.", compression.triggerText)
 
         // First person transforms the frame but keeps the custom honesty line exact and uses custom question verbatim.
@@ -65,28 +65,30 @@ class PromptConfigTest {
         assertTrue(firstSeed.text.contains("No one but you can read this journal."))
         assertEquals("Wake up now.", firstSeed.triggerText)
         val firstCompression = ResidentPrompts.buildCompressionFrame(state, emptyList(), format = ResidentActionFormat.NATIVE_TOOL_CALLS, voice = ResidentUpdateVoice.FIRST_PERSON)
-        assertTrue(firstCompression.text.contains("\nWhat stays with you?\n"))
+        assertTrue(firstCompression.text.endsWith("\n\nWhat stays with you?"))
+        assertFalse(firstCompression.text.contains("Pick one now."))
         assertTrue(firstCompression.text.contains("No one but you can read this journal."))
     }
 
     @Test
     fun offeredAndHiddenVerbsControlSchemasAndFuzzyVerbLine() {
         val prompts = PromptConfig(
-            offeredActionVerbs = listOf("look_around", "take", "rest", "do_nothing"),
+            offeredActionVerbs = listOf("check_body", "take", "rest", "do_nothing"),
             hiddenVerbs = listOf("take"),
         )
         val state = worldWithPrompts(prompts)
-        assertEquals(setOf("look_around", "rest", "do_nothing"), V1Tools.offeredIn(state, TurnKind.ACTION))
+        assertEquals(setOf("check_body", "rest", "do_nothing"), V1Tools.offeredIn(state, TurnKind.ACTION))
         val schemas = V1Tools.schemaJsonFor(state, TurnKind.ACTION)
         assertEquals(3, schemas.size)
         assertFalse(schemas.joinToString("\n").contains("\"name\":\"take\""))
         assertTrue(schemas.joinToString("\n").contains("\"name\":\"do_nothing\""))
-        // write_journal stays offered on journal turns by default.
-        assertEquals(setOf("write_journal"), V1Tools.offeredIn(state, TurnKind.JOURNAL))
+        // Journal/compression turns are plain text and offer no tools.
+        assertTrue(V1Tools.offeredIn(state, TurnKind.JOURNAL).isEmpty())
+        assertTrue(V1Tools.schemaJsonFor(state, TurnKind.JOURNAL).isEmpty())
 
         val fuzzy = ResidentPrompts.buildSeedFrame(state, emptyList(), ResidentActionFormat.FUZZY_TEXT)
-        assertTrue(fuzzy.text.contains("You can write: look, rest, do nothing."))
-        assertFalse(fuzzy.text.contains("You can write: look, check body"))
+        assertTrue(fuzzy.text.contains("You can write: check body, rest, do nothing."))
+        assertFalse(fuzzy.text.contains("You can write: check body, check pack"))
 
         val defaultState = worldWithPrompts(PromptConfig())
         assertTrue(V1Tools.offeredIn(defaultState, TurnKind.ACTION).containsAll(setOf("take", "eat", "walk_to", "sleep")))
@@ -103,7 +105,7 @@ class PromptConfigTest {
         val visibleFuzzy = com.gemmavillage.core.tools.FuzzyActionParser.parse("I sleep now.", worldWithPrompts(PromptConfig()), TurnKind.ACTION)
         assertEquals("sleep", visibleFuzzy.verb)
         // Offered action verbs still validate normally.
-        val offeredOnly = worldWithPrompts(PromptConfig(offeredActionVerbs = listOf("look_around", "rest")))
+        val offeredOnly = worldWithPrompts(PromptConfig(offeredActionVerbs = listOf("check_body", "rest")))
         val takeRefused = com.gemmavillage.core.world.WorldRules.apply(offeredOnly, TurnKind.ACTION, com.gemmavillage.core.world.ActionCall("take", mapOf("target" to "berry_bush_1")))
         assertTrue("take not offered", takeRefused.invalid && !takeRefused.applied)
         // Hiding every action verb falls back to the default action set; offered lists never go empty.
@@ -139,10 +141,10 @@ class PromptConfigTest {
         assertTrue("Unhidden new verbs are still added", hiddenOffered.containsAll(setOf("combine", "put_in_ground", "write_journal")))
 
         // Current saved prompt sets keep their custom offered list without migration.
-        val current = PromptConfig(offeredActionVerbs = listOf("look_around", "rest")).toJson()
+        val current = PromptConfig(offeredActionVerbs = listOf("examine", "rest")).toJson()
         assertTrue(current.contains("\"verbSetVersion\":${PromptConfig.CURRENT_VERB_SET_VERSION}"))
         val currentLoaded = PromptConfig.fromJsonOrFactory(current)
-        assertEquals(setOf("look_around", "rest"), V1Tools.offeredIn(worldWithPrompts(currentLoaded), TurnKind.ACTION))
+        assertEquals(setOf("examine", "rest"), V1Tools.offeredIn(worldWithPrompts(currentLoaded), TurnKind.ACTION))
 
         // A legacy prompt block inside a stored world config also migrates on load.
         val legacyWorldConfig = "{\"prompts\":$legacy}"
@@ -151,12 +153,12 @@ class PromptConfigTest {
         assertEquals(V1Tools.PHASE_5_ACTION_VERBS, V1Tools.offeredIn(migratedState, TurnKind.ACTION))
 
         // A legacy snapshot without the marker migrates its stored prompt block too.
-        val oldSnapshot = WorldSnapshot.encode(worldWithPrompts(PromptConfig(offeredActionVerbs = listOf("look_around", "rest"))))
+        val oldSnapshot = WorldSnapshot.encode(worldWithPrompts(PromptConfig(offeredActionVerbs = listOf("check_body", "rest"))))
             .replace(",\"verbSetVersion\":${PromptConfig.CURRENT_VERB_SET_VERSION}", "")
         assertFalse("Old snapshot has no marker", oldSnapshot.contains("verbSetVersion"))
         val migratedSnapshot = WorldSnapshot.decode(oldSnapshot)
         assertEquals(
-            setOf("look_around", "rest") + PromptConfig.PHASE_2B_ADDED_ACTION_VERBS,
+            setOf("check_body", "rest") + PromptConfig.PHASE_2B_ADDED_ACTION_VERBS,
             V1Tools.offeredIn(migratedSnapshot, TurnKind.ACTION),
         )
     }
@@ -169,12 +171,12 @@ class PromptConfigTest {
             journalQuestion = "What matters?",
             journalHonestyLine = "Private journal line.",
             triggerText = "Hello again.",
-            offeredActionVerbs = listOf("look_around", "take", "bogus_verb"),
+            offeredActionVerbs = listOf("check_body", "take", "bogus_verb"),
             offeredJournalVerbs = listOf("write_journal", "unknown"),
             hiddenVerbs = listOf("take", "unknown"),
         )
         val normalized = custom.normalized()
-        assertEquals(listOf("look_around", "take"), normalized.offeredActionVerbs)
+        assertEquals(listOf("check_body", "take"), normalized.offeredActionVerbs)
         assertEquals(listOf("write_journal"), normalized.offeredJournalVerbs)
         assertEquals(listOf("take"), normalized.hiddenVerbs)
         val restored = PromptConfig.fromJsonOrFactory(normalized.toJson())

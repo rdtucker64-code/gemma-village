@@ -79,11 +79,20 @@ class ResidentPromptsTest {
         assertTrue(frame.text.contains("- A recent entry."))
         assertTrue(frame.text.endsWith("Choose a tool to use."))
         assertFalse(frame.text.contains("Call exactly one tool now."))
-        assertEquals(setOf("identity", "rules", "journal", "state", "alerts"), frame.layerTokens.keys)
+        assertEquals(
+            setOf("identity", "rules", "energy", "hunger", "journal_prompt", "journal", "state", "perception", "alerts"),
+            frame.layerTokens.keys,
+        )
+        assertTrue("Awake seed includes ambient perception", frame.text.contains("Perception\n- You are in a dry shelter in a meadow."))
+        assertTrue("Perception includes light and weather", frame.text.contains("The sun is ") && frame.text.contains("The air feels "))
+        assertTrue("Perception includes visible things in distance bands", frame.text.contains("A fallen log ") && frame.text.contains("away"))
+        assertFalse("Perception has no internal ids", frame.text.contains("berry_bush_") || frame.text.contains("fallen_log_"))
+        assertFalse("Perception has no item counts", Regex("with \\d+ ").containsMatchIn(frame.text))
+        assertFalse("Default autonomy line stays off", frame.text.contains("You are autonomous", ignoreCase = true))
         assertTrue(frame.totalTokens > 0)
         assertTrue(frame.budgetOverflows.isEmpty())
         for (forbidden in listOf(
-            "You are carrying:", "berry bush", "The sun", "You feel strong and rested", "Nothing feels wrong",
+            "You are carrying:", "You feel strong and rested", "Nothing feels wrong",
             "What do you do?", "there is no user", "home",
         )) {
             assertFalse("Seed must not contain ambient/forbidden text \"$forbidden\": ${frame.text}", frame.text.contains(forbidden, ignoreCase = true))
@@ -99,8 +108,8 @@ class ResidentPromptsTest {
         assertTrue(native.text.endsWith("Choose a tool to use."))
         assertFalse(native.text.contains("How you act"))
         assertTrue(fuzzy.text.contains("How you act"))
-        assertTrue(fuzzy.text.contains("You can write: look, check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal."))
-        assertTrue(fuzzy.text.contains("On a journal turn, write journal: your reply is your journal entry, in plain words."))
+        assertTrue(fuzzy.text.contains("You can write: check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal."))
+        assertTrue(fuzzy.text.contains("On a journal turn, your whole reply is your journal entry, in plain words."))
         assertTrue(fuzzy.text.contains("If you write something that cannot be done here, nothing happens."))
         assertTrue("Fuzzy action layer is counted in layer tokens", fuzzy.layerTokens.containsKey("action"))
         assertFalse("Native seed has no extra action layer", native.layerTokens.containsKey("action"))
@@ -123,11 +132,12 @@ class ResidentPromptsTest {
         val state = world()
         val native = ResidentPrompts.buildCompressionFrame(state, emptyList())
         val fuzzy = ResidentPrompts.buildCompressionFrame(state, emptyList(), emptyList(), ResidentActionFormat.FUZZY_TEXT)
-        assertTrue(native.text.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
-        assertTrue(fuzzy.text.endsWith("What happened, and what do you want to remember?\nWrite your journal entry in plain words in your reply."))
+        assertTrue(native.text.endsWith("\n\nwrite something"))
+        assertTrue(fuzzy.text.endsWith("\n\nwrite something"))
         assertFalse(fuzzy.text.lowercase().contains("tool"))
         assertFalse(fuzzy.text.lowercase().contains("function"))
         assertFalse(fuzzy.text.lowercase().contains("schema"))
+        assertFalse("Compression has no ambient perception", fuzzy.text.contains("Perception\n"))
     }
 
     @Test
@@ -168,14 +178,22 @@ class ResidentPromptsTest {
         val update = ResidentPrompts.buildEnvironmentUpdate(state)
         assertEquals(result, update.result)
         assertEquals(listOf("Your stomach feels hollow."), update.alerts)
-        assertEquals("Result\n$result\n\nAlerts\n- Your stomach feels hollow.", update.text)
-        assertEquals(setOf("result", "alerts"), update.layerTokens.keys)
+        val perception = "Perception\n" + WorldRules.ambientPerceptionLines(state).joinToString("\n") { "- $it" }
+        assertEquals("Result\n$result\n\n$perception\n\nAlerts\n- Your stomach feels hollow.", update.text)
+        assertEquals(setOf("result", "perception", "alerts"), update.layerTokens.keys)
         for (forbidden in listOf("How things work", "You wrote down", "A remembered line.", "Right now", "You are not in the middle", "berry_bush_1")) {
             assertFalse("Update must not repeat seed content: $forbidden", update.text.contains(forbidden))
         }
-        val quiet = ResidentPrompts.buildEnvironmentUpdate(base.copy(resident = base.resident.copy(pendingResult = "You rest a while.")))
-        assertEquals("Result\nYou rest a while.", quiet.text)
+        val awakeBase = base.copy(resident = base.resident.copy(pendingResult = "You rest a while."))
+        val quiet = ResidentPrompts.buildEnvironmentUpdate(awakeBase)
+        val quietPerception = "Perception\n" + WorldRules.ambientPerceptionLines(awakeBase).joinToString("\n") { "- $it" }
+        assertEquals("Result\nYou rest a while.\n\n$quietPerception", quiet.text)
         assertTrue(quiet.layerTokens["alerts"] == 0)
+        val asleep = awakeBase.copy(resident = awakeBase.resident.copy(asleep = true))
+        val sleepingUpdate = ResidentPrompts.buildEnvironmentUpdate(asleep)
+        assertEquals("Result\nYou rest a while.", sleepingUpdate.text)
+        assertFalse("Sleeping update has no ambient perception", sleepingUpdate.text.contains("Perception"))
+        assertEquals(setOf("result", "alerts"), sleepingUpdate.layerTokens.keys)
     }
 
     @Test
@@ -201,14 +219,18 @@ class ResidentPromptsTest {
         assertTrue(frame.text.contains("You take 2 berries from the berry bush."))
         assertTrue(frame.text.contains("You rest a while."))
         assertTrue(frame.text.contains("Right now\n- You are not in the middle of anything."))
-        assertTrue(frame.text.contains("What happened, and what do you want to remember?"))
-        assertTrue(frame.text.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
+        assertTrue(frame.text.endsWith("\n\nwrite something"))
+        assertFalse(frame.text.contains("What happened, and what do you want to remember?"))
         assertFalse(frame.text.contains("Call exactly one tool now."))
         assertFalse("No user speech wrapper", frame.text.contains("USER") || frame.text.contains("user:"))
         assertFalse(frame.text.contains("home", ignoreCase = true))
         assertFalse("Compression has no numeric body stats", frame.text.contains("/100"))
         assertFalse("Compression has no clock number", Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(frame.text))
-        assertEquals(setOf("rules", "journal", "events", "state", "alerts"), frame.layerTokens.keys)
+        assertFalse("Compression has no ambient perception", frame.text.contains("Perception\n"))
+        assertEquals(
+            setOf("identity", "rules", "energy", "hunger", "journal", "events", "state", "alerts"),
+            frame.layerTokens.keys,
+        )
     }
 
     @Test
@@ -246,7 +268,7 @@ class ResidentPromptsTest {
         val body = BodyRuleConfig(eventMaxTurns = 2)
         val base = world(body = body).copy(slot = 10L)
         val history = listOf(
-            historyEntry(1L, "look_around", "FIRST_LINE_SHOULD_DROP"),
+            historyEntry(1L, "check_body", "FIRST_LINE_SHOULD_DROP"),
             historyEntry(2L, "take", "SECOND_LINE_KEPT"),
             historyEntry(3L, "rest", "THIRD_LINE_KEPT"),
             historyEntry(4L, "eat", "FOURTH_LINE_KEPT"),
@@ -297,7 +319,8 @@ class ResidentPromptsTest {
         )
         for (text in templates) {
             for (word in banned) {
-                assertFalse("Resident-facing template uses advice/goal wording \"$word\": $text", text.contains(word, ignoreCase = true))
+                val pattern = Regex("(?i)\\b${Regex.escape(word)}\\b")
+                assertFalse("Resident-facing template uses advice/goal wording \"$word\": $text", pattern.containsMatchIn(text))
             }
             assertFalse("Resident-facing template says home: $text", text.contains("home", ignoreCase = true))
             assertFalse("Resident-facing template shows numeric body stats: $text", text.contains("/100"))

@@ -140,19 +140,18 @@ class WorldGenConfigTest {
             .withGeneration(gen)
             .withPhenomenonLabel(Phenomenon.RAIN, "drizzle")
         var state = WorldGenerator.create("renamed", WorldKind.TEST, 7L, config).withNearbyBush()
-        val look = act(state, "look_around")
-        assertTrue(look.resultText, look.resultText.contains("You are in a dry shelter in a grassland."))
-        assertTrue(look.resultText, look.resultText.contains("A grape vine at your feet."))
-        assertFalse(look.resultText, look.resultText.contains("berry bush"))
-        assertFalse("Phase 2B look has no internal ids", look.resultText.contains("berry_bush_1"))
-        assertFalse("Phase 2B look has no counts", look.resultText.contains("with 5"))
-        state = look.state
+        val look = WorldRules.ambientPerceptionLines(state).joinToString("\n") { "- $it" }
+        assertTrue(look, look.contains("You are in a dry shelter in a grassland."))
+        assertTrue(look, look.contains("- A grape vine at your feet."))
+        assertFalse(look, look.contains("berry bush"))
+        assertFalse("Ambient perception has no internal ids", look.contains("berry_bush_1"))
+        assertFalse("Ambient perception has no counts", look.contains("with 5"))
         val fuzzyTake = com.gemmavillage.core.tools.FuzzyActionParser.parse("I take 2 from the grape vine", state, TurnKind.ACTION)
         assertEquals("take", fuzzyTake.verb)
         assertEquals("grape vine", fuzzyTake.action?.arguments?.get("target"))
         val fuzzyEat = com.gemmavillage.core.tools.FuzzyActionParser.parse("I take 2 grapes", state, TurnKind.ACTION)
         assertEquals("take", fuzzyEat.verb)
-        val take = act(state, "take", mapOf("target" to "berry_bush_1", "count" to "2"))
+        val take = act(state, "take", mapOf("target" to "grape vine", "count" to "2"))
         assertTrue(take.applied)
         assertEquals("You take from the grape vine. You add 6 grapes to your pack.", take.resultText)
         state = take.state
@@ -352,8 +351,7 @@ class WorldGenConfigTest {
         assertEquals("Vigor", reopened.body.statName("energy", "Energy"))
 
         // 2A behavior is unchanged: taking still depletes the node, and config stays intact.
-        val looked = act(reopened, "look_around")
-        val taken = act(looked.state, "take", mapOf("target" to "berry_bush_1", "count" to "2"))
+        val taken = act(reopened, "take", mapOf("target" to "bush", "count" to "2"))
         // Phase 2B enforcement: berries are configured LARGE, so they cannot be taken.
         assertFalse(taken.resultText, taken.applied)
         assertTrue(taken.resultText, taken.resultText.contains("too large to lift"))

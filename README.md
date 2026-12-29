@@ -216,4 +216,14 @@ World generation cleanup, editable refusal text, and saved body defaults:
 - Observer map resource and resident dots are smaller; fallen stick ground items use the wood dot color.
 - Version `0.3.11-world-gen-cleanup` (`versionCode = 24`). Core suite 240/240 passed; app suite 4/4 passed; total 244/244.
 
+Prompt/perception and bug batch 1:
+
+- Prompt builder now has six separate editable sections with include toggles: name (from Model parameters, shown at top), world rules, energy explanation, hunger explanation, journal prompt, and autonomy/no-user line (default OFF). Presets: Default, Autonomous, and No action journal. Presets set section values/toggles and body toggles; every field remains editable after applying. `write_journal` is a normal toggleable action verb, not locked on. Legacy prompt fields stay readable, and the prompt panel shows the assembled live seed preview.
+- `look_around` is removed from tools, fuzzy parsing, prompts, and bench models. Every awake seed/update carries ambient perception under `Perception`: place, light/weather, and visible things in distance bands, with no internal IDs, counts, or tile numbers. Sleeping turns carry no perception, and compression turns carry no perception or tools.
+- Compression/journal turns are plain text only. The final line is exactly `write something`; replies are saved verbatim (no trim or truncation, newlines kept), and tool calls never execute. Blank or tool-call-only replies retry a bounded number of times, then fail with no time advance, no slot consumption, and no conversation seed. Failed journal entries stay pending.
+- Observer stop (`END_STOP_TURN`) consumes no slot, marks no events seen, advances no last slot/clock, and does not reset the failure tracker. `RefusalOffers.decide` matches offer tool plus target/arguments; a different target declines and lets her call run.
+- `CarryRules.removeCarried` normalizes pack removal IDs and only decrements the hand when the normalized hand item matches; removing a missing pack item keeps the hand tool. Answering sleep/collapse: `completeSleep` never claims a wake while still asleep, and zero-recovery collapse still wakes. `check_body` settled text is exactly `You feel fine.`; threshold alerts fire only on crossing or worsening.
+- World creation runs additive `reply_delay_ms` and `update_voice` column checks for both living and test databases before insert; read paths never migrate an existing living database. World sliders use `rememberUpdatedState` so one slider edit never reverts another. Test worlds only; living world seed 3 was not touched.
+- Version `0.3.12-prompt-perception-fixes` (`versionCode = 25`). Core suite 255/255 passed; app suite 6/6 passed; total 261/261, 0 failures, 0 errors, 0 skipped.
+
 APK builds are not committed to this repository (about 77 MB each). Build with `:app:assembleDebug`.

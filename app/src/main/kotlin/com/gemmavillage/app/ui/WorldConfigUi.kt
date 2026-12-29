@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,9 @@ import com.gemmavillage.core.config.ExamineTexts
 import com.gemmavillage.core.config.ItemSize
 import com.gemmavillage.core.config.Phenomenon
 import com.gemmavillage.core.config.PromptConfig
+import com.gemmavillage.core.config.PromptPreset
+import com.gemmavillage.core.config.PromptPresets
+import com.gemmavillage.core.config.PromptSection
 import com.gemmavillage.core.config.SizeRules
 import com.gemmavillage.core.config.WeatherFrequencies
 import com.gemmavillage.core.config.WorldConfig
@@ -76,6 +80,7 @@ import com.gemmavillage.core.config.withThingSize
 import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.ItemCatalog
 import com.gemmavillage.core.world.ItemKind
+import com.gemmavillage.core.prompt.PromptSectionDefaults
 import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.ResidentVoice
 import com.gemmavillage.core.world.itemLabel
@@ -387,6 +392,20 @@ fun CompactSwitchRow(
     }
 }
 
+/**
+ * Holds the latest value across sequential edits. Used by world-slider callbacks so one slider
+ * edit never reverts an edit made through another control.
+ */
+class SequentialEditState<T>(initial: T) {
+    var value: T = initial
+        private set
+
+    fun apply(edit: (T) -> T): T {
+        value = edit(value)
+        return value
+    }
+}
+
 /** Small slider with a always-visible track, filled portion, round thumb, and drag/tap input. */
 @Composable
 fun CompactSlider(
@@ -401,6 +420,7 @@ fun CompactSlider(
     val activeColor = if (enabled) MaterialTheme.colorScheme.primary
     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     val fraction = if (max > min) ((value.coerceIn(min, max) - min) / (max - min)) else 0f
+    val latestOnChange by rememberUpdatedState(onChange)
     val padPx = with(LocalDensity.current) { 10.dp.toPx() }
     var widthPx by remember { mutableIntStateOf(1) }
     fun valueAt(x: Float): Float {
@@ -415,13 +435,13 @@ fun CompactSlider(
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
             .pointerInput(enabled, min, max, padPx, widthPx) {
                 if (!enabled) return@pointerInput
-                detectTapGestures { offset -> onChange(valueAt(offset.x)) }
+                detectTapGestures { offset -> latestOnChange(valueAt(offset.x)) }
             }
             .pointerInput(enabled, min, max, padPx, widthPx) {
                 if (!enabled) return@pointerInput
-                detectDragGestures(onDragStart = { offset -> onChange(valueAt(offset.x)) }) { change, _ ->
+                detectDragGestures(onDragStart = { offset -> latestOnChange(valueAt(offset.x)) }) { change, _ ->
                     change.consume()
-                    onChange(valueAt(change.position.x))
+                    latestOnChange(valueAt(change.position.x))
                 }
             },
     ) {
@@ -572,27 +592,135 @@ fun PreviewEditField(
     }
 }
 
-/** Prompt builder: previews with Edit buttons, visible/hidden verbs, offered verbs, save/reset. */
+/** Editable section with its own include toggle. Blank text follows the built-in default. */
+@Composable
+private fun PromptSectionEditor(
+    label: String,
+    section: PromptSection,
+    defaultText: String,
+    enabled: Boolean,
+    supporting: String?,
+    onSectionChange: (PromptSection) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        CompactSwitchRow(
+            label = "$label · ${if (section.included) "included" else "off"}",
+            checked = section.included,
+            enabled = enabled,
+        ) { on -> onSectionChange(section.copy(included = on)) }
+        PreviewEditField(
+            label = label,
+            value = section.text,
+            defaultText = defaultText,
+            enabled = enabled,
+            supporting = supporting,
+            onSave = { onSectionChange(section.copy(text = it)) },
+        )
+    }
+}
+
+/** Prompt builder: separate editable sections, presets, live preview, verbs, save/reset. */
 @Composable
 fun AdvancedPromptPanel(
     prompts: PromptConfig,
     voice: ResidentUpdateVoice,
+    residentName: String,
     defaultSeedFrameText: String,
     defaultTrigger: String,
+    sectionDefaults: PromptSectionDefaults,
+    assembledPrompt: String,
     enabled: Boolean,
     status: String?,
     onChange: (PromptConfig) -> Unit,
+    onApplyPreset: (PromptPreset) -> Unit,
     onSaveDefault: () -> Unit,
     onResetFactory: () -> Unit,
 ) {
     val clean = prompts.normalized()
+    val sections = clean.sections
+    fun updateSection(build: (com.gemmavillage.core.config.PromptSectionSettings) -> com.gemmavillage.core.config.PromptSectionSettings) {
+        onChange(prompts.copy(sections = build(prompts.sections)).normalized())
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Prompt fields lock with the world. Blank text uses the built-in default. " +
+            "Prompt fields lock with the world. Blank section text uses the built-in default. " +
+                "Presets fill the sections and body toggles; every control stays editable after. " +
                 "Saved default prompt sets apply to new worlds only.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Text("Presets", style = MaterialTheme.typography.labelLarge)
+        CompactFlow {
+            for (preset in PromptPresets.ALL) {
+                OutlinedButton(
+                    onClick = { onApplyPreset(preset) },
+                    enabled = enabled,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) { Text(preset.label, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+        Text(
+            PromptPresets.ALL.joinToString("\n") { "${it.label}: ${it.description}" },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text("Prompt sections (in assembly order)", style = MaterialTheme.typography.labelLarge)
+        PromptSectionEditor(
+            label = "Name · from Model parameters: $residentName",
+            section = sections.name,
+            defaultText = sectionDefaults.name,
+            enabled = enabled,
+            supporting = "Shown first. The name comes from Model parameters. {name} inserts that name.",
+        ) { next -> updateSection { sections.copy(name = next) } }
+        PromptSectionEditor(
+            label = "World rules",
+            section = sections.worldRules,
+            defaultText = sectionDefaults.worldRules,
+            enabled = enabled,
+            supporting = "Time, free information, rain effort, repeat verbs, and journal honesty.",
+        ) { next -> updateSection { sections.copy(worldRules = next) } }
+        PromptSectionEditor(
+            label = "Energy explanation",
+            section = sections.energy,
+            defaultText = sectionDefaults.energy,
+            enabled = enabled,
+            supporting = "How effort, rest, sleep, and zero energy work here.",
+        ) { next -> updateSection { sections.copy(energy = next) } }
+        PromptSectionEditor(
+            label = "Hunger explanation",
+            section = sections.hunger,
+            defaultText = sectionDefaults.hunger,
+            enabled = enabled,
+            supporting = "How hunger changes and how food eases it.",
+        ) { next -> updateSection { sections.copy(hunger = next) } }
+        PromptSectionEditor(
+            label = "Journal prompt",
+            section = sections.journalPrompt,
+            defaultText = sectionDefaults.journalPrompt,
+            enabled = enabled,
+            supporting = "Journal turns are plain text. Default compression line is exactly: ${PromptConfig.DEFAULT_JOURNAL_TEXT}.",
+        ) { next -> updateSection { sections.copy(journalPrompt = next) } }
+        PromptSectionEditor(
+            label = "Autonomy / no-user line · default off",
+            section = sections.autonomy,
+            defaultText = sectionDefaults.autonomy,
+            enabled = enabled,
+            supporting = "Off by default. Turn it on if you want the autonomy line in the prompt.",
+        ) { next -> updateSection { sections.copy(autonomy = next) } }
+        Text("Live preview (assembled seed prompt)", style = MaterialTheme.typography.labelLarge)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Text(
+                assembledPrompt.ifEmpty { "(empty)" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Text("Additional frame text and trigger (legacy fields stay readable)", style = MaterialTheme.typography.labelLarge)
         PreviewEditField(
             label = "Seed frame text",
             value = prompts.seedFrameOverride,
@@ -606,15 +734,15 @@ fun AdvancedPromptPanel(
             value = prompts.orderLine,
             defaultText = PromptConfig.DEFAULT_ORDER_LINE,
             enabled = enabled,
-            supporting = "Used in native frames.",
+            supporting = "Used in native action frames.",
             onSave = { onChange(prompts.copy(orderLine = it)) },
         )
         PreviewEditField(
-            label = "Journal question",
+            label = "Journal question (legacy fallback)",
             value = prompts.journalQuestion,
-            defaultText = ResidentVoice.journalQuestion(voice),
+            defaultText = PromptConfig.DEFAULT_JOURNAL_TEXT,
             enabled = enabled,
-            supporting = "Compression frame question for the locked voice, verbatim in every voice.",
+            supporting = "Used only when the Journal prompt section text is blank and this legacy field is set.",
             onSave = { onChange(prompts.copy(journalQuestion = it)) },
         )
         PreviewEditField(
@@ -633,10 +761,9 @@ fun AdvancedPromptPanel(
             supporting = "First message after a seed or compression frame, verbatim in every voice.",
             onSave = { onChange(prompts.copy(triggerText = it)) },
         )
-        Text("Tools visible / hidden and offered verbs", style = MaterialTheme.typography.labelLarge)
+        Text("Tools visible / hidden and offered action verbs", style = MaterialTheme.typography.labelLarge)
         for (verb in PromptConfig.ALL_OFFERABLE) {
-            val isJournalVerb = verb in PromptConfig.JOURNAL_VERB_CATALOG
-            val offeredList = if (isJournalVerb) clean.offeredJournalVerbs else clean.offeredActionVerbs
+            val offeredList = clean.offeredActionVerbs
             val hidden = clean.isHidden(verb)
             val offeredNow = verb in offeredList && !hidden
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -644,31 +771,23 @@ fun AdvancedPromptPanel(
                     checked = offeredNow,
                     onCheckedChange = { checked ->
                         if (checked) {
-                            val withOffered = if (isJournalVerb) {
-                                prompts.copy(
-                                    offeredJournalVerbs = (offeredList + verb).distinct(),
-                                    hiddenVerbs = clean.hiddenVerbs - verb,
-                                )
-                            } else {
+                            onChange(
                                 prompts.copy(
                                     offeredActionVerbs = (offeredList + verb).distinct(),
                                     hiddenVerbs = clean.hiddenVerbs - verb,
-                                )
-                            }
-                            onChange(withOffered.normalized())
+                                ).normalized(),
+                            )
                         } else {
                             val remaining = offeredList.filter { it != verb }
                             if (remaining.isEmpty()) {
-                                // The last offered verb in a turn kind stays offered.
                                 onChange(prompts)
                             } else {
-                                val hiddenList = (clean.hiddenVerbs + verb).distinct()
-                                val without = if (isJournalVerb) {
-                                    prompts.copy(offeredJournalVerbs = remaining, hiddenVerbs = hiddenList)
-                                } else {
-                                    prompts.copy(offeredActionVerbs = remaining, hiddenVerbs = hiddenList)
-                                }
-                                onChange(without.normalized())
+                                onChange(
+                                    prompts.copy(
+                                        offeredActionVerbs = remaining,
+                                        hiddenVerbs = (clean.hiddenVerbs + verb).distinct(),
+                                    ).normalized(),
+                                )
                             }
                         }
                     },
@@ -681,7 +800,7 @@ fun AdvancedPromptPanel(
             }
         }
         Text(
-            "Uncheck to hide a verb or remove it from the offered set. The last offered verb in a turn kind stays offered.",
+            "write_journal is toggleable like other action verbs. Journal turns are plain text, offer no tools, and ask: write something.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -690,7 +809,7 @@ fun AdvancedPromptPanel(
                 onClick = onSaveDefault,
                 enabled = enabled,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            ) { Text("Save prompt set as new default", style = MaterialTheme.typography.bodySmall) }
+            ) { Text("Save as my defaults", style = MaterialTheme.typography.bodySmall) }
             OutlinedButton(
                 onClick = onResetFactory,
                 enabled = true,

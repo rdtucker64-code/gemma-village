@@ -22,7 +22,8 @@ class WorldRulesTest {
     private fun act(state: WorldState, tool: String, vararg args: Pair<String, String?>): CallResult =
         WorldRules.apply(state, TurnKind.ACTION, call(tool, *args))
 
-    private fun looked(state: WorldState): WorldState = act(state, "look_around").state
+    private fun ambient(state: WorldState): String =
+        WorldRules.ambientPerceptionLines(state).joinToString("\n") { "- $it" }
 
     private fun assertNoClock(text: String) {
         assertFalse("Clock time leaked: $text", Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(text))
@@ -86,16 +87,15 @@ class WorldRulesTest {
     fun residentFacingTextNeverShowsClockTimesDayNumbersNumbersBodyStatsOrHome() {
         var state = world()
         val texts = ArrayList<String>()
-        texts += act(state, "look_around").resultText
+        texts += ambient(state)
         texts += act(state, "check_body").resultText
         texts += act(state, "check_pack").resultText
-        state = looked(state)
         texts += act(state, "rest").resultText
         texts += act(state, "rest").resultText
         texts += act(state, "do_nothing").resultText
         texts += act(state, "walk_to", "target" to "the shelter").resultText
-        texts += act(state, "walk_to", "target" to "berry_bush_1").resultText
-        texts += act(state, "take", "target" to "berry_bush_1", "count" to "2").resultText
+        texts += act(state, "walk_to", "target" to "bush").resultText
+        texts += act(state, "take", "target" to "bush", "count" to "2").resultText
         texts += act(state, "eat", "item" to "berries").resultText
         val ready = state.copy(resident = state.resident.copy(energy = 40))
         val resting = act(ready, "rest")
@@ -120,23 +120,21 @@ class WorldRulesTest {
     @Test
     fun lookResultHasShelterPlaceThingsLightAndWeatherWithoutInventoryOrBody() {
         val state = world()
-        val result = act(state, "look_around")
-        assertTrue(result.applied)
-        assertEquals("apply() does not advance time; TurnLoop owns flat time", state.slot, result.state.slot)
-        assertTrue(result.resultText.contains("Where you are"))
-        assertTrue(result.resultText.contains("You are in a dry shelter in a meadow."))
-        assertTrue("Look lists visible things", result.resultText.contains("- "))
+        val text = ambient(state)
+        assertTrue(text.contains("You are in a dry shelter in a meadow."))
+        assertTrue("Perception lists visible things", text.contains("- "))
         assertFalse(
             "Generated resources keep the shelter clear",
-            result.resultText.lines().any { it.startsWith("- ") && it.contains("at your feet") },
+            text.lines().any { it.startsWith("- ") && it.contains("at your feet") },
         )
-        assertFalse("Phase 2B look has no internal ids", result.resultText.contains("berry_bush_1"))
-        assertFalse("Phase 2B look has no node counts", result.resultText.contains("with 5"))
-        assertTrue(result.resultText.contains("What you see"))
-        assertFalse(result.resultText.contains("You are carrying:"))
-        assertFalse(result.resultText.contains("Your stomach"))
-        assertFalse(result.resultText.contains("home", ignoreCase = true))
-        assertNoClock(result.resultText)
+        assertFalse("Ambient perception has no internal ids", text.contains("berry_bush_1"))
+        assertFalse("Ambient perception has no node counts", text.contains("with 5"))
+        assertTrue(text.contains("A fallen log"))
+        assertTrue(text.contains("The sun is") || text.contains("It is dark."))
+        assertFalse(text.contains("You are carrying:"))
+        assertFalse(text.contains("Your stomach"))
+        assertFalse(text.contains("home", ignoreCase = true))
+        assertNoClock(text)
     }
 
     @Test
@@ -159,8 +157,8 @@ class WorldRulesTest {
         assertTrue(lines[noonRain]!!.contains("Grey daylight"))
         assertTrue(lines[noonStorm]!!.contains("under the"))
         assertEquals(lines.size, lines.values.toSet().size)
-        val lookRain = act(base.copy(slot = noonRain), "look_around").resultText
-        val lookClear = act(base.copy(slot = noonClear), "look_around").resultText
+        val lookRain = ambient(base.copy(slot = noonRain))
+        val lookClear = ambient(base.copy(slot = noonClear))
         assertTrue(lookRain.contains(lines[noonRain]!!))
         assertTrue(lookClear.contains("The sun is high."))
         assertTrue(lookRain.contains("Rain falls outside the dry shelter."))
@@ -174,19 +172,19 @@ class WorldRulesTest {
         val rest = act(start, "rest")
         assertTrue(rest.applied)
         assertEquals(Activity.Resting, rest.state.resident.activity)
-        val look1 = act(rest.state, "look_around")
-        assertTrue(look1.applied)
-        assertEquals(rest.state.slot, look1.state.slot)
-        assertEquals(Activity.Resting, look1.state.resident.activity)
-        val look2 = act(look1.state, "look_around")
-        assertTrue("Repeated info calls are allowed; flat time charges them in TurnLoop", look2.applied)
-        assertFalse(look2.invalid)
-        assertEquals(look1.state.resident.activity, look2.state.resident.activity)
-        val body = act(look2.state, "check_body")
+        val info1 = act(rest.state, "check_pack")
+        assertTrue(info1.applied)
+        assertEquals(rest.state.slot, info1.state.slot)
+        assertEquals(Activity.Resting, info1.state.resident.activity)
+        val info2 = act(info1.state, "check_pack")
+        assertTrue("Repeated info calls are allowed; flat time charges them in TurnLoop", info2.applied)
+        assertFalse(info2.invalid)
+        assertEquals(info1.state.resident.activity, info2.state.resident.activity)
+        val body = act(info2.state, "check_body")
         assertTrue(body.applied)
         val pack = act(body.state, "check_pack")
         assertTrue(pack.applied)
-        assertEquals("Info calls themselves do not advance time", look1.state.slot, pack.state.slot)
+        assertEquals("Info calls themselves do not advance time", info1.state.slot, pack.state.slot)
     }
 
     @Test
@@ -194,23 +192,25 @@ class WorldRulesTest {
         val start = world()
         val hidden = ResourceNode("berry_bush_hidden", NodeKind.BERRY_BUSH, start.resident.x + 1, start.resident.y, 5)
         val barren = start.copy(nodes = listOf(hidden), resident = start.resident.copy(perception = null))
-        val takeBeforeLook = act(barren, "take", "target" to "berry_bush_hidden")
-        assertFalse(takeBeforeLook.applied)
-        assertFalse(takeBeforeLook.invalid)
-        assertEquals("Nothing is within reach to take.", takeBeforeLook.resultText)
-        assertEquals(barren, takeBeforeLook.state)
-        val look = act(barren, "look_around")
-        assertTrue(look.applied)
-        val moved = look.state.copy(resident = look.state.resident.copy(x = start.resident.x + 3))
-        val stale = act(moved, "take", "target" to "berry_bush_hidden")
+        // Internal ids are never ambient perception, so they are refused as hidden aliases.
+        val takeHidden = act(barren, "take", "target" to "berry_bush_hidden")
+        assertFalse(takeHidden.applied)
+        assertFalse(takeHidden.invalid)
+        assertEquals("Nothing is within reach to take.", takeHidden.resultText)
+        assertEquals(barren, takeHidden.state)
+        val walkHidden = act(barren, "walk_to", "target" to "berry_bush_hidden")
+        assertFalse(walkHidden.applied)
+        assertEquals(barren, walkHidden.state)
+        assertTrue(walkHidden.resultText.contains("do not know"))
+        // Plain names still resolve; stale distances refuse with a physics fact.
+        val adjacent = act(barren, "take", "target" to "bush", "count" to "1")
+        assertTrue(adjacent.applied)
+        val moved = barren.copy(resident = barren.resident.copy(x = start.resident.x + 4, y = start.resident.y))
+        val stale = act(moved, "take", "target" to "bush", "count" to "1")
         assertFalse(stale.applied)
         assertFalse(stale.invalid)
         assertEquals(moved, stale.state)
         assertTrue(stale.resultText.contains("out of reach"))
-        val walkHiddenBeforeLook = act(barren, "walk_to", "target" to "berry_bush_hidden")
-        assertFalse(walkHiddenBeforeLook.applied)
-        assertEquals(barren, walkHiddenBeforeLook.state)
-        assertTrue(walkHiddenBeforeLook.resultText.contains("do not know"))
     }
 
     @Test
@@ -600,11 +600,7 @@ class WorldRulesTest {
         assertFalse("Sleep pauses for compression", sleep.state.resident.asleep)
         assertEquals(SleepKind.LONG_REST, sleep.state.resident.pendingSleep)
         assertEquals(TurnKind.JOURNAL, WorldRules.turnKindDue(sleep.state))
-        val journal = WorldRules.apply(
-            sleep.state,
-            TurnKind.JOURNAL,
-            ActionCall("write_journal", mapOf("entry" to "I paused to remember.")),
-        )
+        val journal = WorldRules.writeCompressionJournal(sleep.state, "I paused to remember.", 1L)
         assertTrue(journal.applied)
         assertTrue(journal.state.resident.asleep)
         assertEquals(0, journal.state.resident.awakeTurnsSinceCompression)
@@ -632,12 +628,16 @@ class WorldRulesTest {
             assertFalse("No shelter handout in rules", text.contains("shelter is dry", ignoreCase = true))
             assertFalse("No warm/dry/sheltered sleep handout", text.contains("warm, dry", ignoreCase = true))
             assertFalse("No nap cap rulebook line", text.contains("two naps", ignoreCase = true))
-            assertTrue("Softened order line is used", text.endsWith("Choose a tool to use."))
+            if (text == seed) {
+                assertTrue("Softened seed order line is used", text.endsWith("Choose a tool to use."))
+            } else {
+                assertTrue("Compression ends with the bare plain-text prompt", text.endsWith("write something"))
+            }
             assertFalse("Old order line is gone", text.contains("Call exactly one tool now"))
             assertNoClock(text)
         }
         val settled = state.copy(resident = state.resident.copy(hunger = 10, energy = 100, health = 90))
-        assertEquals("You feel rested. You aren't tired. You aren't hungry.", act(settled, "check_body").resultText)
+        assertEquals("You feel fine.", act(settled, "check_body").resultText)
         val hungry = act(state.copy(resident = state.resident.copy(hunger = 30)), "check_body").resultText
         assertTrue(hungry.contains("Your stomach feels hollow."))
         assertFalse(hungry.any { it.isDigit() })

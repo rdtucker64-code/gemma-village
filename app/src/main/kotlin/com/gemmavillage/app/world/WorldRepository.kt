@@ -78,12 +78,9 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         val effective = settings.effective(model)
         val state = WorldGenerator.create(worldId, kind, seed, worldConfig, bodyConfig, residentName)
         val db = helper.writableDatabase
-        // Only the disposable test database is altered here. An existing living-world database
-        // is never migrated on open; it reads the default pacing without a schema change.
-        if (kind == WorldKind.TEST) {
-            ensureReplyDelayColumn(db)
-            ensureUpdateVoiceColumn(db)
-        }
+        // Additive create-time columns run for both living and test kinds before the insert.
+        // Read paths still never alter an existing living database.
+        WorldDb.ensureCreateColumns(db)
         db.beginTransaction()
         try {
             for (table in listOf("journals", "turns", "chain_of_thought", "tool_calls", "round_details", "interventions")) {
@@ -244,6 +241,44 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
      * One transaction per validated call: the tool call record, a journal entry when written,
      * and the updated world snapshot with its hash. A duplicate call ID never applies twice.
      */
+    /** Saves a plain-text compression journal entry without a tool call. */
+    fun saveJournal(entry: JournalEntry, turnId: String, nowMs: Long) {
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.insertWithOnConflict(
+                "journals",
+                null,
+                ContentValues().apply {
+                    put("id", entry.id)
+                    put("world_id", entry.worldId)
+                    put("resident_id", entry.residentId)
+                    put("day", entry.day)
+                    put("slot", entry.slot)
+                    put("text", entry.text)
+                    put("created_at", if (entry.createdAtEpochMs > 0L) entry.createdAtEpochMs else nowMs)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
+            WorldDb.ensureJournalPlaces(db)
+            db.insertWithOnConflict(
+                "journal_places",
+                null,
+                ContentValues().apply {
+                    put("journal_id", entry.id)
+                    put("world_id", entry.worldId)
+                    put("x", entry.x)
+                    put("y", entry.y)
+                    put("place", entry.place)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun saveCall(call: AppliedCall, turnId: String, nowMs: Long): Boolean {
         val db = helper.writableDatabase
         db.beginTransaction()

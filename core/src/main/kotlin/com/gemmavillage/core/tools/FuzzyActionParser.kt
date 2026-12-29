@@ -36,21 +36,6 @@ data class FuzzyParseResult(
  */
 object FuzzyActionParser {
     val SYNONYMS: List<Pair<String, String>> = listOf(
-        // look_around
-        "look around" to "look_around",
-        "look about" to "look_around",
-        "take a look around" to "look_around",
-        "looking around" to "look_around",
-        "look" to "look_around",
-        "looking" to "look_around",
-        "see" to "look_around",
-        "seeing" to "look_around",
-        "observe" to "look_around",
-        "survey" to "look_around",
-        "watch" to "look_around",
-        "glance" to "look_around",
-        "scan" to "look_around",
-        "peer" to "look_around",
         // check_body
         "check body" to "check_body",
         "check my body" to "check_body",
@@ -265,10 +250,9 @@ object FuzzyActionParser {
         if (trimmed.isEmpty()) return FuzzyParseResult(null, 0.0, "blank reply", target = null)
         if (turnKind == TurnKind.JOURNAL) {
             return FuzzyParseResult(
-                action = ActionCall("write_journal", mapOf("entry" to trimmed)),
-                confidence = 1.0,
-                reason = "journal turn: the whole reply is the journal entry (${trimmed.length} chars)",
-                verb = "write_journal",
+                action = null,
+                confidence = 0.0,
+                reason = "journal turns are plain text with no tool call",
             )
         }
         val lower = trimmed.lowercase(Locale.US)
@@ -288,7 +272,7 @@ object FuzzyActionParser {
         val verb = verbMatch.verb
         val rest = lower.substring(verbMatch.end)
         return when (verb) {
-            "look_around", "check_body", "check_pack", "rest", "sleep", "do_nothing" ->
+            "check_body", "check_pack", "rest", "sleep", "do_nothing" ->
                 FuzzyParseResult(ActionCall(verb, emptyMap()), 1.0, "verb '$verb' matched \"${verbMatch.phrase}\"", verb, verbMatch.phrase)
 
             "write_journal" ->

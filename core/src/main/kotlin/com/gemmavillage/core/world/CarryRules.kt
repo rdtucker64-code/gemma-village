@@ -103,9 +103,10 @@ object CarryRules {
 
     private fun removeStack(stacks: List<ItemStack>, itemId: String, count: Int): Pair<List<ItemStack>, Int> {
         var left = count
+        val norm = ItemCatalog.normalizeId(itemId)
         val out = ArrayList<ItemStack>()
         for (stack in stacks) {
-            if (left > 0 && stack.itemId == itemId) {
+            if (left > 0 && ItemCatalog.normalizeId(stack.itemId) == norm) {
                 val take = minOf(left, stack.count)
                 left -= take
                 if (stack.count - take > 0) out += stack.copy(count = stack.count - take)
@@ -137,16 +138,17 @@ object CarryRules {
         return state.copy(resident = base.copy(hand = ItemStack(itemId, 1)))
     }
 
-    /** Remove [count] from pack first, then hand, then legacy inventory. Returns state and removed count. */
+    /** Remove [count] from pack first, then a matching hand item, then legacy inventory. Returns state and removed count. */
     fun removeCarried(state: WorldState, itemId: String, count: Int): Pair<WorldState, Int> {
+        val norm = ItemCatalog.normalizeId(itemId)
         val resident = state.resident
         var left = count
-        val exactKeyInLegacy = resident.inventory.keys.firstOrNull { it == itemId || ItemCatalog.normalizeId(it) == ItemCatalog.normalizeId(itemId) }
+        val legacyKeyInInventory = resident.inventory.keys.firstOrNull { ItemCatalog.normalizeId(it) == norm }
         var pack = resident.pack
         var hand = resident.hand
         var legacy = resident.inventory
-        if (resident.pack.isEmpty() && resident.hand == null && legacy.isNotEmpty() && exactKeyInLegacy != null) {
-            val key = exactKeyInLegacy
+        if (resident.pack.isEmpty() && resident.hand == null && legacy.isNotEmpty() && legacyKeyInInventory != null) {
+            val key = legacyKeyInInventory
             val have = legacy[key] ?: 0
             val take = minOf(left, have)
             left -= take
@@ -155,16 +157,16 @@ object CarryRules {
             legacy = nextLegacy.toMap()
             return state.copy(resident = resident.copy(inventory = legacy)) to take
         }
-        val (nextPack, fromPack) = removeStack(pack, itemId, left)
+        val (nextPack, fromPack) = removeStack(pack, norm, left)
         left -= fromPack
         pack = nextPack
-        if (left > 0 && hand != null) {
+        if (left > 0 && hand != null && ItemCatalog.normalizeId(hand.itemId) == norm) {
             val take = minOf(left, hand.count)
             left -= take
             hand = if (hand.count - take > 0) hand.copy(count = hand.count - take) else null
         }
         if (left > 0 && legacy.isNotEmpty()) {
-            val key = legacy.keys.firstOrNull { it == itemId || ItemCatalog.normalizeId(it) == ItemCatalog.normalizeId(itemId) }
+            val key = legacy.keys.firstOrNull { ItemCatalog.normalizeId(it) == norm }
             if (key != null) {
                 val have = legacy[key] ?: 0
                 val take = minOf(left, have)

@@ -44,8 +44,8 @@ class UpdateVoiceComparisonTest {
     private fun script(): List<Intent> {
         val journalText = "Today I looked around and picked berries. I felt my stomach grow empty."
         return listOf(
-            act("I look around.", "look_around"),
-            act("I take 2 berries from the berry bush.", "take", mapOf("target" to "berry_bush_1", "count" to "2")),
+            act("I check how I feel.", "check_body"),
+            act("I take 2 berries from the berry bush.", "take", mapOf("target" to "berry bush", "count" to "2")),
             act("I do nothing.", "do_nothing"),
             act("I walk to the moon.", "walk_to", mapOf("target" to "moon")),
             act("I eat the berries.", "eat", mapOf("item" to "berries")),
@@ -135,7 +135,7 @@ class UpdateVoiceComparisonTest {
         for ((index, intent) in script.withIndex()) {
             val kind = WorldRules.turnKindDue(state)
             session.reply = ModelTurnReply(
-                calls = listOf(intent.call),
+                calls = if (kind == TurnKind.JOURNAL) emptyList() else listOf(intent.call),
                 text = intent.reply,
                 thought = "scripted thinking",
                 finishReason = "STOP",
@@ -196,7 +196,7 @@ class UpdateVoiceComparisonTest {
             assertEquals("First attempt uses thinking budget 512 (${result.voice})", 512, result.session.thinkingBudgets.first())
             assertEquals(script.size, result.roundsCompleted)
             assertEquals(0, result.failedRounds)
-            assertEquals(script.size, result.validActions)
+            assertEquals("Journal turn is plain text with no tool call", script.size - 1, result.validActions)
             assertEquals(1, result.refusals)
             assertEquals(1, result.infoReplies)
             assertEquals(1, result.compressions)
@@ -224,21 +224,25 @@ class UpdateVoiceComparisonTest {
         assertTrue(seedFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         assertFalse(seedFirst.text.contains("Other residents cannot read my journal"))
         assertFalse("First-person seed differs from second person", seedFirst.text == seedSecond.text)
-        assertTrue("Name-addressed First update prefix", named.session.updates[0].startsWith("Result\nCalla — Where you are"))
+        assertTrue("Name-addressed First update has result and perception", named.session.updates[0].startsWith("Result\n") && named.session.updates[0].contains("\n\nPerception\n"))
 
         val u = results.associate { it.voice to it.session.updates.take(3) }
-        assertTrue(u.getValue(SECOND_PERSON)[0].startsWith("Result\nWhere you are\nYou are in a dry shelter in a meadow."))
+        assertTrue(u.getValue(SECOND_PERSON)[0].startsWith("Result\n"))
+        assertTrue(u.getValue(SECOND_PERSON)[0].contains("\n\nPerception\n"))
+        assertTrue(u.getValue(SECOND_PERSON)[0].contains("You are in a dry shelter in a meadow."))
         assertTrue(u.getValue(SECOND_PERSON)[1].startsWith("Result\nYou take from the bush. You add 6 berries to your pack."))
         assertTrue(u.getValue(SECOND_PERSON)[2].startsWith("Result\nYou stay still. Nothing happens."))
         assertTrue(u.getValue(SECOND_PERSON)[2].contains("- Your stomach feels empty."))
 
-        assertTrue(u.getValue(NAME_ADDRESSED)[0].startsWith("Result\nCalla — Where you are\nYou are in a dry shelter in a meadow."))
+        assertTrue(u.getValue(NAME_ADDRESSED)[0].contains("You are in a dry shelter in a meadow."))
         assertTrue(u.getValue(NAME_ADDRESSED)[1].startsWith("Result\nCalla — you take from the bush. You add 6 berries to your pack."))
         assertTrue(u.getValue(NAME_ADDRESSED)[2].startsWith("Result\nCalla — you stay still. Nothing happens."))
         assertTrue(u.getValue(NAME_ADDRESSED)[2].contains("- Calla — your stomach feels empty."))
 
-        assertTrue(u.getValue(FIRST_PERSON)[0].startsWith("Result\nWhere I am\nI am in a dry shelter in a meadow."))
-        assertTrue(u.getValue(FIRST_PERSON)[0].contains("- I see a bush at my feet."))
+        assertTrue(u.getValue(FIRST_PERSON)[0].startsWith("Result\n"))
+        assertTrue(u.getValue(FIRST_PERSON)[0].contains("\n\nPerception\n"))
+        assertTrue(u.getValue(FIRST_PERSON)[0].contains("I am in a dry shelter in a meadow."))
+        assertTrue(u.getValue(FIRST_PERSON)[0].contains("bush"))
         assertTrue(u.getValue(FIRST_PERSON)[1].startsWith("Result\nI take from the bush. I add 6 berries to my pack."))
         assertTrue(u.getValue(FIRST_PERSON)[2].startsWith("Result\nI stay still. Nothing happens."))
         assertTrue(u.getValue(FIRST_PERSON)[2].contains("- My stomach feels empty."))
@@ -249,12 +253,12 @@ class UpdateVoiceComparisonTest {
         val compNamed = named.session.starts.first { it.kind == FrameKind.COMPRESSION }
         val compFirst = first.session.starts.first { it.kind == FrameKind.COMPRESSION }
         assertEquals("Name-addressed compression frame is unchanged", compSecond.text, compNamed.text)
-        assertTrue(compSecond.text.contains("\nWhat happened, and what do you want to remember?\n"))
-        assertTrue(compFirst.text.contains("\nWhat happened, and what do I want to remember?\n"))
+        assertTrue(compSecond.text.endsWith("\n\nwrite something"))
+        assertTrue(compFirst.text.endsWith("\n\nwrite something"))
         assertFalse(compFirst.text.contains("What happened, and what do you want to remember?"))
         assertTrue(compFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         assertTrue(compFirst.text.contains("I wrote down (other residents cannot read this)"))
-        assertTrue(compFirst.text.startsWith("How things work\nTime passes because I act."))
+        assertTrue(compFirst.text.startsWith("My name is Calla.\n\nHow things work\nTime passes because I act."))
         assertEquals("I am awake.", compFirst.triggerText)
         assertEquals("Calla, you are awake.", compNamed.triggerText)
 

@@ -3,9 +3,9 @@ package com.gemmavillage.core.world
 import com.gemmavillage.core.config.Phenomenon
 
 /**
- * Sun, light, and weather-on-skin prose. These lines are shown only in a look_around result,
- * never in the ambient turn prompt. No clock numbers appear. Text changes with the hour and
- * with the seeded weather.
+ * Sun, light, and weather-on-skin prose. These lines appear in the ambient perception of
+ * awake action turns and examine/perception text. No clock numbers appear. Text changes with
+ * the hour and with the seeded weather.
  */
 object SkyText {
     fun lightLine(state: WorldState): String {

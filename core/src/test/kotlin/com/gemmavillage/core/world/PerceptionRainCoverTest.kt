@@ -9,6 +9,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -142,28 +143,25 @@ class PerceptionRainCoverTest {
                 ResourceNode("band_$d", NodeKind.BERRY_BUSH, WorldGenerator.HOME_X + d, WorldGenerator.HOME_Y, 5)
             },
         )
-        val look = act(state, "look_around")
-        assertTrue(look.applied)
-        val text = look.resultText
+        val text = WorldRules.ambientPerceptionLines(state).joinToString("\n") { "- $it" }
         val bushLines = text.lines().filter { it.startsWith("- A bush") }
         assertEquals("One thing at your feet", 1, bushLines.count { it == "- A bush at your feet." })
         assertEquals("Distances 2 and 4 share the few-steps band", 2, bushLines.count { it == "- A bush east, a few steps away." })
         assertEquals("Distances 5 and 9 share the short-distance band", 2, bushLines.count { it == "- A bush east, a short distance away." })
         assertEquals("Distances 10 and 15 share the further-away band", 2, bushLines.count { it == "- A bush east, further away." })
         assertEquals("Sight radius 15 shows 7 bushes inside, 16 outside", 7, bushLines.size)
-        assertFalse("No internal ids in look text", text.contains("band_"))
-        assertFalse("No item counts in look text", text.contains("with 5"))
-        assertFalse("No tile counts in look text", Regex("\\b\\d+\\s+(tile|step)").containsMatchIn(text))
+        assertFalse("No internal ids in perception text", text.contains("band_"))
+        assertFalse("No item counts in perception text", text.contains("with 5"))
+        assertFalse("No tile counts in perception text", Regex("\\b\\d+\\s+(tile|step)").containsMatchIn(text))
 
-        val narrow = act(state.copy(body = BodyRuleConfig(sightRadius = 2)), "look_around")
-        val narrowBushLines = narrow.resultText.lines().filter { it.startsWith("- A bush") }
+        val narrowText = WorldRules.ambientPerceptionLines(state.copy(body = BodyRuleConfig(sightRadius = 2)))
+            .joinToString("\n") { "- $it" }
+        val narrowBushLines = narrowText.lines().filter { it.startsWith("- A bush") }
         assertEquals("Sight radius 2 shows distances 1 and 2 only", 2, narrowBushLines.size)
         assertEquals("Editable sight radius hides distance 4", 1, narrowBushLines.count { it == "- A bush east, a few steps away." })
 
         val fuzzy = FuzzyActionParser.parse("I look around.", state, TurnKind.ACTION).action
-        assertNotNull("Fuzzy format parses look", fuzzy)
-        val fuzzyLook = WorldRules.apply(state, TurnKind.ACTION, fuzzy!!)
-        assertEquals("Both action formats give the same look text", look.resultText, fuzzyLook.resultText)
+        assertNull("look_around was removed from fuzzy parsing", fuzzy)
     }
 
     @Test
@@ -183,7 +181,7 @@ class PerceptionRainCoverTest {
         }
 
         val node = ResourceNode("berry_bush_far", NodeKind.BERRY_BUSH, state.resident.x + 5, state.resident.y, 6)
-        val look = act(state.copy(nodes = state.nodes + node), "look_around").resultText
+        val look = WorldRules.ambientPerceptionLines(state.copy(nodes = state.nodes + node)).joinToString("\n")
         assertTrue(look, look.contains("A bush east, a short distance away."))
         val first = ResidentVoice.toFirstPerson(look)
         assertTrue(first, first.contains("I see a bush east, a short distance away."))

@@ -6,6 +6,35 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldState
 
+/** Minimal column database shape used by the additive create-time schema helper. */
+interface CreateColumnDb {
+    fun tableColumns(table: String): Set<String>
+    fun execSql(sql: String)
+}
+
+/**
+ * Additive create-time columns for world_meta. Both living and test creation call this before
+ * inserting a row. Existing read paths never call it, so opening an old database is unchanged.
+ */
+object WorldCreateSchema {
+    val REQUIRED_DEFINITIONS: List<String> = listOf(
+        "reply_delay_ms INTEGER NOT NULL DEFAULT 5000",
+        "update_voice TEXT NOT NULL DEFAULT 'SECOND_PERSON'",
+    )
+
+    fun missingDefinitions(existingColumns: Set<String>): List<String> =
+        REQUIRED_DEFINITIONS.filter { it.substringBefore(' ') !in existingColumns }
+
+    fun alterStatements(existingColumns: Set<String>): List<String> =
+        missingDefinitions(existingColumns).map { "ALTER TABLE world_meta ADD COLUMN $it" }
+
+    /** Adds missing columns in place. A second call finds nothing missing and changes nothing. */
+    fun apply(db: CreateColumnDb) {
+        val existing = db.tableColumns("world_meta")
+        for (sql in alterStatements(existing)) db.execSql(sql)
+    }
+}
+
 /** One tool call recorded in a round. There is at most one per round. */
 data class TurnCallRecord(
     val tool: String,
@@ -93,6 +122,23 @@ class WorldDb(context: Context, name: String) : SQLiteOpenHelper(context.applica
     }
 
     companion object {
+        /** Additive create-time column check for both living and test databases. */
+        fun ensureCreateColumns(db: SQLiteDatabase) {
+            WorldCreateSchema.apply(object : CreateColumnDb {
+                override fun tableColumns(table: String): Set<String> {
+                    val out = HashSet<String>()
+                    db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+                        while (c.moveToNext()) out += c.getString(1)
+                    }
+                    return out
+                }
+
+                override fun execSql(sql: String) {
+                    db.execSQL(sql)
+                }
+            })
+        }
+
         fun createSchema(db: SQLiteDatabase) {
             db.execSQL(
                 """

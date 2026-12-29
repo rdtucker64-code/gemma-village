@@ -190,13 +190,14 @@ object WorldRules {
     fun apply(state: WorldState, turnKind: TurnKind, call: ActionCall, nowEpochMs: Long = 0L): CallResult {
         V1Tools.BY_NAME[call.tool]
             ?: return refuse(state, "There is no action named \"${call.tool}\".", invalid = true)
+        if (turnKind == TurnKind.JOURNAL) {
+            return refuse(state, "Nothing happens. This turn is only for writing in the journal.", invalid = true)
+        }
         val legacyBodyVerb = turnKind == TurnKind.ACTION && call.tool in V1Tools.LEGACY_INTERNAL_VERBS
         val offered = V1Tools.offeredIn(state, turnKind)
         if (call.tool !in offered && !legacyBodyVerb) {
             val text = if (turnKind == TurnKind.ACTION && call.tool == "write_journal") {
                 "A journal entry is written only when asked what happened and what you want to remember."
-            } else if (turnKind == TurnKind.JOURNAL) {
-                "Nothing happens. This turn is only for writing in the journal."
             } else {
                 "Nothing happens. That act does nothing here."
             }
@@ -208,7 +209,6 @@ object WorldRules {
 
         if (turnKind == TurnKind.ACTION && call.tool in V1Tools.INFO_VERBS) {
             return when (call.tool) {
-                "look_around" -> handleLookAround(state)
                 "check_body" -> handleCheckBody(state)
                 "check_pack" -> handleCheckPack(state)
                 "examine" -> handleExamine(state, call)
@@ -245,37 +245,6 @@ object WorldRules {
             }
             .sortedWith(compareBy({ max(abs(it.x - resident.x), abs(it.y - resident.y)) }, { it.id }))
             .take(max)
-    }
-
-    /** Snapshot of what the resident sees now. */
-    private fun perceptionSnapshot(state: WorldState): List<PerceivedNode> {
-        val resident = state.resident
-        val reach = state.body.takeReachTiles
-        return visibleNodes(state, max = 16).map { node ->
-            val distance = max(abs(node.x - resident.x), abs(node.y - resident.y))
-            PerceivedNode(
-                id = node.id,
-                kind = node.kind,
-                x = node.x,
-                y = node.y,
-                amount = node.amount,
-                inReach = distance <= reach,
-            )
-        }
-    }
-
-    private fun handleLookAround(state: WorldState): CallResult {
-        val map = mapOf(state)
-        val resident = state.resident.copy(
-            perception = PerceptionMemory(state.slot, perceptionSnapshot(state)),
-        )
-        val updated = state.copy(resident = resident)
-        return result(
-            state,
-            updated,
-            describeLookAround(updated, map),
-            "${resident.name} looked around.",
-        )
     }
 
     private fun handleCheckBody(state: WorldState): CallResult {
@@ -966,6 +935,61 @@ object WorldRules {
         return result(state, updated, "You lie down to sleep.", "${resident.name} began a long rest.")
     }
 
+    /**
+     * Save a plain-text compression journal reply verbatim: no trim, no truncation, newlines
+     * kept. Used only on JOURNAL turns, which offer no tools and never execute tool calls.
+     */
+    fun writeCompressionJournal(state: WorldState, rawText: String, nowEpochMs: Long): CallResult {
+        if (rawText.isBlank()) return refuse(state, "A journal entry cannot be blank.", invalid = true)
+        val resident = state.resident
+        val day = WorldClock.dayOf(state.slot)
+        val map = mapOf(state)
+        val nextCount = resident.journalCount + 1
+        val entry = JournalEntry(
+            id = "journal_${state.worldId}_${resident.id}_s${state.slot}_$nextCount",
+            worldId = state.worldId,
+            residentId = resident.id,
+            day = day,
+            slot = state.slot,
+            text = rawText,
+            createdAtEpochMs = nowEpochMs,
+            x = resident.x,
+            y = resident.y,
+            place = PlaceText.placeForJournal(state, map),
+        )
+        var updatedResident = resident.copy(
+            journaledDay = day,
+            journalCount = nextCount,
+            lastCompressionSlot = state.slot,
+            awakeTurnsSinceCompression = 0,
+            pendingCompression = false,
+            conversationSeeded = false,
+            consecutiveInfoReplies = 0,
+            consecutiveRefusals = 0,
+            infoCallsThisTurn = emptyList(),
+        )
+        val sleepKind = resident.pendingSleep
+        if (sleepKind != null) {
+            val body = state.body
+            updatedResident = updatedResident.copy(
+                activity = Activity.Sleeping(SleepKind.LONG_REST, body.longRestTurns, state.slot),
+                asleep = true,
+                pendingSleep = null,
+                zeroEnergyAwakeHours = 0,
+            )
+        }
+        val updated = state.copy(resident = updatedResident)
+        return result(
+            state,
+            updated,
+            "The journal entry is written.",
+            "${resident.name} wrote a prompted journal entry.",
+            journalEntry = entry,
+            endTurn = true,
+            observerDetail = "journal=compression",
+        )
+    }
+
     private fun handleWriteJournal(state: WorldState, call: ActionCall, nowEpochMs: Long, turnKind: TurnKind): CallResult {
         val raw = call.arguments.getValue("entry")!!
         val clean = raw.trim()
@@ -1131,7 +1155,8 @@ object WorldRules {
                     val health = (resident.health - healthLoss).coerceAtLeast(body.healthFloor)
                     when (sleep.kind) {
                         SleepKind.COLLAPSE -> {
-                            val wake = !cfg.body.energyEnabled || energy >= body.collapseWakeEnergy
+                            // A collapse with no possible recovery still ends in one step, never a stuck loop.
+                            val wake = !cfg.body.energyEnabled || energy >= body.collapseWakeEnergy || recovery <= 0
                             if (wake) {
                                 val start = if (sleep.startedSlot >= 0L) sleep.startedSlot else newSlot
                                 val minutes = ((newSlot - start).coerceAtLeast(0L) * WorldClock.MINUTES_PER_TURN)
@@ -1275,6 +1300,11 @@ object WorldRules {
         }
         val before = state.resident
         val after = s.resident
+        val elapsed = ((s.slot - startSlot) * WorldClock.MINUTES_PER_TURN).toInt()
+        if (s.resident.asleep) {
+            // Never claim a wake while still asleep, even if a future sleep path reaches the guard.
+            return SleepResult(s, "You are still asleep.", null, elapsed)
+        }
         val delta = BodySensations.energyDeltaLine(before.energy, after.energy, state.body, state.config.body.energyEnabled)
         val base = when {
             reason == "long rest complete" -> "You wake from your sleep."
@@ -1299,7 +1329,6 @@ object WorldRules {
         ) {
             parts += "The air is wet and cold."
         }
-        val elapsed = ((s.slot - startSlot) * WorldClock.MINUTES_PER_TURN).toInt()
         return SleepResult(s, parts.joinToString(" "), reason, elapsed)
     }
 
@@ -1341,6 +1370,31 @@ object WorldRules {
         null -> null
     }
 
+    /** Ambient perception for awake action turns: place, weather/light, and visible things in distance bands. */
+    fun ambientPerceptionLines(state: WorldState, map: WorldMap = mapOf(state)): List<String> {
+        val lines = ArrayList<String>()
+        lines += PlaceText.whereYouAre(state, map)
+        lines += SkyText.lightLine(state)
+        lines += SkyText.weatherOnSkinLines(state)
+        val seen = ArrayList<String>()
+        visibleNodes(state).forEach { seen += PlaceText.nodeLine(state, it) }
+        val radius = state.body.sightRadius
+        seen += state.placed
+            .filter { placed ->
+                val dx = placed.x - state.resident.x
+                val dy = placed.y - state.resident.y
+                dx * dx + dy * dy <= radius * radius
+            }
+            .sortedBy { it.id }
+            .mapNotNull { PlaceText.placedLine(state, it) }
+        if (seen.isEmpty()) {
+            lines += "Nothing comes into view."
+        } else {
+            lines += seen
+        }
+        return lines
+    }
+
     /** Look result: place, nearby things without use-labels, placed things, light, and weather on skin. */
     fun describeLookAround(state: WorldState, map: WorldMap = mapOf(state)): String {
         return buildString {
@@ -1378,7 +1432,7 @@ object WorldRules {
         return buildString {
             val lines = BodySensations.lines(state)
             if (lines.isEmpty()) {
-                appendLine("You feel rested. You aren't tired. You aren't hungry.")
+                appendLine("You feel fine.")
             } else {
                 lines.forEach { appendLine(it) }
             }
@@ -1428,25 +1482,8 @@ object WorldRules {
         }
         lines += "In your pack"
         lines += describeInventory(state)
-        lines += "Where you are"
-        lines += PlaceText.whereYouAre(state, map)
-        lines += SkyText.lightLine(state)
-        SkyText.weatherOnSkinLines(state).forEach { lines += it }
         activityLine(state, map)?.let { lines += it }
-        lines += "What you see"
-        val nearby = visibleNodes(state)
-        val seenLines = nearby.map { PlaceText.nodeLine(state, it) }.toMutableList()
-        val radius = state.body.sightRadius
-        seenLines += state.placed.filter { placed ->
-            val dx = placed.x - state.resident.x
-            val dy = placed.y - state.resident.y
-            dx * dx + dy * dy <= radius * radius
-        }.sortedBy { it.id }.mapNotNull { PlaceText.placedLine(state, it) }
-        if (seenLines.isEmpty()) {
-            lines += "- Nothing comes into view."
-        } else {
-            seenLines.forEach { lines += "- $it" }
-        }
+        lines += ambientPerceptionLines(state, map)
         return lines
     }
 }

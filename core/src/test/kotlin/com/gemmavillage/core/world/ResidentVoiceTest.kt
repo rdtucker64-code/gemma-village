@@ -38,13 +38,19 @@ class ResidentVoiceTest {
         assertEquals("You are awake.", ResidentVoice.trigger(SECOND_PERSON, ""))
         assertEquals("You take 1 stone. Your stomach feels hollow.", ResidentVoice.residentText("You take 1 stone. Your stomach feels hollow.", SECOND_PERSON, "Calla"))
         assertEquals("What happened, and what do you want to remember?", ResidentVoice.journalQuestion(SECOND_PERSON))
+        val base = state()
         val update = ResidentPrompts.buildEnvironmentUpdate(
-            state().copy(resident = state().resident.copy(pendingResult = "You take 1 stone.", pendingAlerts = listOf("Your stomach feels hollow."))),
+            base.copy(resident = base.resident.copy(pendingResult = "You take 1 stone.", pendingAlerts = listOf("Your stomach feels hollow."))),
             SECOND_PERSON,
         )
         assertEquals("You take 1 stone.", update.result)
         assertEquals(listOf("Your stomach feels hollow."), update.alerts)
-        assertEquals("Result\nYou take 1 stone.\n\nAlerts\n- Your stomach feels hollow.", update.text)
+        val perception = "Perception\n" + WorldRules.ambientPerceptionLines(base).joinToString("\n") { "- $it" }
+        assertEquals(
+            "Result\nYou take 1 stone.\n\n$perception\n\nAlerts\n- Your stomach feels hollow.",
+            update.text,
+        )
+        assertEquals(setOf("result", "perception", "alerts"), update.layerTokens.keys)
     }
 
     @Test
@@ -56,18 +62,25 @@ class ResidentVoiceTest {
         assertEquals("Calla — you are asleep.", blocked)
         assertEquals("Calla — there is no place called \"moon\" that you know.", ResidentVoice.residentText("There is no place called \"moon\" that you know.", NAME_ADDRESSED, "Calla"))
         assertEquals("Calla — you wake from your sleep.", ResidentVoice.residentText("You wake from your sleep.", NAME_ADDRESSED, "Calla"))
-        val look = ResidentVoice.residentText("Where you are\nYou are in a dry shelter in a meadow.\n\nWhat you see\n- A berry bush is at your feet, with 2 berries. Its name is berry_bush_1.", NAME_ADDRESSED, "Calla")
-        assertTrue(look.startsWith("Calla — Where you are\nYou are in a dry shelter in a meadow."))
-        assertTrue("Name-addressed keeps second-person wording inside look blocks", look.contains("You are in a dry shelter"))
+        val perceptionText = "Perception\n- You are in a dry shelter in a meadow.\n- The sun is low in the east."
+        val namedPerception = ResidentVoice.residentText(perceptionText, NAME_ADDRESSED, "Calla")
+        assertTrue(namedPerception.startsWith("Calla — perception\n- You are in a dry shelter in a meadow."))
+        assertTrue("Name-addressed keeps second-person wording inside perception blocks", namedPerception.contains("You are in a dry shelter"))
 
-        val st = state().resident
+        val base = state()
+        val st = base.resident
         val update = ResidentPrompts.buildEnvironmentUpdate(
-            state().copy(resident = st.copy(pendingResult = "You take 1 stone. None remain.", pendingAlerts = listOf("Your stomach feels hollow."))),
+            base.copy(resident = st.copy(pendingResult = "You take 1 stone. None remain.", pendingAlerts = listOf("Your stomach feels hollow."))),
             NAME_ADDRESSED,
         )
         assertEquals("Calla — you take 1 stone. None remain.", update.result)
         assertEquals(listOf("Calla — your stomach feels hollow."), update.alerts)
-        assertEquals("Result\nCalla — you take 1 stone. None remain.\n\nAlerts\n- Calla — your stomach feels hollow.", update.text)
+        val perception = "Perception\n" + WorldRules.ambientPerceptionLines(base).joinToString("\n") { "- $it" }
+        assertEquals(
+            "Result\nCalla — you take 1 stone. None remain.\n\n$perception\n\nAlerts\n- Calla — your stomach feels hollow.",
+            update.text,
+        )
+        assertEquals(setOf("result", "perception", "alerts"), update.layerTokens.keys)
     }
 
     @Test
@@ -118,14 +131,12 @@ class ResidentVoiceTest {
     @Test
     fun firstPersonLookResultUsesOwnExperienceAndNoSecondPersonLeftovers() {
         val base = state().withNearbyBush()
-        val look = WorldRules.apply(base, TurnKind.ACTION, ActionCall("look_around", emptyMap()))
-        assertTrue(look.resultText.startsWith("Where you are"))
-        val voiced = ResidentVoice.toFirstPerson(look.resultText)
-        assertTrue(voiced.startsWith("Where I am\nI am in a dry shelter in a meadow."))
-        assertTrue(voiced.contains("What I see"))
-        assertTrue("Look node line becomes I see: $voiced", voiced.contains("- I see a bush at my feet."))
-        assertFalse("Phase 2B look hides internal ids", voiced.contains("berry_bush_1"))
-        assertTrue("Look hides item counts", !voiced.contains("with 8"))
+        val ambient = "Perception\n" + WorldRules.ambientPerceptionLines(base).joinToString("\n") { "- $it" }
+        val voiced = ResidentVoice.toFirstPerson(ambient)
+        assertTrue(voiced.startsWith("Perception\n- I am in a dry shelter in a meadow.\n"))
+        assertTrue("Ambient node line becomes I see: $voiced", voiced.contains("- I see a bush at my feet."))
+        assertFalse("Ambient perception hides internal ids", voiced.contains("berry_bush_1"))
+        assertTrue("Ambient perception hides item counts", !voiced.contains("with 8"))
         assertNoLeftover(voiced)
         assertEquals("I see nothing.", ResidentVoice.toFirstPerson("Nothing comes into view."))
         assertEquals("- I see nothing.", ResidentVoice.toFirstPerson("- Nothing comes into view."))
@@ -215,11 +226,14 @@ class ResidentVoiceTest {
         assertEquals(compSecond.text, compName.text)
         assertEquals(ResidentVoice.JOURNAL_QUESTION, ResidentVoice.journalQuestion(SECOND_PERSON))
         assertEquals("Calla, you are awake.", compName.triggerText)
-        assertTrue(compSecond.text.contains("\nWhat happened, and what do you want to remember?\n"))
-        assertTrue(compFirst.text.contains("\nWhat happened, and what do I want to remember?\n"))
-        assertFalse(compFirst.text.contains("What happened, and what do you want to remember?"))
+        assertTrue(compSecond.text.endsWith("\n\nwrite something"))
+        assertTrue(compFirst.text.endsWith("\n\nwrite something"))
+        assertFalse(compSecond.text.contains("What happened, and what do you want to remember?"))
+        assertFalse(compFirst.text.contains("What happened, and what do I want to remember?"))
         assertTrue(compFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         assertTrue(compFirst.text.contains("- I remember you at the water."))
+        assertFalse("Compression has no ambient perception", compSecond.text.contains("Perception\n"))
+        assertFalse("Compression has no ambient perception", compFirst.text.contains("Perception\n"))
         assertEquals("I am awake.", compFirst.triggerText)
         assertNoLeftover(
             compFirst.text,
@@ -237,7 +251,7 @@ class ResidentVoiceTest {
         val fuzzyFirst = ResidentPrompts.buildSeedFrame(base, emptyList(), ResidentActionFormat.FUZZY_TEXT, FIRST_PERSON)
         assertEquals(fuzzySecond.text, fuzzyName.text)
         assertTrue(fuzzyFirst.text.contains("How I act\nI act by writing what I do in plain words at the start of my reply."))
-        assertTrue(fuzzyFirst.text.contains("I can write: look, check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal."))
+        assertTrue(fuzzyFirst.text.contains("I can write: check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal."))
         assertTrue(fuzzyFirst.text.contains("If I write something that cannot be done here, nothing happens."))
         assertEquals("Write my journal entry in plain words in my reply.", ResidentVoice.frameText(ResidentPrompts.FUZZY_JOURNAL_LINE, FIRST_PERSON))
         assertEquals("Write your journal entry in plain words in your reply.", ResidentVoice.frameText(ResidentPrompts.FUZZY_JOURNAL_LINE, NAME_ADDRESSED))

@@ -132,11 +132,11 @@ class Phase2ALogAndRoundTripTest {
         assertEquals("Nova, you are awake.", seedFrame.triggerText)
         assertTrue(seedFrame.text.endsWith("Pick one now."))
         assertTrue(seedFrame.text.contains("Only outside readers can see this journal."))
-        assertTrue(ResidentPrompts.buildCompressionFrame(state, emptyList()).text.contains("\nWhat do you keep from today?\n"))
+        assertTrue(ResidentPrompts.buildCompressionFrame(state, emptyList()).text.endsWith("\n\nWhat do you keep from today?"))
 
         val script = listOf(
-            act("I look around.", "look_around"),
-            act("I take 2 berries.", "take", mapOf("target" to "berry_bush_1", "count" to "2")),
+            act("I check how I feel.", "check_body"),
+            act("I take 2 berries.", "take", mapOf("target" to "berry bush", "count" to "2")),
             act("I walk to the moon.", "walk_to", mapOf("target" to "moon")),
             act("I rest.", "rest"),
         )
@@ -323,7 +323,7 @@ class Phase2ALogAndRoundTripTest {
 
         val turnByTurn = log.substring(i3, i4)
         for (needle in listOf(
-            "ROUND 1 |", "action: look_around", "-> applied:", "You are in a dry shelter in a grassland.",
+            "ROUND 1 |", "action: check_body", "-> applied:", "Your stomach feels hollow.",
             "ROUND 2 |", "action: take", "You take from the bush. You add 2 nightberries to your pack.",
             "ROUND 3 |", "action: walk_to", "-> refused/not applied:", "You do not know that place.",
             "ROUND 4 |", "action: rest", "time advanced 30 min",
@@ -335,10 +335,10 @@ class Phase2ALogAndRoundTripTest {
         for (needle in listOf(
             "==== ROUND 1 ====", "Prompt sent (seed system frame):", "Pick one now.",
             "Chain of thought: I see a nightberry bush at my feet.",
-            "Actual output: I look around.",
-            "World-state change / action taken:", "Action taken: look_around", "Duration: ",
+            "Actual output: I check how I feel.",
+            "World-state change / action taken:", "Action taken: check_body", "Duration: ",
             "Trigger sent: Nova, you are awake.",
-            "==== ROUND 2 ====", "Prompt sent (environment update):", "Result\nNova — Where you are\nYou are in a dry shelter in a grassland.",
+            "==== ROUND 2 ====", "Prompt sent (environment update):", "Result\nNova — your stomach feels hollow.",
             "==== ROUND 3 ====", "Result\nNova — you take from the bush. You add 2 nightberries to your pack.",
             "Action taken: rest", "Prompt sent (environment update):\nResult\nNova — you do not know that place.",
         )) assertTrue("verbose missing <<$needle>>\n$verbose", verbose.contains(needle))

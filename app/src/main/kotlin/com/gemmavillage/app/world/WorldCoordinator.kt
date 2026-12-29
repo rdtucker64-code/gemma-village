@@ -20,6 +20,7 @@ import com.gemmavillage.core.turn.RunLogJournal
 import com.gemmavillage.core.turn.RunLogMeta
 import com.gemmavillage.core.turn.RunLogRound
 import com.gemmavillage.core.turn.TurnOutcome
+import com.gemmavillage.core.turn.TurnPolicy
 import com.gemmavillage.core.turn.TurnPort
 import com.gemmavillage.core.turn.TurnSpec
 import com.gemmavillage.core.turn.WorldTurnRunner
@@ -126,6 +127,11 @@ class WorldCoordinator(
             val saved = repo.saveCall(call, turnId, nowMs)
             refresh()
             return saved
+        }
+
+        override fun saveJournal(entry: JournalEntry, turnId: String, nowMs: Long) {
+            repo.saveJournal(entry, turnId, nowMs)
+            refresh()
         }
 
         override fun finishTurn(
@@ -559,6 +565,22 @@ class WorldCoordinator(
                         refresh()
                         break
                     }
+                    if (processed.observerStop) {
+                        // Observer stop: do not save clock state, advance last_slot, mark events
+                        // seen, or reset the failure tracker.
+                        refresh()
+                        if (stopSimFlag) {
+                            stopSimFlag = false
+                            stopTurnFlag = false
+                            haltNow()
+                            setNotice("Simulation stopped at the last valid action.")
+                            refresh()
+                            break
+                        }
+                        stopTurnFlag = false
+                        delay(delayMs.coerceIn(POLL_MS, 5_000L))
+                        continue
+                    }
                     val ended = System.currentTimeMillis()
                     val nextDue = WorldClock.nextPromptDueMs(ended, delayMs)
                     repo.saveClockState(processed.state, processed.state.slot, nextDue, ended)
@@ -583,6 +605,7 @@ class WorldCoordinator(
         val state: WorldState,
         val lastTurnId: String?,
         val blocked: Boolean,
+        val observerStop: Boolean = false,
     )
 
     private suspend fun processReply(rec: WorldRecord): ReplyFinished {
@@ -594,13 +617,16 @@ class WorldCoordinator(
             state = WorldRules.completeSleep(state).state
         }
         if (stopSimFlag || stopTurnFlag) {
-            return ReplyFinished(WorldRules.markEventsSeen(state), null, blocked = false)
+            return ReplyFinished(state, null, blocked = false, observerStop = true)
         }
         val kind = WorldRules.turnKindDue(state)
         val turn = executeTurn(state, state.slot, kind, startedMs)
         if (turn.blocked) return ReplyFinished(turn.state, turn.turnId, blocked = true)
         // A failed round that will be retried keeps the state exactly as before it.
         if (turn.outcome?.failed == true) return ReplyFinished(turn.state, turn.turnId, blocked = false)
+        if (TurnPolicy.isObserverStop(turn.outcome)) {
+            return ReplyFinished(turn.state, turn.turnId, blocked = false, observerStop = true)
+        }
         val seen = WorldRules.markEventsSeen(turn.state)
         return ReplyFinished(seen, turn.turnId, blocked = false)
     }
@@ -722,9 +748,12 @@ class WorldCoordinator(
             return Executed(run.state, false, outcome, run.turnId, blocked = false)
         }
 
-        val recovered = failureTracker.consecutiveFailures > 0
-        failureTracker.onSuccess()
-        if (recovered) setNotice("The retried round succeeded. The world clock continues.")
+        // Observer stop leaves the failure count untouched and never counts as success.
+        if (TurnPolicy.shouldResetFailureTracker(outcome)) {
+            val recovered = failureTracker.consecutiveFailures > 0
+            failureTracker.onSuccess()
+            if (recovered) setNotice("The retried round succeeded. The world clock continues.")
+        }
         refresh()
         return Executed(run.state, outcome.startJournalTurn, outcome, run.turnId, blocked = false)
     }

@@ -60,15 +60,15 @@ class Phase2AUiFixTest {
     private val journalText = "Today I looked around and picked two berries. The air felt cold."
 
     private fun script(): List<Intent> = listOf(
-        act("I look around.", "look_around"),
-        act("I take 2 berries from the berry bush.", "take", mapOf("target" to "berry_bush_1", "count" to "2")),
+        act("I check how I feel.", "check_body"),
+        act("I take 2 berries from the berry bush.", "take", mapOf("target" to "berry bush", "count" to "2")),
         act("I do nothing.", "do_nothing"),
         act("I walk to the moon.", "walk_to", mapOf("target" to "moon")),
         act("I eat the berries.", "eat", mapOf("item" to "berries")),
         act("I rest.", "rest"),
         act("I sleep.", "sleep"),
         act(journalText, "write_journal", mapOf("entry" to journalText)),
-        act("I look around.", "look_around"),
+        act("I check how I feel.", "check_body"),
         act("I do nothing.", "do_nothing"),
         act("I rest.", "rest"),
     )
@@ -122,7 +122,7 @@ class Phase2AUiFixTest {
             val kind = WorldRules.turnKindDue(state)
             session.turn = index
             session.reply = ModelTurnReply(
-                calls = listOf(intent.call),
+                calls = if (kind == TurnKind.JOURNAL) emptyList() else listOf(intent.call),
                 text = intent.reply,
                 thought = "scripted thinking",
                 finishReason = "STOP",
@@ -163,7 +163,7 @@ class Phase2AUiFixTest {
 
         assertEquals("All scripted rounds complete", intents.size, completed)
         assertEquals("No failed rounds", 0, failed)
-        assertEquals(intents.size, validActions)
+        assertEquals("Journal turn is plain text with no tool call", intents.size - 1, validActions)
         assertEquals(1, refusals)
         assertEquals(2, infoReplies)
         assertEquals(
@@ -179,9 +179,11 @@ class Phase2AUiFixTest {
         assertTrue(firstStart.text.startsWith("My name is Nova."))
         assertTrue(session.starts.all { it.triggerText == "I am awake." })
 
-        // Updates are first-person sensation text.
-        assertTrue(session.updates[0].startsWith("Result\nWhere I am\nI am in a dry shelter in a meadow."))
-        assertTrue(session.updates[0].contains("- I see a bush at my feet."))
+        // Updates are first-person sensation text plus ambient perception.
+        assertTrue(session.updates[0].startsWith("Result\n"))
+        assertTrue(session.updates[0].contains("\n\nPerception\n"))
+        assertTrue(session.updates[0].contains("- I am in a dry shelter in a meadow."))
+        assertTrue(session.updates[0].contains("bush"))
         assertTrue(session.updates[1].startsWith("Result\nI take from the bush. I add 6 berries to my pack."))
         assertTrue(session.updates[2].startsWith("Result\nI stay still. Nothing happens."))
         assertTrue(session.updates[2].contains("- My stomach feels empty."))
@@ -193,7 +195,7 @@ class Phase2AUiFixTest {
         // The compression frame inside the run asks the first-person question.
         val compression = session.starts.firstOrNull { it.kind == FrameKind.COMPRESSION }
         assertTrue("Scripted run includes a compression frame", compression != null)
-        assertTrue(compression!!.text.contains("\nWhat happened, and what do I want to remember?\n"))
+        assertTrue(compression!!.text.endsWith("\n\nwrite something"))
         assertFalse(compression.text.contains("What happened, and what do you want to remember?"))
         assertTrue(compression.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         assertEquals("I am awake.", compression.triggerText)
@@ -220,7 +222,7 @@ class Phase2AUiFixTest {
             ResidentUpdateVoice.FIRST_PERSON,
         )
         assertTrue(compressionWithJournal.text.contains(expectedJournalBlock))
-        assertTrue(compressionWithJournal.text.contains("\nWhat happened, and what do I want to remember?\n"))
+        assertTrue(compressionWithJournal.text.endsWith("\n\nwrite something"))
         assertEquals("I am awake.", compressionWithJournal.triggerText)
 
         // The journal layer labels entries as past only. No goal, task, or instruction wording.
@@ -260,7 +262,7 @@ class Phase2AUiFixTest {
             appendLine("VOICE CHECKS")
             appendLine("First seed trigger: ${firstStart.triggerText}")
             appendLine("All session frame triggers: ${session.starts.map { it.triggerText }.distinct().joinToString(", ")}")
-            appendLine("Compression question: \"What happened, and what do I want to remember?\" present=${compression.text.contains("What happened, and what do I want to remember?")}")
+            appendLine("Compression final line: \"write something\" present=${compression.text.endsWith("\n\nwrite something")}")
             appendLine("Journal honesty line exact: ${compression.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE)}")
             appendLine("First three updates:")
             for ((i, update) in session.updates.take(3).withIndex()) {

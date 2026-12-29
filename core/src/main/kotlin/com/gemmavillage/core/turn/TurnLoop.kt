@@ -220,6 +220,23 @@ object TurnPolicy {
         endReason == END_INVALID_CALL ||
         endReason == END_MODEL_ERROR ||
         endReason == END_WALL_CAP
+
+    /** One shared observer-stop rule for the turn loop, runner, and coordinator. */
+    fun isObserverStop(endReason: String?): Boolean = endReason == END_STOP_TURN
+
+    fun isObserverStop(outcome: TurnOutcome?): Boolean = outcome != null && isObserverStop(outcome.endReason)
+
+    fun shouldConsumeSlot(outcome: TurnOutcome): Boolean =
+        outcome.consumedSlot && !outcome.failed && !isObserverStop(outcome)
+
+    fun shouldMarkEventsSeen(outcome: TurnOutcome): Boolean =
+        !outcome.failed && !isObserverStop(outcome)
+
+    fun shouldResetFailureTracker(outcome: TurnOutcome?): Boolean =
+        outcome != null && !outcome.failed && !isObserverStop(outcome)
+
+    fun shouldSaveClockAfterTurn(outcome: TurnOutcome?): Boolean =
+        outcome == null || !isObserverStop(outcome)
 }
 
 /**
@@ -237,6 +254,7 @@ class TurnLoop(
     private val shouldStopTurn: () -> Boolean = { false },
     private val alreadyApplied: (String) -> Boolean = { false },
     private val onCall: (AppliedCall) -> Unit = {},
+    private val onJournal: (JournalEntry) -> Unit = {},
     private val wallCapMs: Long = TurnPolicy.WALL_CAP_MS,
     private val maxAttempts: Int = TurnPolicy.MAX_TURN_ATTEMPTS,
 ) {
@@ -316,7 +334,7 @@ class TurnLoop(
             if (shouldStopTurn()) {
                 finalReason = TurnPolicy.END_STOP_TURN
                 finalNoAction = "stopped by observer before an action"
-                consumed = true
+                consumed = false
                 break
             }
             replyIndex += 1
@@ -362,13 +380,80 @@ class TurnLoop(
                 noActionReason = "stopped by observer before an action"
                 finalModelText = ""
                 finalThought = null
-                consumed = true
+                consumed = false
             } else if (reply.error != null) {
                 endReason = TurnPolicy.END_MODEL_ERROR
                 noActionReason = "model error: ${reply.error}"
             } else if (attemptEnded - attemptStarted > wallCapMs) {
                 endReason = TurnPolicy.END_WALL_CAP
                 noActionReason = "wall-clock cap reached before an action"
+            } else if (journalTurn) {
+                // Compression is plain text only: no tools are offered or executed, and the
+                // reply's plain text channel is saved verbatim.
+                val rawJournal = reply.text
+                if (rawJournal.isBlank()) {
+                    endReason = if (reply.calls.isNotEmpty()) {
+                        TurnPolicy.END_CALL_REFUSED
+                    } else {
+                        TurnPolicy.END_NO_TOOL_CALL
+                    }
+                    noActionReason = if (reply.calls.isNotEmpty()) {
+                        "tool call refused on journal turn; plain text is required"
+                    } else {
+                        "compression reply was blank"
+                    }
+                } else {
+                    attempted = 1
+                    val res = WorldRules.writeCompressionJournal(state, rawJournal, nowEpochMs)
+                    callResult = res
+                    finalResult = res
+                    if (res.applied && res.journalEntry != null) {
+                        journalEntry = res.journalEntry
+                        validCall = true
+                        consumed = true
+                        onJournal(res.journalEntry)
+                        state = res.state
+                        var resultText = res.resultText
+                        if (state.resident.asleep) {
+                            val sleepRes = WorldRules.completeSleep(state)
+                            state = sleepRes.state
+                            if (sleepRes.resultText.isNotBlank()) resultText = "$resultText ${sleepRes.resultText}"
+                            wakeReason = sleepRes.wakeReason
+                            timeAdvanced = sleepRes.minutes
+                        } else {
+                            val timeRes = WorldRules.advanceActionTime(state)
+                            state = timeRes.state
+                            if (timeRes.resultText.isNotBlank()) resultText = "$resultText ${timeRes.resultText}"
+                            wakeReason = timeRes.wakeReason
+                            timeAdvanced = timeRes.minutes
+                        }
+                        val resident = state.resident
+                        state = state.copy(
+                            resident = resident.copy(
+                                pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
+                                pendingResult = "",
+                                pendingOffer = null,
+                                conversationSeeded = false,
+                                consecutiveInfoReplies = 0,
+                                consecutiveRefusals = 0,
+                                infoCallsThisTurn = emptyList(),
+                                replyCount = replyCountBefore + 1,
+                                contextSeedTokens = 0,
+                                contextUpdateTokens = 0,
+                                contextReplyTokens = 0,
+                                windowReplies = 0,
+                            ),
+                        )
+                        ctxSeed = 0
+                        ctxUpdate = 0
+                        ctxReply = 0
+                        ctxReplies = 0
+                        endReason = TurnPolicy.END_JOURNAL_WRITTEN
+                    } else {
+                        endReason = TurnPolicy.END_CALL_REFUSED
+                        noActionReason = "compression journal refused: ${res.resultText}"
+                    }
+                }
             } else {
                 val budget = TurnPolicy.budgetExhausted(reply.finishReason)
                 if (budget) attemptWarnings += "output budget exhausted (finish reason: ${reply.finishReason})"
@@ -393,7 +478,7 @@ class TurnLoop(
                             if (fuzzyResult == null) fuzzyResult = parsed
                         }
                     }
-                    val decision = RefusalOffers.decide(currentOffer, calls, modelText)
+                    val decision = RefusalOffers.decide(currentOffer, calls, modelText, state)
                     if (decision.accepted) {
                         offerAccepted = true
                     } else {
@@ -571,7 +656,7 @@ class TurnLoop(
                             onCall(AppliedCall(callId, replyIndex, call, res))
                             if (res.applied) applied = 1
                             validCall = true
-                            lookedAround = call.tool == "look_around"
+                            lookedAround = false
                             val charged = priorInfoReplies >= maxFreeInfo
                             var resultText = res.resultText
                             state = res.state
@@ -773,7 +858,7 @@ class TurnLoop(
             finalCall = call
 
             if (consumed || endReason == TurnPolicy.END_DUPLICATE_CALL) break
-            val compressionRefused = journalTurn && endReason == TurnPolicy.END_CALL_REFUSED
+            val compressionRefused = journalTurn && (endReason == TurnPolicy.END_CALL_REFUSED || endReason == TurnPolicy.END_NO_TOOL_CALL)
             val more = (TurnPolicy.retryable(endReason) || compressionRefused) &&
                 actionAttempt < attemptsLimit - 1 && !shouldStopTurn()
             if (!more) {
@@ -790,22 +875,13 @@ class TurnLoop(
         if (failed) {
             if (journalTurn) {
                 allWarnings += "compression failed after bounded retries: detailed events retained and journal remains pending"
-                val resident = initialState.resident
-                state = initialState.copy(
-                    resident = resident.copy(
-                        conversationSeeded = false,
-                        pendingResult = "",
-                        pendingOffer = null,
-                        contextSeedTokens = 0,
-                        contextUpdateTokens = 0,
-                        contextReplyTokens = 0,
-                        windowReplies = 0,
-                    ),
-                )
-                ctxSeed = 0
-                ctxUpdate = 0
-                ctxReply = 0
-                ctxReplies = 0
+                // Keep pending compression/journal work, slot, time, conversation seed state,
+                // and every other resident field exactly as they were before the failed turn.
+                state = initialState
+                ctxSeed = initialState.resident.contextSeedTokens
+                ctxUpdate = initialState.resident.contextUpdateTokens
+                ctxReply = initialState.resident.contextReplyTokens
+                ctxReplies = initialState.resident.windowReplies
             } else {
                 state = initialState.copy(
                     resident = initialState.resident.copy(
@@ -845,7 +921,7 @@ class TurnLoop(
             thinkingTokens = finalThinking,
             outputTokens = finalOutput,
             attempts = attempts.toList(),
-            consumedSlot = consumed && !failed,
+            consumedSlot = consumed && !failed && !TurnPolicy.isObserverStop(finalReason),
             failed = failed,
             promptVersion = PromptBudget.VERSION,
             lookedAround = lookedAround,

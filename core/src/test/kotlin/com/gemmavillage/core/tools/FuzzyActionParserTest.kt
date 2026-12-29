@@ -27,8 +27,7 @@ import org.junit.Test
 class FuzzyActionParserTest {
     private fun world(seed: Long = 7L): WorldState = WorldGenerator.create("test_village", WorldKind.TEST, seed, body = BodyRuleConfig(restRefusalAboveEnergy = 100))
 
-    private fun looked(state: WorldState = world()): WorldState =
-        WorldRules.apply(state, TurnKind.ACTION, ActionCall("look_around", emptyMap())).state
+    private fun looked(state: WorldState = world()): WorldState = state
 
     private fun settings() = ModelRunSettings(thinkingBudgetTokens = 512, actionMaxOutputTokens = 1024, journalMaxOutputTokens = 1280)
 
@@ -80,8 +79,6 @@ class FuzzyActionParserTest {
         for ((phrase, verb) in listOf(
             "grab" to "take",
             "pick up" to "take",
-            "look around" to "look_around",
-            "see" to "look_around",
             "check body" to "check_body",
             "check pack" to "check_pack",
             "walk to" to "walk_to",
@@ -100,9 +97,6 @@ class FuzzyActionParserTest {
 
         val state = looked()
         val cases = listOf(
-            "I look around." to "look_around",
-            "I see what is here." to "look_around",
-            "I glance about the clearing." to "look_around",
             "I check body." to "check_body",
             "I check my pack." to "check_pack",
             "I look in my pack." to "check_pack",
@@ -178,8 +172,8 @@ class FuzzyActionParserTest {
         assertEquals(emptyMap<String, String?>(), restFirst.action!!.arguments)
         assertTrue(restFirst.reason.contains("rest"))
 
-        val lookFirst = parse("I look around, then grab 2 berries.", state)
-        assertEquals("look_around", lookFirst.action!!.tool)
+        val checkFirst = parse("I check my pack, then grab 2 berries.", state)
+        assertEquals("check_pack", checkFirst.action!!.tool)
 
         val session = PersistentTestSession()
         val whole = "I rest and then I take 2 berries from the berry bush. The light is soft today."
@@ -289,31 +283,28 @@ class FuzzyActionParserTest {
         assertEquals(15, outcome.timeAdvancedMinutes)
         val frame = session.frames.single()
         assertEquals(FrameKind.COMPRESSION, frame.kind)
-        assertTrue(frame.text.endsWith("What happened, and what do you want to remember?\nWrite your journal entry in plain words in your reply."))
+        assertTrue(frame.text.endsWith("write something"))
         assertFalse("No tool language in fuzzy journal frame", frame.text.lowercase().contains("tool"))
-        val parse = outcome.attempts.single().fuzzyParse
-        assertTrue(parse.contains("parsedAction=write_journal"))
-        assertTrue(parse.contains("journal turn: the whole reply is the journal entry"))
-        assertTrue(parse.contains("confidence=1.00"))
+        assertTrue(outcome.attempts.single().fuzzyParse.isBlank())
 
-        // A blank journal reply writes no entry, counts like a refusal, and keeps the ask pending.
+        // Blank plain-text replies retry to the bound, then fail without advancing time.
         val blankSession = PersistentTestSession()
-        blankSession.enqueue(textReply("   "))
+        repeat(3) { blankSession.enqueue(textReply("   ")) }
         val blank = runFuzzy(state, blankSession, kind = TurnKind.JOURNAL)
-        assertFalse(blank.failed)
-        assertEquals(TurnPolicy.END_CALL_REFUSED, blank.endReason)
+        assertTrue(blank.failed)
+        assertEquals(TurnPolicy.END_NO_TOOL_CALL, blank.endReason)
         assertNull(blank.journalEntry)
-        assertEquals("Nothing happens.", blank.state.resident.pendingResult)
+        assertEquals(3, blank.attempts.size)
         assertEquals(0, blank.timeAdvancedMinutes)
         assertTrue(blank.state.resident.pendingCompression)
-        assertTrue(blank.attempts.single().fuzzyParse.contains("blank reply"))
+        assertEquals(24, blank.state.resident.awakeTurnsSinceCompression)
     }
 
     @Test
     fun fuzzySeedFrameUsesPlainWordsNoSchemasNoToolLanguageAndNoToolCalls() {
         val state = world()
         val session = PersistentTestSession()
-        session.enqueue(textReply("I look around, then rest."))
+        session.enqueue(textReply("I rest, then check my pack."))
         val outcome = runFuzzy(state, session)
         assertFalse(outcome.failed)
         val frame = session.frames.single()
@@ -323,9 +314,9 @@ class FuzzyActionParserTest {
             assertFalse("Fuzzy frame must not contain \"$forbidden\": ${frame.text}", lower.contains(forbidden))
         }
         assertTrue(frame.text.contains("How you act"))
-        assertTrue(frame.text.contains("look, check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing"))
+        assertTrue(frame.text.contains("check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal"))
         assertFalse("Nap is absent from the fuzzy verb list", frame.text.contains("nap"))
-        assertTrue(frame.text.contains("write journal: your reply is your journal entry, in plain words"))
+        assertTrue(frame.text.contains("On a journal turn, your whole reply is your journal entry, in plain words."))
         assertEquals(frame.text, outcome.promptSentText)
         // Native frame is still the tool-call frame.
         val nativeFrame = ResidentPromptsAccess.seed(state)

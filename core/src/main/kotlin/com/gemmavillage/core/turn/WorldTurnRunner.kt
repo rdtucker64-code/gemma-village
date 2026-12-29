@@ -18,6 +18,8 @@ interface TurnPort {
     fun startTurn(turn: TurnSpec, nowMs: Long): Boolean
     fun callExists(callId: String): Boolean
     fun saveCall(call: AppliedCall, turnId: String, nowMs: Long): Boolean
+    /** Durably saves a plain-text compression journal entry without a tool call. */
+    fun saveJournal(entry: JournalEntry, turnId: String, nowMs: Long) {}
     fun finishTurn(
         turn: TurnSpec,
         outcome: TurnOutcome,
@@ -90,6 +92,7 @@ class WorldTurnRunner(
             shouldStopTurn = shouldStopTurn,
             alreadyApplied = { callId -> port.callExists(callId) },
             onCall = { applied -> port.saveCall(applied, turnId, clock()) },
+            onJournal = { entry -> port.saveJournal(entry, turnId, clock()) },
             wallCapMs = wallCapMs,
             maxAttempts = maxAttempts,
         )
@@ -110,7 +113,8 @@ class WorldTurnRunner(
         }
 
         val failed = outcome.failed
-        val seen = if (failed) outcome.state else WorldRules.markEventsSeen(outcome.state)
+        // Observer stop and failure never mark events seen or consume the slot.
+        val seen = if (TurnPolicy.shouldMarkEventsSeen(outcome)) WorldRules.markEventsSeen(outcome.state) else outcome.state
         port.finishTurn(
             turn = turn,
             outcome = outcome,
@@ -120,7 +124,7 @@ class WorldTurnRunner(
             perceptionSummary = perception,
             warnings = warnings.toList(),
             durationMs = (endedMs - startedMs).coerceAtLeast(0L),
-            consumingSlot = outcome.consumedSlot && !failed,
+            consumingSlot = TurnPolicy.shouldConsumeSlot(outcome),
         )
         return TurnRun(seen, outcome, turnId, failed)
     }

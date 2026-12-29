@@ -128,10 +128,10 @@ class RefusalOfferTest {
         val otherSession = PersistentTestSession()
         otherSession.enqueue(ActionCall("rest", emptyMap()))
         val otherOffer = run(base, otherSession)
-        otherSession.enqueue(ActionCall("look_around", emptyMap()))
+        otherSession.enqueue(ActionCall("check_body", emptyMap()))
         val other = run(otherOffer.state, otherSession)
         assertEquals(TurnPolicy.END_INFO_CALL, other.endReason)
-        assertNotNull("Her look ran after declining the offer", other.state.resident.perception)
+        assertEquals("Her check_body ran after declining the offer", "Your stomach feels hollow.", other.state.resident.pendingResult)
         assertNull(other.state.resident.pendingOffer)
 
         // Offer expires on the next turn when that turn does not resolve it.
@@ -178,11 +178,11 @@ class RefusalOfferTest {
         val declineSession = PersistentTestSession()
         declineSession.enqueue(ActionCall("eat", mapOf("item" to "berries")))
         val declineOffer = run(base, declineSession)
-        declineSession.enqueue(ActionCall("look_around", emptyMap()))
+        declineSession.enqueue(ActionCall("check_body", emptyMap()))
         val declined = run(declineOffer.state, declineSession)
         assertEquals(TurnPolicy.END_INFO_CALL, declined.endReason)
+        assertEquals("Her check_body ran after declining the offer", "Your stomach feels hollow.", declined.state.resident.pendingResult)
         assertEquals(0, CarryRules.carriedCount(declined.state, "berries"))
-        assertNotNull(declined.state.resident.perception)
         assertNull(declined.state.resident.pendingOffer)
 
         // Plain no declines without taking anything.
@@ -312,12 +312,12 @@ class RefusalOfferTest {
         val declineSession = PersistentTestSession()
         declineSession.enqueue(ActionCall("examine", mapOf("target" to "fallen stick")))
         val declineOffer = run(farState, declineSession)
-        declineSession.enqueue(ActionCall("look_around", emptyMap()))
+        declineSession.enqueue(ActionCall("check_pack", emptyMap()))
         val declined = run(declineOffer.state, declineSession)
         assertEquals(TurnPolicy.END_INFO_CALL, declined.endReason)
         assertEquals(farState.resident.x, declined.state.resident.x)
         assertEquals(farState.resident.y, declined.state.resident.y)
-        assertNotNull(declined.state.resident.perception)
+        assertEquals("You are carrying: nothing.", declined.state.resident.pendingResult)
         assertNull(declined.state.resident.pendingOffer)
 
         // Expiry leaves the resident in place.

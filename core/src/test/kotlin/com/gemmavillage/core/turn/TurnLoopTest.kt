@@ -90,7 +90,8 @@ class TurnLoopTest {
         assertEquals("Rules and seed are not resent", 1, session.startCount)
         assertEquals(1, session.sendCount)
         assertEquals(1, session.frames.size)
-        assertEquals("Result\nYou rest a while.", session.updates.single().text)
+        assertTrue(session.updates.single().text.startsWith("Result\nYou rest a while.\n\nPerception\n"))
+        assertTrue(session.updates.single().text.contains("- You are in a dry shelter in a meadow."))
         for (forbidden in listOf("How things work", "You wrote down", "Right now", "You are not in the middle", "You feel strong")) {
             assertFalse("Per-turn update must not repeat seed content: $forbidden", session.updates.single().text.contains(forbidden))
         }
@@ -109,25 +110,25 @@ class TurnLoopTest {
     fun lookFreeReplyAdvancesZeroAndNextActionSeesLookResultAsToolUpdate() {
         val base = world().withNearbyBush()
         val session = PersistentTestSession()
-        session.enqueue(ActionCall("look_around", emptyMap()), thought = "I want to see.")
-        val look = run(base, session)
-        assertFalse(look.failed)
-        assertEquals(TurnPolicy.END_INFO_CALL, look.endReason)
-        assertEquals(0, look.timeAdvancedMinutes)
-        assertEquals(base.slot, look.state.slot)
-        assertEquals(1, look.state.resident.consecutiveInfoReplies)
-        assertTrue(look.lookedAround)
-        assertEquals("seed", look.conversationMode)
-        assertTrue(look.state.resident.pendingResult.contains("Where you are"))
-        val lookUpdateText = look.state.resident.pendingResult
+        session.enqueue(ActionCall("check_body", emptyMap()), thought = "I want to check my body.")
+        val info = run(base, session)
+        assertFalse(info.failed)
+        assertEquals(TurnPolicy.END_INFO_CALL, info.endReason)
+        assertEquals(0, info.timeAdvancedMinutes)
+        assertEquals(base.slot, info.state.slot)
+        assertEquals(1, info.state.resident.consecutiveInfoReplies)
+        assertFalse("look_around is gone", info.lookedAround)
+        assertEquals("seed", info.conversationMode)
+        assertEquals("Your stomach feels hollow.", info.state.resident.pendingResult)
 
-        session.enqueue(ActionCall("take", mapOf("target" to "berry_bush_1", "count" to "2")), thought = "I will take berries.")
-        val take = run(look.state, session)
+        session.enqueue(ActionCall("take", mapOf("target" to "berry bush", "count" to "2")), thought = "I will take berries.")
+        val take = run(info.state, session)
         assertFalse(take.failed)
         assertEquals(TurnPolicy.END_ACTION_APPLIED, take.endReason)
         assertEquals(1, session.startCount)
         assertEquals(1, session.sendCount)
-        assertEquals("Result\n$lookUpdateText", session.updates.single().text)
+        assertTrue(session.updates.single().text.startsWith("Result\nYour stomach feels hollow.\n\nPerception\n"))
+        assertTrue(session.updates.single().text.contains("- A bush at your feet."))
         assertEquals(15, take.timeAdvancedMinutes)
         assertEquals(base.slot + 1, take.state.slot)
         assertEquals("Phase 2B take-all berries puts 6 berries in the pack", 6, com.gemmavillage.core.world.CarryRules.carriedCount(take.state, "berries"))
@@ -301,8 +302,13 @@ class TurnLoopTest {
         )
         val session = PersistentTestSession()
         session.enqueue(
-            ActionCall("write_journal", mapOf("entry" to "I remember picking berries at the shelter.")),
-            thought = "I choose what to carry.",
+            ModelTurnReply(
+                calls = emptyList(),
+                text = "I remember picking berries at the shelter.",
+                thought = "I choose what to carry.",
+                finishReason = "STOP",
+                rawText = "I remember picking berries at the shelter.",
+            ),
         )
         val compressed = run(state, session, kind = TurnKind.JOURNAL, history = history)
         assertFalse(compressed.failed)
@@ -310,8 +316,9 @@ class TurnLoopTest {
         assertEquals(1, session.startCount)
         assertEquals(FrameKind.COMPRESSION, session.frames[0].kind)
         val compressionText = session.frames[0].text
-        assertTrue(compressionText.endsWith("What happened, and what do you want to remember?\nChoose a tool to use."))
-        assertFalse(compressionText.contains("Call exactly one tool now."))
+        assertTrue(compressionText.endsWith("\n\nwrite something"))
+        assertFalse(compressionText.contains("What happened, and what do you want to remember?"))
+        assertFalse(compressionText.contains("\n\nPerception\n"))
         assertTrue(compressionText.contains("Since you last remembered"))
         assertTrue(compressionText.contains("You take 2 berries from the berry bush."))
         assertFalse(compressionText.contains("DETAIL_NOT_IN_NEW_SEED"))
@@ -322,7 +329,7 @@ class TurnLoopTest {
         assertFalse(compressed.state.resident.pendingCompression)
         assertFalse("Compression resets the conversation", compressed.state.resident.conversationSeeded)
         assertEquals(15, compressed.timeAdvancedMinutes)
-        assertEquals(1, compressed.windowReplies)
+        assertEquals(0, compressed.windowReplies)
 
         // Post-compression action opens a fresh seed frame: rules + her entries + current state only.
         session.enqueue(ActionCall("rest", emptyMap()))
@@ -367,7 +374,7 @@ class TurnLoopTest {
             ),
         )
         val session = PersistentTestSession()
-        repeat(3) { session.enqueue(noCall(text = "No tool call.", thought = "SECRET_CHAIN_$it")) }
+        repeat(3) { session.enqueue(noCall(text = "", thought = "SECRET_CHAIN_$it")) }
         val outcome = run(state, session, kind = TurnKind.JOURNAL, history = history)
         assertTrue(outcome.failed)
         assertFalse(outcome.consumedSlot)
@@ -379,7 +386,8 @@ class TurnLoopTest {
         for (frame in session.frames) {
             assertEquals(FrameKind.COMPRESSION, frame.kind)
             assertTrue("Detailed events retained in every attempt", frame.text.contains("DETAIL_KEPT_ACROSS_FAILURE"))
-            assertTrue(frame.text.contains("What happened, and what do you want to remember?"))
+            assertTrue(frame.text.endsWith("\n\nwrite something"))
+            assertFalse(frame.text.contains("\n\nPerception\n"))
             assertFalse(frame.text.contains("SECRET_CHAIN_0"))
         }
         assertTrue("Compression stays pending", outcome.state.resident.pendingCompression)
@@ -443,7 +451,7 @@ class TurnLoopTest {
         val session = PersistentTestSession()
         session.enqueue(
             ModelTurnReply(
-                calls = listOf(ActionCall("rest", emptyMap()), ActionCall("look_around", emptyMap())),
+                calls = listOf(ActionCall("rest", emptyMap()), ActionCall("check_body", emptyMap())),
                 text = "two calls",
                 finishReason = "STOP",
             ),
@@ -453,7 +461,7 @@ class TurnLoopTest {
         assertEquals(TurnPolicy.END_ACTION_APPLIED, outcome.endReason)
         assertEquals(1, outcome.callsApplied)
         assertEquals(Activity.Resting, outcome.state.resident.activity)
-        assertNull("Extra look call is ignored", outcome.state.resident.perception)
+        assertNull("Extra info call is ignored", outcome.state.resident.perception)
         assertTrue(outcome.warnings.any { "extra tool calls ignored" in it })
         assertEquals(15, outcome.timeAdvancedMinutes)
         assertEquals(1, outcome.attempts.size)
@@ -462,8 +470,7 @@ class TurnLoopTest {
     @Test
     fun firstPhysicsRefusalIsFreeSecondConsecutiveRefusalAdvancesFifteenWithNoEffortCost() {
         val base = world().copy(resident = world().resident.copy(energy = 50))
-        val looked = WorldRules.apply(base, TurnKind.ACTION, ActionCall("look_around", emptyMap())).state
-        val moved = looked.copy(resident = looked.resident.copy(x = WorldGenerator.HOME_X + 3, y = WorldGenerator.HOME_Y, infoCallsThisTurn = emptyList()))
+        val moved = base.copy(resident = base.resident.copy(x = WorldGenerator.HOME_X + 3, y = WorldGenerator.HOME_Y, infoCallsThisTurn = emptyList()))
         val session = PersistentTestSession()
 
         // First refusal in a row: physics fact only, 0 in-world minutes, no effort energy cost.
@@ -536,7 +543,7 @@ class TurnLoopTest {
         val stoppedBefore = run(base, never, loop = TurnLoop(shouldStopTurn = { true }))
         assertEquals(TurnPolicy.END_STOP_TURN, stoppedBefore.endReason)
         assertFalse(stoppedBefore.failed)
-        assertTrue(stoppedBefore.consumedSlot)
+        assertFalse("Observer stop consumes no slot", stoppedBefore.consumedSlot)
         assertEquals(0, never.startCount)
         assertEquals(0, never.sendCount)
         assertEquals(base, stoppedBefore.state)
@@ -561,7 +568,7 @@ class TurnLoopTest {
         val stoppedDuring = run(base, session, loop = TurnLoop(shouldStopTurn = { stop }))
         assertEquals(TurnPolicy.END_STOP_TURN, stoppedDuring.endReason)
         assertFalse(stoppedDuring.failed)
-        assertTrue(stoppedDuring.consumedSlot)
+        assertFalse("Observer stop consumes no slot", stoppedDuring.consumedSlot)
         assertEquals(1, session.calls)
         assertEquals(base, stoppedDuring.state)
         assertEquals("", stoppedDuring.modelText)

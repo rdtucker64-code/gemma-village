@@ -276,8 +276,8 @@ class Phase2ARoundTest {
                     hour = 6,
                     slot = 0L,
                     kind = TurnKind.ACTION,
-                    action = "look_around",
-                    result = "You look around.",
+                    action = "check_body",
+                    result = "You check how you feel. You feel fine.",
                     energy = 100,
                     hunger = 30,
                     health = 90,
@@ -286,7 +286,7 @@ class Phase2ARoundTest {
             ResidentActionFormat.NATIVE_TOOL_CALLS,
             ResidentUpdateVoice.SECOND_PERSON,
         )
-        val looked = WorldRules.apply(base, TurnKind.ACTION, ActionCall("look_around", emptyMap())).resultText
+        val perception = WorldRules.ambientPerceptionLines(base).joinToString("\n")
         val body = WorldRules.apply(base, TurnKind.ACTION, ActionCall("check_body", emptyMap())).resultText
         val refuse = WorldRules.apply(
             base.copy(resident = base.resident.copy(energy = 80)),
@@ -306,7 +306,7 @@ class Phase2ARoundTest {
             ),
             ResidentUpdateVoice.SECOND_PERSON,
         ).text
-        val samples = listOf(seed.text, fuzzy.text, compression.text, looked, body, refuse, update, alertUpdate)
+        val samples = listOf(seed.text, fuzzy.text, compression.text, perception, body, refuse, update, alertUpdate)
 
         val oldHeaders = listOf(
             "HOW THINGS WORK", "HOW YOU ACT", "WHERE YOU ARE", "WHAT YOU SEE", "SINCE YOU LAST REMEMBERED",
@@ -328,8 +328,8 @@ class Phase2ARoundTest {
         assertTrue(seed.text.contains("Right now"))
         assertTrue(seed.text.contains("You wrote down (other residents cannot read this)"))
         assertTrue(compression.text.contains("Since you last remembered"))
-        assertTrue(looked.contains("Where you are"))
-        assertTrue(looked.contains("What you see"))
+        assertTrue(perception.contains("You are in a dry shelter"))
+        assertTrue("Perception has place, light, weather, and things", perception.lines().size >= 3)
         assertTrue(refuse.contains("You have too much energy to rest."))
         assertTrue(update.startsWith("Result\n"))
         assertTrue("Update has Alerts header when alert exists", alertUpdate.contains("\n\nAlerts\n- Your stomach feels empty."))
@@ -371,11 +371,11 @@ class Phase2ARoundTest {
         assertEquals("Second consecutive refusal advances 15 minutes", 15, second.timeAdvancedMinutes)
         assertEquals(state.slot + 1, second.state.slot)
         assertEquals("You have too much energy to rest.", second.state.resident.pendingResult)
-        assertEquals(
+        assertTrue(
             "First-person update carries the plain refusal",
-            "Result\nI have too much energy to rest.",
-            session.updates.first(),
+            session.updates.first().startsWith("Result\nI have too much energy to rest."),
         )
+        assertTrue("Awake first-person update includes perception", session.updates.first().contains("\n\nPerception\n"))
         state = second.state
 
         // Round 3: the next update repeats the refusal in first person; do_nothing applies.
@@ -384,14 +384,22 @@ class Phase2ARoundTest {
         val third = run(state, session, attempted - 1, journals)
         assertFalse(third.failed)
         completed += 1
-        assertEquals("Result\nI have too much energy to rest.", session.updates.last())
+        assertTrue(session.updates.last().startsWith("Result\nI have too much energy to rest."))
         state = third.state
 
         // Round 4: compression journal turn in a TEST world, still first person.
         state = state.copy(
             resident = state.resident.copy(energy = 40, pendingCompression = true),
         )
-        session.reply = callReply(journalText, ActionCall("write_journal", mapOf("entry" to journalText)))
+        session.reply = ModelTurnReply(
+            calls = emptyList(),
+            text = journalText,
+            thought = "scripted thinking",
+            finishReason = "STOP",
+            rawText = journalText,
+            thinkingTokens = 64,
+            outputTokens = 16,
+        )
         attempted += 1
         val journalOutcome = run(state, session, attempted - 1, journals)
         assertFalse(journalOutcome.failed)
@@ -402,13 +410,13 @@ class Phase2ARoundTest {
         val compression = session.startsByTurn.last().second
         assertEquals(FrameKind.COMPRESSION, compression.kind)
         assertEquals("I am awake.", compression.triggerText)
-        assertTrue(compression.text.contains("\nWhat happened, and what do I want to remember?\n"))
+        assertTrue(compression.text.endsWith("\n\nwrite something"))
         assertFalse(compression.text.contains("What happened, and what do you want to remember?"))
         assertTrue(compression.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         state = journalOutcome.state
 
         // Round 5: the post-journal seed frame returns the entry marked as past.
-        session.reply = callReply("I look around.", ActionCall("look_around", emptyMap()))
+        session.reply = callReply("I check how I feel.", ActionCall("check_body", emptyMap()))
         attempted += 1
         val afterJournal = run(state, session, attempted - 1, journals)
         assertFalse(afterJournal.failed)
@@ -455,7 +463,7 @@ class Phase2ARoundTest {
             appendLine("PHASE 2A FOLLOW-UP ROUND - SCRIPTED FIRST-PERSON TEST WORLD SAMPLE")
             appendLine("World: test_village | kind TEST | seed 11 | resident name Nova | update voice FIRST_PERSON | action format NATIVE_TOOL_CALLS")
             appendLine("Body: default thresholds (tired 50, heavy 28, very heavy 10, spent 0; rest/sleep refused above energy 50)")
-            appendLine("Script: rest (energy 100, refused) -> rest (energy 100, refused, 15 min) -> do_nothing -> write_journal (compression) -> look_around (post-journal seed) -> rest (energy 40, applied)")
+            appendLine("Script: rest (energy 100, refused) -> rest (energy 100, refused, 15 min) -> do_nothing -> journal plain text (compression) -> check_body (post-journal seed) -> rest (energy 40, applied)")
             appendLine("Rounds: attempted $attempted | completed $completed | failed $failed | journal entries ${journals.size}")
             appendLine()
             appendLine("REST REFUSAL ABOVE 50")

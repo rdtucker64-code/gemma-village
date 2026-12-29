@@ -41,7 +41,7 @@ data class BenchTool(
 object BenchTools {
     private val NAMES_USED = listOf(
         "walk_to", "take", "eat", "rest", "sleep", "write_journal",
-        "look_around", "check_body", "check_pack", "examine",
+        "check_body", "check_pack", "examine",
     )
 
     val ALL: List<BenchTool> = NAMES_USED.map { name ->
@@ -136,7 +136,7 @@ object BenchCases {
         act("journal-03", BenchCategory.JOURNAL, "Evening. Write your journal for the day.", "write_journal", "entry" to ANY_TEXT),
 
         // CHECK (4)
-        act("check-01", BenchCategory.CHECK, "You just woke up. Look around.", "look_around"),
+        act("check-01", BenchCategory.CHECK, "You just woke up. Check your own energy and hunger.", "check_body"),
         act("check-02", BenchCategory.CHECK, "Check your own energy and hunger.", "check_body"),
         act("check-03", BenchCategory.CHECK, "Check what you carry.", "check_pack"),
         act("check-04", BenchCategory.CHECK, "Examine the berry bush berry_bush_1 at (12,8).", "examine", "target" to "berry_bush_1"),

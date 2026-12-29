@@ -2,6 +2,7 @@ package com.gemmavillage.core.prompt
 
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.PromptConfig
+import com.gemmavillage.core.config.PromptSection
 import com.gemmavillage.core.world.BodySensations
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.PlaceText
@@ -35,6 +36,16 @@ data class PromptHistoryEntry(
 )
 
 enum class FrameKind { SEED, COMPRESSION }
+
+/** Built-in text for each prompt builder section before an edit or include toggle. */
+data class PromptSectionDefaults(
+    val name: String,
+    val worldRules: String,
+    val energy: String,
+    val hunger: String,
+    val journalPrompt: String,
+    val autonomy: String,
+)
 
 /** The one-time system instruction for a persistent conversation window. */
 data class ConversationFrame(
@@ -96,7 +107,8 @@ object ResidentPrompts {
     const val RULES_HEADER = "How things work"
     const val ACTION_HEADER = "How you act"
     const val FUZZY_JOURNAL_LINE = "Write your journal entry in plain words in your reply."
-    const val FUZZY_VERBS_LINE = "look, check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing"
+    const val FUZZY_VERBS_LINE = "check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing"
+    const val PERCEPTION_HEADER = "Perception"
 
     /**
      * Plain-words action frame for fuzzy mode. No schemas, no JSON, no function language, and no
@@ -108,7 +120,7 @@ object ResidentPrompts {
             appendLine(ACTION_HEADER)
             appendLine("You act by writing what you do in plain words at the start of your reply.")
             appendLine("You can write: $words.")
-            appendLine("On a journal turn, write journal: your reply is your journal entry, in plain words.")
+            appendLine("On a journal turn, your whole reply is your journal entry, in plain words.")
             appendLine("For a walk, name the place. For a take, name the thing and how many. For food, name what you eat. For examine, name a thing. For combine, name two things. For place, name the thing and where.")
             appendLine("If you write something that cannot be done here, nothing happens.")
         }.trimEnd()
@@ -121,7 +133,70 @@ object ResidentPrompts {
     const val RESULT_HEADER = "Result"
     const val SENSATION_HEADER = "Sensation"
 
-    /** Seed frame: name + rules + own journal + current activity + any active threshold alerts. */
+    /** Built-in section text shown in the editor and used when a section text is blank. */
+    fun promptSectionDefaults(
+        state: WorldState,
+        format: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
+        voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
+    ): PromptSectionDefaults {
+        val prompts = state.config.prompts.normalized()
+        val protected = setOf(prompts.honestyLine())
+        val rules = ResidentVoice.frameRules(baseRuleLines(state, format, prompts), voice, protected).joinToString("\n")
+        val energy = ResidentVoice.frameRules(energyRuleLines(state), voice, protected).joinToString("\n")
+        val hunger = ResidentVoice.frameRules(hungerRuleLines(state), voice, protected).joinToString("\n")
+        return PromptSectionDefaults(
+            name = ResidentVoice.frameText("Your name is ${WorldGenerator.residentName(state)}.", voice),
+            worldRules = rules,
+            energy = energy,
+            hunger = hunger,
+            journalPrompt = ResidentVoice.frameText(PromptConfig.DEFAULT_JOURNAL_PROMPT, voice),
+            autonomy = ResidentVoice.frameText(PromptConfig.DEFAULT_AUTONOMY_LINE, voice),
+        )
+    }
+
+    private fun renderSection(
+        state: WorldState,
+        prompts: PromptConfig,
+        section: PromptSection,
+        defaultText: String,
+        voice: ResidentUpdateVoice,
+        isRules: Boolean = false,
+        isName: Boolean = false,
+    ): String? {
+        if (!section.included) return null
+        val custom = section.text.trim()
+        if (custom.isEmpty()) return defaultText
+        val text = if (isName) custom.replace("{name}", WorldGenerator.residentName(state)) else custom
+        return if (isRules) {
+            ResidentVoice.frameRules(text.lines(), voice, setOf(prompts.honestyLine())).joinToString("\n")
+        } else {
+            ResidentVoice.frameRules(text.lines(), voice, setOf(prompts.honestyLine())).joinToString("\n")
+        }
+    }
+
+    private fun appendSectionLayers(
+        layers: LinkedHashMap<String, String>,
+        state: WorldState,
+        prompts: PromptConfig,
+        defaults: PromptSectionDefaults,
+        voice: ResidentUpdateVoice,
+        overflows: MutableList<String>,
+    ) {
+        val sections = prompts.sections.normalized()
+        renderSection(state, prompts, sections.name, defaults.name, voice, isName = true)?.let { layers["identity"] = it }
+        renderSection(state, prompts, sections.worldRules, defaults.worldRules, voice, isRules = true)?.let { value ->
+            layers["rules"] = mandatoryLayer(RULES_HEADER, value.lines(), PromptBudget.RULES_TOKENS, "rules", overflows)
+        }
+        renderSection(state, prompts, sections.energy, defaults.energy, voice)?.let { layers["energy"] = it }
+        renderSection(state, prompts, sections.hunger, defaults.hunger, voice)?.let { layers["hunger"] = it }
+    }
+
+    private fun perceptionLayer(state: WorldState, voice: ResidentUpdateVoice): String {
+        val lines = WorldRules.ambientPerceptionLines(state).map { ResidentVoice.frameText(it, voice) }
+        return (listOf(PERCEPTION_HEADER) + lines.map { "- $it" }).joinToString("\n")
+    }
+
+    /** Seed frame: name, rules, energy, hunger, journal prompt, autonomy, memory, state, perception, alerts. */
     fun buildSeedFrame(
         state: WorldState,
         ownJournal: List<JournalEntry>,
@@ -156,22 +231,18 @@ object ResidentPrompts {
                 triggerText = trigger,
             )
         }
-        val identity = ResidentVoice.frameText("Your name is ${WorldGenerator.residentName(state)}.", voice)
-        val rules = mandatoryLayer(
-            RULES_HEADER,
-            ResidentVoice.frameRules(ruleLines(state, format, prompts), voice, setOf(prompts.honestyLine())),
-            PromptBudget.RULES_TOKENS,
-            "rules",
-            overflows,
-        )
+        val defaults = promptSectionDefaults(state, format, voice)
         val journal = selectJournalLayer(state, ownJournal, overflows, voice)
         val stateText = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
         val alerts = alertsLayer(state, voice)
         val layers = LinkedHashMap<String, String>()
-        layers["identity"] = identity
-        layers["rules"] = rules
+        appendSectionLayers(layers, state, prompts, defaults, voice, overflows)
+        val sections = prompts.sections.normalized()
+        renderSection(state, prompts, sections.journalPrompt, defaults.journalPrompt, voice)?.let { layers["journal_prompt"] = it }
+        renderSection(state, prompts, sections.autonomy, defaults.autonomy, voice)?.let { layers["autonomy"] = it }
         layers["journal"] = journal
         layers["state"] = stateText
+        if (!state.resident.asleep) layers["perception"] = perceptionLayer(state, voice)
         layers["alerts"] = alerts
         if (format == ResidentActionFormat.FUZZY_TEXT) {
             layers["action"] = ResidentVoice.frameText(fuzzyActionLayer(prompts.effectiveActionVerbs()), voice)
@@ -191,7 +262,7 @@ object ResidentPrompts {
         )
     }
 
-    /** Environment update: only the result of the last reply and new threshold alerts. */
+    /** Environment update: last result, ambient perception on awake turns, and new alerts. */
     fun buildEnvironmentUpdate(
         state: WorldState,
         voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
@@ -205,6 +276,7 @@ object ResidentPrompts {
             .map { ResidentVoice.residentText(it, voice, recorded) }
         val layers = LinkedHashMap<String, String>()
         layers["result"] = if (result.isEmpty()) "$RESULT_HEADER\n(none)" else "$RESULT_HEADER\n$result"
+        if (!state.resident.asleep) layers["perception"] = perceptionLayer(state, voice)
         layers["alerts"] = if (alerts.isEmpty()) "" else (listOf(ALERTS_HEADER) + alerts.map { "- $it" }).joinToString("\n")
         val text = layers.values.filter { it.isNotBlank() }.joinToString("\n\n")
         return EnvironmentUpdate(
@@ -216,7 +288,7 @@ object ResidentPrompts {
         )
     }
 
-    /** Compression frame: fresh system frame with detail since last compression and exact question. */
+    /** Compression frame: fresh system frame with detail since last compression and bare plain-text prompt. */
     fun buildCompressionFrame(
         state: WorldState,
         ownJournal: List<JournalEntry>,
@@ -226,13 +298,7 @@ object ResidentPrompts {
     ): ConversationFrame {
         val overflows = ArrayList<String>()
         val prompts = state.config.prompts.normalized()
-        val rules = mandatoryLayer(
-            RULES_HEADER,
-            ResidentVoice.frameRules(ruleLines(state, format, prompts), voice, setOf(prompts.honestyLine())),
-            PromptBudget.RULES_TOKENS,
-            "rules",
-            overflows,
-        )
+        val defaults = promptSectionDefaults(state, format, voice)
         val journal = selectJournalLayer(state, ownJournal, overflows, voice)
         val eventLines = eventsLines(state, history, voice)
         val eventsHeader = ResidentVoice.frameText(EVENTS_HEADER, voice)
@@ -241,20 +307,27 @@ object ResidentPrompts {
         val stateText = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
         val alerts = alertsLayer(state, voice)
         val layers = LinkedHashMap<String, String>()
-        layers["rules"] = rules
+        appendSectionLayers(layers, state, prompts, defaults, voice, overflows)
+        val sections = prompts.sections.normalized()
+        renderSection(state, prompts, sections.autonomy, defaults.autonomy, voice)?.let { layers["autonomy"] = it }
         layers["journal"] = journal
         layers["events"] = events
         layers["state"] = stateText
         layers["alerts"] = alerts
-        val question = prompts.journalQuestion.trim().ifEmpty { ResidentVoice.journalQuestion(voice) }
+        val journalSection = sections.journalPrompt
+        val question = if (!journalSection.included) {
+            ""
+        } else {
+            journalSection.text.trim().ifEmpty {
+                prompts.journalQuestion.trim().ifEmpty { PromptConfig.DEFAULT_JOURNAL_TEXT }
+            }
+        }
         val text = buildString {
-            appendLine(compose(layers, callLine = false))
-            appendLine()
-            appendLine(question)
-            if (format == ResidentActionFormat.FUZZY_TEXT) {
-                append(ResidentVoice.frameText(FUZZY_JOURNAL_LINE, voice))
-            } else {
-                append(prompts.orderLineOrDefault())
+            append(compose(layers, callLine = false))
+            if (question.isNotEmpty()) {
+                appendLine()
+                appendLine()
+                append(question)
             }
         }
         return ConversationFrame(
@@ -285,23 +358,11 @@ object ResidentPrompts {
         return out
     }
 
-    /** Rules: descriptive facts only, no clock numbers, no numeric body floors, no goals/advice. */
-    private fun ruleLines(state: WorldState, format: ResidentActionFormat, prompts: PromptConfig): List<String> {
-        val toggles = state.config.body
+    /** World rules: descriptive facts only, no clock numbers, no numeric body floors, no goals/advice. */
+    private fun baseRuleLines(state: WorldState, format: ResidentActionFormat, prompts: PromptConfig): List<String> {
         val rules = ArrayList<String>()
         rules += "Time passes because you act. Each action takes a while."
-        rules += "Looking around, checking your body, checking your pack, or examining something takes no time unless repeated back-to-back."
-        if (toggles.energyEnabled) {
-            rules += "Effort uses energy. Walking costs more over distance; taking, eating, combining, placing, and putting things in the ground cost a little; resting restores a little. At zero energy those actions fail."
-            rules += "Rest restores a little and then no more until you sleep. Rest and sleep work only when energy is low; when energy is high the body will not settle. Sleep is a long rest, and a rest when energy is spent becomes a long rest. Sleeping restores energy."
-        } else {
-            rules += "Energy does not change here."
-        }
-        if (toggles.hungerEnabled) {
-            rules += "Hunger grows while you are awake. Eating food eases it."
-        } else {
-            rules += "Hunger stays fixed here."
-        }
+        rules += "Checking your body, checking your pack, or examining something takes no time unless repeated back-to-back."
         val rainWord = state.config.phenomena.labelFor(com.gemmavillage.core.config.Phenomenon.RAIN)
             .replaceFirstChar { it.uppercase() }
         rules += "$rainWord makes walking and taking harder."
@@ -312,6 +373,25 @@ object ResidentPrompts {
         }
         rules += prompts.honestyLine()
         return rules
+    }
+
+    private fun energyRuleLines(state: WorldState): List<String> {
+        return if (state.config.body.energyEnabled) {
+            listOf(
+                "Effort uses energy. Walking costs more over distance; taking, eating, combining, placing, and putting things in the ground cost a little; resting restores a little. At zero energy those actions fail.",
+                "Rest restores a little and then no more until you sleep. Rest and sleep work only when energy is low; when energy is high the body will not settle. Sleep is a long rest, and a rest when energy is spent becomes a long rest. Sleeping restores energy.",
+            )
+        } else {
+            listOf("Energy does not change here.")
+        }
+    }
+
+    private fun hungerRuleLines(state: WorldState): List<String> {
+        return if (state.config.body.hungerEnabled) {
+            listOf("Hunger grows while you are awake. Eating food eases it.")
+        } else {
+            listOf("Hunger stays fixed here.")
+        }
     }
 
     private fun recordedName(state: WorldState): String = state.resident.name.trim()

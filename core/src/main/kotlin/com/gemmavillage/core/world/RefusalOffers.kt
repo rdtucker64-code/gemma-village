@@ -92,13 +92,18 @@ object RefusalOffers {
 
     fun textDeclines(text: String): Boolean = firstWord(text) in NO_WORDS
 
-    fun decide(offer: RefusalOffer, calls: List<ActionCall>, text: String): OfferDecision {
+    fun decide(
+        offer: RefusalOffer,
+        calls: List<ActionCall>,
+        text: String,
+        state: WorldState? = null,
+    ): OfferDecision {
         val call = calls.firstOrNull()
         if (textDeclines(text)) {
             return OfferDecision(declined = true, declineNoAction = call == null)
         }
         if (call != null) {
-            return if (call.tool == expectedTool(offer)) {
+            return if (callMatchesOffer(offer, call, state)) {
                 OfferDecision(accepted = true)
             } else {
                 OfferDecision(declined = true)
@@ -106,6 +111,45 @@ object RefusalOffers {
         }
         if (textAgrees(offer, text)) return OfferDecision(accepted = true)
         return OfferDecision()
+    }
+
+    /** True when the call uses the expected tool and the same offered target. */
+    fun callMatchesOffer(offer: RefusalOffer, call: ActionCall, state: WorldState? = null): Boolean {
+        if (call.tool != expectedTool(offer)) return false
+        if (offer.kind == RefusalOfferKind.DO_NOTHING) return true
+        val raw = call.arguments["target"]?.trim().orEmpty()
+        if (raw.isEmpty()) return false
+        if (state == null) {
+            // Parse-only fallback: compare plain names when no world state is supplied.
+            val offered = offer.targetId.ifBlank { offer.target }.trim().lowercase(Locale.US)
+            val given = raw.lowercase(Locale.US)
+            return offered.isNotEmpty() && (given == offered || given == offer.target.trim().lowercase(Locale.US))
+        }
+        val offeredId = resolveOfferTargetId(state, offer) ?: return false
+        val givenId = resolveTargetId(state, raw) ?: return false
+        return offeredId == givenId
+    }
+
+    private fun resolveOfferTargetId(state: WorldState, offer: RefusalOffer): String? {
+        if (offer.targetId.isNotBlank()) {
+            val ref = targetById(state, offer.targetId)
+            if (ref != null) return ref.id
+        }
+        if (offer.target.isNotBlank()) return resolveTargetId(state, offer.target)
+        return null
+    }
+
+    private fun resolveTargetId(state: WorldState, raw: String): String? {
+        targetById(state, raw)?.let { return it.id }
+        return ThingResolver.find(state, raw)?.id
+    }
+
+    private fun targetById(state: WorldState, raw: String): ThingRef? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        state.nodes.firstOrNull { it.id.equals(clean, ignoreCase = true) }?.let { return ThingRef(node = it) }
+        state.placed.firstOrNull { it.id.equals(clean, ignoreCase = true) }?.let { return ThingRef(placed = it) }
+        return null
     }
 
     /** Run the offered alternative and return its honest confirmation text. */
@@ -143,19 +187,10 @@ object RefusalOffers {
     }
 
     private fun targetDistance(state: WorldState, offer: RefusalOffer): Int? {
-        if (offer.targetId.isNotBlank()) {
-            state.nodes.firstOrNull { it.id == offer.targetId }?.let { node ->
-                return max(abs(node.x - state.resident.x), abs(node.y - state.resident.y))
-            }
-            state.placed.firstOrNull { it.id == offer.targetId }?.let { placed ->
-                return max(abs(placed.x - state.resident.x), abs(placed.y - state.resident.y))
-            }
-        }
-        if (offer.target.isNotBlank()) {
-            val ref = ThingResolver.find(state, offer.target) ?: return null
-            return max(abs(ref.x - state.resident.x), abs(ref.y - state.resident.y))
-        }
-        return null
+        val ref = (if (offer.targetId.isNotBlank()) targetById(state, offer.targetId) else null)
+            ?: (if (offer.target.isNotBlank()) ThingResolver.find(state, offer.target) else null)
+        if (ref == null) return null
+        return max(abs(ref.x - state.resident.x), abs(ref.y - state.resident.y))
     }
 
     private fun walkConfirmation(
