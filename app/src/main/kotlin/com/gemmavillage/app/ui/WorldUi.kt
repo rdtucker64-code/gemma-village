@@ -96,7 +96,6 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private data class PromptPreviewData(
-    val defaultSeedText: String,
     val residentName: String,
     val sectionDefaults: PromptSectionDefaults,
     val assembledPrompt: String,
@@ -489,63 +488,42 @@ private fun WorldSetupCard(
                 expanded = promptExpanded,
                 onToggle = { promptExpanded = !promptExpanded },
             ) {
-                // Real default seed frame for the current creation values and seed, so the
-                // preview shows the exact text the generated frame will use.
+                // Live preview = exact runtime assembled seed prompt for the current creation values.
                 val promptPreview = remember(
                     seedText, worldConfig, bodyConfig, resolvedResidentName, actionFormat, updateVoice, promptConfig,
                 ) {
                     runCatching {
                         val seed = seedText.toLongOrNull() ?: 1L
-                        fun create(config: PromptConfig): WorldState = WorldGenerator.create(
+                        val previewState = WorldGenerator.create(
                             "test_village",
                             WorldKind.TEST,
                             seed,
-                            worldConfig.withPrompts(config),
+                            worldConfig.withPrompts(promptConfig),
                             bodyConfig,
                             resolvedResidentName,
                         )
-                        val previewState = create(promptConfig)
-                        val bareState = create(promptConfig.copy(seedFrameOverride = ""))
                         val assembled = ResidentPrompts.buildSeedFrame(
                             previewState,
                             emptyList(),
                             actionFormat,
                             updateVoice,
                         ).text
-                        val defaultSeed = ResidentPrompts.buildSeedFrame(
-                            bareState,
-                            emptyList(),
-                            actionFormat,
-                            updateVoice,
-                        ).text
                         PromptPreviewData(
-                            defaultSeedText = defaultSeed,
-                            residentName = WorldGenerator.residentName(previewState),
+                            residentName = previewState.resident.name.trim(),
                             sectionDefaults = ResidentPrompts.promptSectionDefaults(previewState, actionFormat, updateVoice),
                             assembledPrompt = assembled,
                         )
                     }.getOrNull()
                 }
                 val promptData = promptPreview ?: PromptPreviewData(
-                    defaultSeedText = "",
-                    residentName = resolvedResidentName.orEmpty(),
+                    residentName = resolvedResidentName.orEmpty().trim(),
                     sectionDefaults = PromptSectionDefaults("", "", "", "", "", ""),
                     assembledPrompt = "",
                 )
-                val defaultTrigger = ResidentVoice.trigger(updateVoice, promptData.residentName).takeIf { it.isNotBlank() } ?: when (updateVoice) {
-                    ResidentUpdateVoice.NAME_ADDRESSED -> when (nameMode) {
-                        "BLANK" -> ResidentVoice.trigger(updateVoice, "")
-                        "CUSTOM" -> ResidentVoice.trigger(updateVoice, customName.trim().ifBlank { "Name" })
-                        else -> ResidentVoice.trigger(updateVoice, "Name")
-                    }
-                    else -> ResidentVoice.trigger(updateVoice, "")
-                }
                 AdvancedPromptPanel(
                     prompts = promptConfig,
                     voice = updateVoice,
                     residentName = promptData.residentName,
-                    defaultSeedFrameText = promptData.defaultSeedText,
-                    defaultTrigger = defaultTrigger,
                     sectionDefaults = promptData.sectionDefaults,
                     assembledPrompt = promptData.assembledPrompt,
                     enabled = canCreate,

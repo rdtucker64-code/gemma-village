@@ -328,7 +328,7 @@ class WorldGenConfigTest {
         )
         val config = WorldConfig.DEFAULT
             .withGeneration(gen)
-            .withPrompts(PromptConfig(orderLine = "Pick one now.", triggerText = "Wake up now."))
+            .withPrompts(PromptConfig(sections = com.gemmavillage.core.config.PromptSectionSettings(worldRules = com.gemmavillage.core.config.PromptSection("Custom rule."))))
         val body = BodyRuleConfig(startEnergy = 77, startHunger = 12, startHealth = 88, statNames = mapOf("energy" to "Vigor"))
         val state = WorldGenerator.create("roundtrip", WorldKind.TEST, 11L, config, body, residentName = "Nova").withNearbyBush()
         assertEquals("Nova", state.resident.name)
@@ -347,8 +347,7 @@ class WorldGenConfigTest {
         assertFalse(reopened.config.generation.depletionEnabled)
         assertEquals(ItemSize.LARGE, reopened.config.generation.sizeOf("berries"))
         assertEquals(SizeRules(12, 8, ItemSize.MEDIUM), reopened.config.generation.sizeRules)
-        assertEquals("Pick one now.", reopened.config.prompts.orderLine)
-        assertEquals("Wake up now.", reopened.config.prompts.triggerText)
+        assertEquals("Custom rule.", reopened.config.prompts.sections.worldRules.text)
         assertEquals("Vigor", reopened.body.statName("energy", "Energy"))
 
         // 2A behavior is unchanged: taking still depletes the node, and config stays intact.
@@ -365,7 +364,8 @@ class WorldGenConfigTest {
     fun blankAndCustomResidentNamesAreStoredAndBlankNameFallsBackForNameAddressedVoice() {
         val blank = WorldGenerator.create("blank", WorldKind.TEST, 7L, residentName = "")
         assertEquals("", blank.resident.name)
-        assertEquals("Your name is Calla.", ResidentPromptAssertions.identityLine(blank))
+        assertEquals("How things work", ResidentPromptAssertions.identityLine(blank))
+        assertFalse(com.gemmavillage.core.prompt.ResidentPrompts.buildSeedFrame(blank, emptyList()).text.contains("Your name is"))
         val triggerBlank = ResidentPromptAssertions.triggerLine(blank, ResidentUpdateVoice.NAME_ADDRESSED)
         assertEquals("You are awake.", triggerBlank)
         val custom = WorldGenerator.create("custom", WorldKind.TEST, 7L, residentName = "Nova")

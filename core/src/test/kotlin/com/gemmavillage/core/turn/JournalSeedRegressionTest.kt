@@ -117,7 +117,16 @@ class JournalSeedRegressionTest {
         for (override in overrideCases) {
             for (format in formats) {
                 for (voice in voices) {
-                    val prompts = if (override.template == null) PromptConfig() else PromptConfig(seedFrameOverride = override.template)
+                    val prompts = if (override.template == null) {
+                        PromptConfig()
+                    } else {
+                        PromptConfig(
+                            sections = com.gemmavillage.core.config.PromptSectionSettings(
+                                name = com.gemmavillage.core.config.PromptSection("Custom seed frame for {name}."),
+                                worldRules = com.gemmavillage.core.config.PromptSection(included = override.label != "append"),
+                            ),
+                        )
+                    }
                     val config = WorldConfig.DEFAULT.withPrompts(prompts)
                     var state = WorldGenerator.create("journal_seed_test", WorldKind.TEST, 7L, config)
                     val session = ScriptedSession()
@@ -194,15 +203,11 @@ class JournalSeedRegressionTest {
                     )
                     assertFalse("$tag seed frame still says (none)", seedText.contains("(none)"))
                     if (override.template != null) {
-                        assertTrue("$tag custom override text kept", seedText.contains("A custom seed frame for ${state.resident.name}."))
-                        assertFalse("$tag no literal placeholder left", seedText.contains("{journal}"))
+                        assertTrue("$tag custom name section kept", seedText.contains("Custom seed frame for ${state.resident.name}."))
                         if (override.label == "append") {
-                            assertTrue(
-                                "$tag journal is appended after override",
-                                seedText.endsWith("${ResidentPrompts.EARLIER_WROTE_MARKER}\n- $entryText"),
-                            )
+                            assertFalse("$tag worldRules toggled off omits How things work", seedText.contains("How things work"))
                         } else {
-                            assertTrue("$tag placeholder replaced inside override", seedText.indexOf(entryText) < seedText.indexOf("End of custom frame."))
+                            assertTrue("$tag worldRules toggled on keeps How things work", seedText.contains("How things work"))
                         }
                     } else {
                         assertTrue("$tag default seed keeps rules", seedText.contains("How things work"))
@@ -238,12 +243,18 @@ class JournalSeedRegressionTest {
     }
 
     @Test
-    fun customOverrideKeepsNewestTwoAndPlaceRelevantOlderEntries() {
+    fun customSectionsKeepNewestTwoAndPlaceRelevantOlderEntries() {
         val state = WorldGenerator.create(
             "journal_selection_test",
             WorldKind.TEST,
             7L,
-            WorldConfig.DEFAULT.withPrompts(PromptConfig(seedFrameOverride = "Custom frame for {name}.")),
+            WorldConfig.DEFAULT.withPrompts(
+                PromptConfig(
+                    sections = com.gemmavillage.core.config.PromptSectionSettings(
+                        name = com.gemmavillage.core.config.PromptSection("Custom frame for {name}."),
+                    ),
+                ),
+            ),
         )
         val fill = "x".repeat(1000)
         val own = listOf(
@@ -255,7 +266,7 @@ class JournalSeedRegressionTest {
             journalFor(state, "OTHER_WORLD_SECRET").copy(id = "other_world", worldId = "other_world"),
         )
         val frame = ResidentPrompts.buildSeedFrame(state, own)
-        assertTrue("Override text kept", frame.text.startsWith("Custom frame for ${state.resident.name}."))
+        assertTrue("Custom name section kept", frame.text.startsWith("Custom frame for ${state.resident.name}."))
         assertTrue("Same-place older entry kept", frame.text.contains("SAME_PLACE_ENTRY"))
         assertTrue("Newest entry kept", frame.text.contains("RECENT_ONE"))
         assertTrue("Second newest entry kept", frame.text.contains("RECENT_TWO"))
@@ -272,36 +283,34 @@ class JournalSeedRegressionTest {
     }
 
     @Test
-    fun journalPlaceholderIsReplacedInPlaceAndAbsentPlaceholderAppendsAfterOverride() {
+    fun journalLayerPersistsEvenWhenOptionalSectionsAreToggledOff() {
         val entryText = "A remembered afternoon by the dry shelter."
-        val base = WorldGenerator.create("journal_placeholder_test", WorldKind.TEST, 7L)
+        val base = WorldGenerator.create("journal_section_test", WorldKind.TEST, 7L)
         val entry = journalFor(base, entryText)
 
-        val placeholderState = WorldGenerator.create(
-            "journal_placeholder_test",
+        val minimalState = WorldGenerator.create(
+            "journal_section_test",
             WorldKind.TEST,
             7L,
-            WorldConfig.DEFAULT.withPrompts(PromptConfig(seedFrameOverride = "Start {name}.\n{journal}\nFinish.")),
+            WorldConfig.DEFAULT.withPrompts(
+                PromptConfig(
+                    sections = com.gemmavillage.core.config.PromptSectionSettings(
+                        name = com.gemmavillage.core.config.PromptSection(included = false),
+                        worldRules = com.gemmavillage.core.config.PromptSection(included = false),
+                        energy = com.gemmavillage.core.config.PromptSection(included = false),
+                        hunger = com.gemmavillage.core.config.PromptSection(included = false),
+                        journalPrompt = com.gemmavillage.core.config.PromptSection(included = false),
+                        autonomy = com.gemmavillage.core.config.PromptSection(included = false),
+                    ),
+                ),
+            ),
         )
-        val withPlaceholder = ResidentPrompts.buildSeedFrame(placeholderState, listOf(entry))
-        assertTrue(withPlaceholder.text.startsWith("Start ${placeholderState.resident.name}.\n"))
-        assertTrue(withPlaceholder.text.contains("${ResidentPrompts.EARLIER_WROTE_MARKER}\n- $entryText"))
-        assertTrue(withPlaceholder.text.endsWith("Finish."))
-        assertFalse("Placeholder is gone", withPlaceholder.text.contains("{journal}"))
+        val frame = ResidentPrompts.buildSeedFrame(minimalState, listOf(entry))
+        assertTrue(frame.text.contains("${ResidentPrompts.EARLIER_WROTE_MARKER}\n- $entryText"))
         assertEquals(
-            "Placeholder inserts one journal block",
+            "Journal block appears once",
             1,
-            Regex(Regex.escape(ResidentPrompts.EARLIER_WROTE_MARKER)).findAll(withPlaceholder.text).count(),
+            Regex(Regex.escape(ResidentPrompts.EARLIER_WROTE_MARKER)).findAll(frame.text).count(),
         )
-
-        val appendState = WorldGenerator.create(
-            "journal_placeholder_test",
-            WorldKind.TEST,
-            7L,
-            WorldConfig.DEFAULT.withPrompts(PromptConfig(seedFrameOverride = "Just this custom frame.")),
-        )
-        val appended = ResidentPrompts.buildSeedFrame(appendState, listOf(entry))
-        assertTrue(appended.text.startsWith("Just this custom frame.\n\n"))
-        assertTrue(appended.text.endsWith("${ResidentPrompts.EARLIER_WROTE_MARKER}\n- $entryText"))
     }
 }

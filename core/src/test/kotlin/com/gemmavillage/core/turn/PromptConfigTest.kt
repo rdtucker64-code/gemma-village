@@ -25,49 +25,29 @@ class PromptConfigTest {
     )
 
     @Test
-    fun seedFrameOverrideReplacesTheSeedBodyAndUsesNamePlaceholder() {
-        val state = worldWithPrompts(PromptConfig(seedFrameOverride = "Awake again, {name}.\nWait."))
-        val frame = ResidentPrompts.buildSeedFrame(state, emptyList())
-        assertEquals(
-            "Awake again, Calla.\nWait.\n\nYou wrote down (other residents cannot read this)\n(none)",
-            frame.text,
-        )
-        assertEquals("You are awake.", frame.triggerText)
-        // Compression frame is not replaced by the seed override.
-        val compression = ResidentPrompts.buildCompressionFrame(state, emptyList())
-        assertTrue(compression.text.contains("How things work"))
-        assertEquals("You are awake.", compression.triggerText)
-    }
-
-    @Test
-    fun editableOrderLineQuestionHonestyLineAndTriggerApplyToFrames() {
+    fun promptSectionsBuildSeedAndCompressionFramesWithoutLegacyOverrides() {
         val prompts = PromptConfig(
-            orderLine = "Pick one now.",
-            journalQuestion = "What stays with you?",
-            journalHonestyLine = "No one but you can read this journal.",
-            triggerText = "Wake up now.",
+            sections = com.gemmavillage.core.config.PromptSectionSettings(
+                name = com.gemmavillage.core.config.PromptSection("Awake again, {name}."),
+                worldRules = com.gemmavillage.core.config.PromptSection("No one but you can read this journal."),
+                journalPrompt = com.gemmavillage.core.config.PromptSection("What stays with you?"),
+            ),
         )
         val state = worldWithPrompts(prompts)
         val seed = ResidentPrompts.buildSeedFrame(state, emptyList())
-        assertEquals("Wake up now.", seed.triggerText)
-        assertTrue(seed.text.endsWith("Pick one now."))
+        assertTrue(seed.text.startsWith("Awake again, Calla."))
         assertTrue(seed.text.contains("No one but you can read this journal."))
-        assertFalse(seed.text.contains(PromptConfig.DEFAULT_HONESTY_LINE))
+        assertTrue(seed.text.endsWith(PromptConfig.DEFAULT_ORDER_LINE))
+        assertEquals("You are awake.", seed.triggerText)
 
         val compression = ResidentPrompts.buildCompressionFrame(state, emptyList())
         assertTrue(compression.text.endsWith("\n\nWhat stays with you?"))
-        assertFalse("Compression is plain text and never appends the native order line", compression.text.contains("Pick one now."))
-        assertEquals("Wake up now.", compression.triggerText)
+        assertEquals("You are awake.", compression.triggerText)
 
-        // First person transforms the frame but keeps the custom honesty line exact and uses custom question verbatim.
         val firstSeed = ResidentPrompts.buildSeedFrame(state, emptyList(), ResidentActionFormat.NATIVE_TOOL_CALLS, ResidentUpdateVoice.FIRST_PERSON)
-        assertTrue(firstSeed.text.startsWith("My name is Calla."))
-        assertTrue(firstSeed.text.contains("No one but you can read this journal."))
-        assertEquals("Wake up now.", firstSeed.triggerText)
+        assertEquals("I am awake.", firstSeed.triggerText)
         val firstCompression = ResidentPrompts.buildCompressionFrame(state, emptyList(), format = ResidentActionFormat.NATIVE_TOOL_CALLS, voice = ResidentUpdateVoice.FIRST_PERSON)
         assertTrue(firstCompression.text.endsWith("\n\nWhat stays with you?"))
-        assertFalse(firstCompression.text.contains("Pick one now."))
-        assertTrue(firstCompression.text.contains("No one but you can read this journal."))
     }
 
     @Test
@@ -166,11 +146,10 @@ class PromptConfigTest {
     @Test
     fun promptConfigRoundTripsFiltersUnknownVerbsAndResetsToFactory() {
         val custom = PromptConfig(
-            seedFrameOverride = "Custom {name}",
-            orderLine = "Do one thing.",
-            journalQuestion = "What matters?",
-            journalHonestyLine = "Private journal line.",
-            triggerText = "Hello again.",
+            sections = com.gemmavillage.core.config.PromptSectionSettings(
+                name = com.gemmavillage.core.config.PromptSection("Custom {name}"),
+                worldRules = com.gemmavillage.core.config.PromptSection("Private journal line.", included = false),
+            ),
             offeredActionVerbs = listOf("check_body", "take", "bogus_verb"),
             offeredJournalVerbs = listOf("write_journal", "unknown"),
             hiddenVerbs = listOf("take", "unknown"),
@@ -182,15 +161,16 @@ class PromptConfigTest {
         val restored = PromptConfig.fromJsonOrFactory(normalized.toJson())
         assertEquals(normalized, restored)
         assertEquals(normalized, PromptConfig.fromJsonOrFactory(normalized.toJson()).normalized())
-        assertEquals("Custom Calla", restored.seedOverrideText("Calla"))
-        assertTrue(restored.summary().contains("custom override"))
+        assertEquals("Custom {name}", restored.sections.name.text)
+        assertFalse(restored.sections.worldRules.included)
+        assertTrue(restored.summary().contains("world=false"))
         assertTrue(restored.summary().contains("hidden verbs take"))
 
         // Factory reset returns every field to its default.
         val factory = normalized.factoryReset()
         assertEquals(PromptConfig(), factory)
-        assertEquals("", factory.seedFrameOverride)
-        assertEquals("", factory.triggerText)
+        assertTrue(factory.sections.worldRules.included)
+        assertEquals("", factory.sections.name.text)
         assertEquals(PromptConfig.DEFAULT_ACTION_VERBS, factory.offeredActionVerbs)
         assertEquals(PromptConfig.DEFAULT_JOURNAL_VERBS, factory.offeredJournalVerbs)
         assertTrue(factory.hiddenVerbs.isEmpty())

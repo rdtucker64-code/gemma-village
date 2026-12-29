@@ -139,13 +139,14 @@ object ResidentPrompts {
         format: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
         voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ): PromptSectionDefaults {
-        val prompts = state.config.prompts.normalized()
-        val protected = setOf(prompts.honestyLine())
-        val rules = ResidentVoice.frameRules(baseRuleLines(state, format, prompts), voice, protected).joinToString("\n")
+        val protected = setOf(PromptConfig.DEFAULT_HONESTY_LINE)
+        val rules = ResidentVoice.frameRules(baseRuleLines(state, format), voice, protected).joinToString("\n")
         val energy = ResidentVoice.frameRules(energyRuleLines(state), voice, protected).joinToString("\n")
         val hunger = ResidentVoice.frameRules(hungerRuleLines(state), voice, protected).joinToString("\n")
+        val recName = recordedName(state)
+        val nameDefault = if (recName.isEmpty()) "" else ResidentVoice.frameText("Your name is $recName.", voice)
         return PromptSectionDefaults(
-            name = ResidentVoice.frameText("Your name is ${WorldGenerator.residentName(state)}.", voice),
+            name = nameDefault,
             worldRules = rules,
             energy = energy,
             hunger = hunger,
@@ -156,22 +157,23 @@ object ResidentPrompts {
 
     private fun renderSection(
         state: WorldState,
-        prompts: PromptConfig,
         section: PromptSection,
         defaultText: String,
         voice: ResidentUpdateVoice,
-        isRules: Boolean = false,
         isName: Boolean = false,
     ): String? {
         if (!section.included) return null
-        val custom = section.text.trim()
-        if (custom.isEmpty()) return defaultText
-        val text = if (isName) custom.replace("{name}", WorldGenerator.residentName(state)) else custom
-        return if (isRules) {
-            ResidentVoice.frameRules(text.lines(), voice, setOf(prompts.honestyLine())).joinToString("\n")
-        } else {
-            ResidentVoice.frameRules(text.lines(), voice, setOf(prompts.honestyLine())).joinToString("\n")
+        if (isName) {
+            val recName = recordedName(state)
+            if (recName.isEmpty()) return null
+            val custom = section.text.trim()
+            if (custom.isEmpty()) return defaultText.takeIf { it.isNotBlank() }
+            val text = custom.replace("{name}", recName)
+            return ResidentVoice.frameRules(text.lines(), voice, setOf(PromptConfig.DEFAULT_HONESTY_LINE)).joinToString("\n")
         }
+        val custom = section.text.trim()
+        if (custom.isEmpty()) return defaultText.takeIf { it.isNotBlank() }
+        return ResidentVoice.frameRules(custom.lines(), voice, setOf(PromptConfig.DEFAULT_HONESTY_LINE)).joinToString("\n")
     }
 
     private fun appendSectionLayers(
@@ -183,12 +185,12 @@ object ResidentPrompts {
         overflows: MutableList<String>,
     ) {
         val sections = prompts.sections.normalized()
-        renderSection(state, prompts, sections.name, defaults.name, voice, isName = true)?.let { layers["identity"] = it }
-        renderSection(state, prompts, sections.worldRules, defaults.worldRules, voice, isRules = true)?.let { value ->
+        renderSection(state, sections.name, defaults.name, voice, isName = true)?.let { layers["identity"] = it }
+        renderSection(state, sections.worldRules, defaults.worldRules, voice)?.let { value ->
             layers["rules"] = mandatoryLayer(RULES_HEADER, value.lines(), PromptBudget.RULES_TOKENS, "rules", overflows)
         }
-        renderSection(state, prompts, sections.energy, defaults.energy, voice)?.let { layers["energy"] = it }
-        renderSection(state, prompts, sections.hunger, defaults.hunger, voice)?.let { layers["hunger"] = it }
+        renderSection(state, sections.energy, defaults.energy, voice)?.let { layers["energy"] = it }
+        renderSection(state, sections.hunger, defaults.hunger, voice)?.let { layers["hunger"] = it }
     }
 
     private fun perceptionLayer(state: WorldState, voice: ResidentUpdateVoice): String {
@@ -196,7 +198,7 @@ object ResidentPrompts {
         return (listOf(PERCEPTION_HEADER) + lines.map { "- $it" }).joinToString("\n")
     }
 
-    /** Seed frame: name, rules, energy, hunger, journal prompt, autonomy, memory, state, perception, alerts. */
+    /** Seed frame: prompt sections (sole source), memory, state, perception, alerts. */
     fun buildSeedFrame(
         state: WorldState,
         ownJournal: List<JournalEntry>,
@@ -205,32 +207,7 @@ object ResidentPrompts {
     ): ConversationFrame {
         val overflows = ArrayList<String>()
         val prompts = state.config.prompts.normalized()
-        val trigger = triggerText(state, voice, prompts)
-        val override = prompts.seedOverrideText(WorldGenerator.residentName(state))
-        if (override != null) {
-            // Prompt editing must never delete her memory: the journal layer is inserted at
-            // {journal} when present, otherwise appended after the custom override. Entries
-            // follow the same mechanical rule: newest two always, older by place then recency.
-            val journal = selectJournalLayer(state, ownJournal, overflows, voice)
-            val layers = LinkedHashMap<String, String>()
-            val text = if (override.contains("{journal}")) {
-                val rendered = override.replace("{journal}", journal)
-                layers["seed"] = rendered
-                rendered
-            } else {
-                layers["seed"] = override
-                layers["journal"] = journal
-                (override.trimEnd() + "\n\n" + journal).trimEnd()
-            }
-            return ConversationFrame(
-                kind = FrameKind.SEED,
-                text = text,
-                layerTokens = tokenMap(layers),
-                totalTokens = PromptBudget.estimate(text),
-                budgetOverflows = overflows.toList(),
-                triggerText = trigger,
-            )
-        }
+        val trigger = triggerText(state, voice)
         val defaults = promptSectionDefaults(state, format, voice)
         val journal = selectJournalLayer(state, ownJournal, overflows, voice)
         val stateText = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
@@ -238,8 +215,8 @@ object ResidentPrompts {
         val layers = LinkedHashMap<String, String>()
         appendSectionLayers(layers, state, prompts, defaults, voice, overflows)
         val sections = prompts.sections.normalized()
-        renderSection(state, prompts, sections.journalPrompt, defaults.journalPrompt, voice)?.let { layers["journal_prompt"] = it }
-        renderSection(state, prompts, sections.autonomy, defaults.autonomy, voice)?.let { layers["autonomy"] = it }
+        renderSection(state, sections.journalPrompt, defaults.journalPrompt, voice)?.let { layers["journal_prompt"] = it }
+        renderSection(state, sections.autonomy, defaults.autonomy, voice)?.let { layers["autonomy"] = it }
         layers["journal"] = journal
         layers["state"] = stateText
         if (!state.resident.asleep) layers["perception"] = perceptionLayer(state, voice)
@@ -250,7 +227,7 @@ object ResidentPrompts {
         val text = compose(
             layers,
             callLine = format == ResidentActionFormat.NATIVE_TOOL_CALLS,
-            orderLine = prompts.orderLineOrDefault(),
+            orderLine = CALL_TOOL_LINE,
         )
         return ConversationFrame(
             kind = FrameKind.SEED,
@@ -309,7 +286,7 @@ object ResidentPrompts {
         val layers = LinkedHashMap<String, String>()
         appendSectionLayers(layers, state, prompts, defaults, voice, overflows)
         val sections = prompts.sections.normalized()
-        renderSection(state, prompts, sections.autonomy, defaults.autonomy, voice)?.let { layers["autonomy"] = it }
+        renderSection(state, sections.autonomy, defaults.autonomy, voice)?.let { layers["autonomy"] = it }
         layers["journal"] = journal
         layers["events"] = events
         layers["state"] = stateText
@@ -318,9 +295,7 @@ object ResidentPrompts {
         val question = if (!journalSection.included) {
             ""
         } else {
-            journalSection.text.trim().ifEmpty {
-                prompts.journalQuestion.trim().ifEmpty { PromptConfig.DEFAULT_JOURNAL_TEXT }
-            }
+            journalSection.text.trim().ifEmpty { PromptConfig.DEFAULT_JOURNAL_TEXT }
         }
         val text = buildString {
             append(compose(layers, callLine = false))
@@ -336,12 +311,12 @@ object ResidentPrompts {
             layerTokens = tokenMap(layers),
             totalTokens = PromptBudget.estimate(text),
             budgetOverflows = overflows.toList(),
-            triggerText = triggerText(state, voice, prompts),
+            triggerText = triggerText(state, voice),
         )
     }
 
-    private fun triggerText(state: WorldState, voice: ResidentUpdateVoice, prompts: PromptConfig): String =
-        prompts.triggerText.trim().ifEmpty { ResidentVoice.trigger(voice, recordedName(state)) }
+    private fun triggerText(state: WorldState, voice: ResidentUpdateVoice): String =
+        ResidentVoice.trigger(voice, recordedName(state))
 
     private fun compose(layers: Map<String, String>, callLine: Boolean, orderLine: String = CALL_TOOL_LINE): String = buildString {
         for ((_, layer) in layers) {
@@ -359,7 +334,7 @@ object ResidentPrompts {
     }
 
     /** World rules: descriptive facts only, no clock numbers, no numeric body floors, no goals/advice. */
-    private fun baseRuleLines(state: WorldState, format: ResidentActionFormat, prompts: PromptConfig): List<String> {
+    private fun baseRuleLines(state: WorldState, format: ResidentActionFormat): List<String> {
         val rules = ArrayList<String>()
         rules += "Time passes because you act. Each action takes a while."
         rules += "Checking your body, checking your pack, or examining something takes no time unless repeated back-to-back."
@@ -371,7 +346,7 @@ object ResidentPrompts {
         } else {
             "Calling the same verb again continues an activity. Any other action ends it."
         }
-        rules += prompts.honestyLine()
+        rules += PromptConfig.DEFAULT_HONESTY_LINE
         return rules
     }
 

@@ -15,7 +15,13 @@ object PromptDefaultsStore {
 
     fun load(context: Context): PromptConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return PromptConfig.fromJsonOrFactory(prefs.getString(KEY, null))
+        val raw = prefs.getString(KEY, null) ?: return PromptConfig()
+        val migrated = PromptConfig.fromJsonOrFactory(raw)
+        val cleaned = migrated.toJson()
+        if (cleaned != raw) {
+            prefs.edit().putString(KEY, cleaned).apply()
+        }
+        return migrated
     }
 
     fun save(context: Context, prompts: PromptConfig) {

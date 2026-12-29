@@ -51,28 +51,17 @@ data class PromptPreset(
 )
 
 /**
- * Editable prompt text and offered verbs for one world, locked at creation and saved in the
- * world state. Blank text fields mean "use the built-in default". A custom prompt set can be
- * saved as the app's new creation default or reset to factory defaults.
+ * Editable prompt sections and offered verbs for one world, locked at creation and saved in the
+ * world state. Prompt sections are the sole source for the assembled seed and compression prompts.
+ * Blank section text follows the built-in default; toggling a section off removes it from both
+ * the live preview and the runtime prompt.
  *
- * Legacy editable fields stay readable so old saved defaults and snapshots still decode:
- * - seedFrameOverride: non-blank text replaces the generated seed frame body.
- * - orderLine: replaces "Choose a tool to use." in native frames.
- * - journalQuestion: legacy journal question fallback for the compression prompt.
- * - journalHonestyLine: replaces the honesty line in the rules section.
- * - triggerText: replaces the awake trigger (verbatim, all voices).
- * - offeredActionVerbs / offeredJournalVerbs: verbs offered per turn kind.
- * - hiddenVerbs: verbs removed from the offered action list.
- * - verbSetVersion: saved prompt schema marker. Pre-2B saved defaults lack it; migration
- *   adds Phase 2B action verbs unless the user explicitly hid them.
+ * Legacy saved defaults containing removed override keys (seedFrameOverride, orderLine,
+ * journalQuestion, journalHonestyLine, triggerText) are migrated on load by ignoring those keys
+ * while preserving all section values and verb settings.
  */
 @Serializable
 data class PromptConfig(
-    val seedFrameOverride: String = "",
-    val orderLine: String = "",
-    val journalQuestion: String = "",
-    val journalHonestyLine: String = "",
-    val triggerText: String = "",
     val offeredActionVerbs: List<String> = DEFAULT_ACTION_VERBS,
     val offeredJournalVerbs: List<String> = DEFAULT_JOURNAL_VERBS,
     val hiddenVerbs: List<String> = emptyList(),
@@ -122,16 +111,6 @@ data class PromptConfig(
 
     fun isHidden(verb: String): Boolean = verb in hiddenVerbs
 
-    fun honestyLine(): String = journalHonestyLine.trim().ifEmpty { DEFAULT_HONESTY_LINE }
-
-    fun orderLineOrDefault(): String = orderLine.trim().ifEmpty { DEFAULT_ORDER_LINE }
-
-    fun seedOverrideText(residentName: String): String? {
-        val raw = seedFrameOverride.trim()
-        if (raw.isEmpty()) return null
-        return raw.replace("{name}", residentName)
-    }
-
     /** Applies a preset's section text, include toggles, verb choices, and body toggles. */
     fun withPreset(preset: PromptPreset): PromptConfig = copy(
         sections = preset.sections.normalized(),
@@ -144,14 +123,9 @@ data class PromptConfig(
     fun toJson(): String = json.encodeToString(normalized())
 
     fun summary(): String =
-        "seed frame ${if (seedFrameOverride.isBlank()) "generated (default)" else "custom override"} | " +
-            "sections name=${sections.name.included} world=${sections.worldRules.included} " +
+        "sections name=${sections.name.included} world=${sections.worldRules.included} " +
             "energy=${sections.energy.included} hunger=${sections.hunger.included} " +
             "journal=${sections.journalPrompt.included} autonomy=${sections.autonomy.included} | " +
-            "order line ${if (orderLine.isBlank()) "default \"$DEFAULT_ORDER_LINE\"" else "\"${orderLine.trim()}\""} | " +
-            "journal question ${if (journalQuestion.isBlank()) "default (voice-specific)" else "\"${journalQuestion.trim()}\""} | " +
-            "honesty line ${if (journalHonestyLine.isBlank()) "default exact" else "\"${honestyLine()}\""} | " +
-            "trigger ${if (triggerText.isBlank()) "default (voice-specific)" else "\"${triggerText.trim()}\""} | " +
             "offered action verbs ${effectiveActionVerbs().joinToString(",")} | " +
             "offered journal verbs ${effectiveJournalVerbs().joinToString(",")} | " +
             "hidden verbs ${normalized().hiddenVerbs.joinToString(",").ifBlank { "(none)" }}"

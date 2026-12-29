@@ -625,8 +625,6 @@ fun AdvancedPromptPanel(
     prompts: PromptConfig,
     voice: ResidentUpdateVoice,
     residentName: String,
-    defaultSeedFrameText: String,
-    defaultTrigger: String,
     sectionDefaults: PromptSectionDefaults,
     assembledPrompt: String,
     enabled: Boolean,
@@ -639,12 +637,12 @@ fun AdvancedPromptPanel(
     val clean = prompts.normalized()
     val sections = clean.sections
     fun updateSection(build: (com.gemmavillage.core.config.PromptSectionSettings) -> com.gemmavillage.core.config.PromptSectionSettings) {
-        onChange(prompts.copy(sections = build(prompts.sections)).normalized())
+        onChange(clean.copy(sections = build(clean.sections)).normalized())
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Prompt fields lock with the world. Blank section text uses the built-in default. " +
-                "Presets fill the sections and body toggles; every control stays editable after. " +
+            "Prompt sections are the sole source for the assembled prompt and lock with the world. " +
+                "Blank section text follows the built-in default; toggling a section off removes it from both preview and runtime. " +
                 "Saved default prompt sets apply to new worlds only.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -665,49 +663,54 @@ fun AdvancedPromptPanel(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text("Prompt sections (in assembly order)", style = MaterialTheme.typography.labelLarge)
+        val nameLabel = if (residentName.isBlank()) {
+            "Name · blank (no name line)"
+        } else {
+            "Name · from Model parameters: $residentName"
+        }
         PromptSectionEditor(
-            label = "Name · from Model parameters: $residentName",
+            label = nameLabel,
             section = sections.name,
             defaultText = sectionDefaults.name,
             enabled = enabled,
-            supporting = "Shown first. The name comes from Model parameters. {name} inserts that name.",
-        ) { next -> updateSection { sections.copy(name = next) } }
+            supporting = "Shown first when a resident name is set. Blank name omits the name line. {name} inserts that name.",
+        ) { next -> updateSection { it.copy(name = next) } }
         PromptSectionEditor(
             label = "World rules",
             section = sections.worldRules,
             defaultText = sectionDefaults.worldRules,
             enabled = enabled,
             supporting = "Time, free information, rain effort, repeat verbs, and journal honesty.",
-        ) { next -> updateSection { sections.copy(worldRules = next) } }
+        ) { next -> updateSection { it.copy(worldRules = next) } }
         PromptSectionEditor(
             label = "Energy explanation",
             section = sections.energy,
             defaultText = sectionDefaults.energy,
             enabled = enabled,
             supporting = "How effort, rest, sleep, and zero energy work here.",
-        ) { next -> updateSection { sections.copy(energy = next) } }
+        ) { next -> updateSection { it.copy(energy = next) } }
         PromptSectionEditor(
             label = "Hunger explanation",
             section = sections.hunger,
             defaultText = sectionDefaults.hunger,
             enabled = enabled,
             supporting = "How hunger changes and how food eases it.",
-        ) { next -> updateSection { sections.copy(hunger = next) } }
+        ) { next -> updateSection { it.copy(hunger = next) } }
         PromptSectionEditor(
             label = "Journal prompt",
             section = sections.journalPrompt,
             defaultText = sectionDefaults.journalPrompt,
             enabled = enabled,
             supporting = "Journal turns are plain text. Default compression line is exactly: ${PromptConfig.DEFAULT_JOURNAL_TEXT}.",
-        ) { next -> updateSection { sections.copy(journalPrompt = next) } }
+        ) { next -> updateSection { it.copy(journalPrompt = next) } }
         PromptSectionEditor(
             label = "Autonomy / no-user line · default off",
             section = sections.autonomy,
             defaultText = sectionDefaults.autonomy,
             enabled = enabled,
             supporting = "Off by default. Turn it on if you want the autonomy line in the prompt.",
-        ) { next -> updateSection { sections.copy(autonomy = next) } }
-        Text("Live preview (assembled seed prompt)", style = MaterialTheme.typography.labelLarge)
+        ) { next -> updateSection { it.copy(autonomy = next) } }
+        Text("Live preview (exact runtime assembled seed prompt)", style = MaterialTheme.typography.labelLarge)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -720,47 +723,6 @@ fun AdvancedPromptPanel(
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Text("Additional frame text and trigger (legacy fields stay readable)", style = MaterialTheme.typography.labelLarge)
-        PreviewEditField(
-            label = "Seed frame text",
-            value = prompts.seedFrameOverride,
-            defaultText = defaultSeedFrameText,
-            enabled = enabled,
-            supporting = "A custom value replaces the generated seed frame body. {name} becomes the resident name. {journal} is replaced by the journal layer; if omitted, the journal is appended after the override.",
-            onSave = { onChange(prompts.copy(seedFrameOverride = it)) },
-        )
-        PreviewEditField(
-            label = "Order line",
-            value = prompts.orderLine,
-            defaultText = PromptConfig.DEFAULT_ORDER_LINE,
-            enabled = enabled,
-            supporting = "Used in native action frames.",
-            onSave = { onChange(prompts.copy(orderLine = it)) },
-        )
-        PreviewEditField(
-            label = "Journal question (legacy fallback)",
-            value = prompts.journalQuestion,
-            defaultText = PromptConfig.DEFAULT_JOURNAL_TEXT,
-            enabled = enabled,
-            supporting = "Used only when the Journal prompt section text is blank and this legacy field is set.",
-            onSave = { onChange(prompts.copy(journalQuestion = it)) },
-        )
-        PreviewEditField(
-            label = "Journal honesty line",
-            value = prompts.journalHonestyLine,
-            defaultText = PromptConfig.DEFAULT_HONESTY_LINE,
-            enabled = enabled,
-            supporting = "Stays exact in first-person voice.",
-            onSave = { onChange(prompts.copy(journalHonestyLine = it)) },
-        )
-        PreviewEditField(
-            label = "Trigger text",
-            value = prompts.triggerText,
-            defaultText = defaultTrigger,
-            enabled = enabled,
-            supporting = "First message after a seed or compression frame, verbatim in every voice.",
-            onSave = { onChange(prompts.copy(triggerText = it)) },
-        )
         Text("Tools visible / hidden and offered action verbs", style = MaterialTheme.typography.labelLarge)
         for (verb in PromptConfig.ALL_OFFERABLE) {
             val offeredList = clean.offeredActionVerbs

@@ -43,7 +43,7 @@ class PromptBuilderTest {
     )
 
     @Test
-    fun sectionsAreSeparateEditableToggledAndLegacyFieldsStayReadable() {
+    fun sectionsAreSoleSourceAndTogglesRemoveSectionsFromPreviewAndRuntimeSeed() {
         val prompts = PromptConfig(
             sections = section(
                 name = PromptSection("Called {name}."),
@@ -53,10 +53,6 @@ class PromptBuilderTest {
                 journalPrompt = PromptSection("Journal custom."),
                 autonomy = PromptSection("Autonomy custom.", included = true),
             ),
-            orderLine = "Pick one.",
-            journalQuestion = "Legacy question?",
-            journalHonestyLine = "Custom honesty line.",
-            triggerText = "Custom trigger.",
         )
         val state = world(prompts)
         val own = listOf(
@@ -87,12 +83,26 @@ class PromptBuilderTest {
         )
         val positions = ordered.map { frame.text.indexOf(it) }
         assertTrue("Every section appears in assembly order: $positions\n${frame.text}", positions.all { it >= 0 } && positions == positions.sorted())
-        assertTrue(frame.text.endsWith("Pick one."))
-        assertEquals("Custom trigger.", frame.triggerText)
+        assertTrue(frame.text.endsWith(PromptConfig.DEFAULT_ORDER_LINE))
+        assertEquals("You are awake.", frame.triggerText)
         assertFalse(frame.text.contains("Effort uses energy."))
 
+        // Toggle world rules off: both live preview and runtime seed frame lack it.
+        val worldRulesOff = prompts.copy(
+            sections = prompts.sections.copy(worldRules = prompts.sections.worldRules.copy(included = false)),
+        )
+        val previewOff = ResidentPrompts.buildSeedFrame(world(worldRulesOff), emptyList()).text
+        val runtimeOff = ResidentPrompts.buildSeedFrame(
+            WorldGenerator.create("runtime_world", WorldKind.TEST, 7L, WorldConfig.DEFAULT.withPrompts(worldRulesOff)),
+            emptyList(),
+        ).text
+        assertEquals(previewOff, runtimeOff)
+        assertFalse("Preview lacks How things work when world rules toggled off", previewOff.contains("How things work"))
+        assertFalse("Preview lacks Rule one when world rules toggled off", previewOff.contains("Rule one."))
+        assertFalse("Runtime seed lacks How things work when world rules toggled off", runtimeOff.contains("How things work"))
+
         // Each include toggle removes only its own section.
-        val off = prompts.copy(
+        val allOff = prompts.copy(
             sections = section(
                 name = PromptSection("Called {name}.", included = false),
                 worldRules = PromptSection("Rule one.\nRule two.", included = false),
@@ -102,39 +112,29 @@ class PromptBuilderTest {
                 autonomy = PromptSection("Autonomy custom.", included = false),
             ),
         )
-        val offFrame = ResidentPrompts.buildSeedFrame(world(off), own).text
+        val offFrame = ResidentPrompts.buildSeedFrame(world(allOff), own).text
         for (gone in listOf("Called ", "How things work", "Rule one.", "Energy custom.", "Hunger custom.", "Journal custom.", "Autonomy custom.")) {
             assertFalse("Toggle off removes \"$gone\": $offFrame", offFrame.contains(gone))
         }
 
-        // Legacy honesty applies to the default world-rules section, and legacy seed override still works.
-        val legacyHonesty = ResidentPrompts.buildSeedFrame(world(PromptConfig(journalHonestyLine = "Custom honesty line.")), emptyList()).text
-        assertTrue(legacyHonesty.contains("Custom honesty line."))
-        val legacyOverride = ResidentPrompts.buildSeedFrame(
-            world(PromptConfig(seedFrameOverride = "Legacy {name}.\n{journal}")),
-            own,
-        ).text
-        assertTrue(legacyOverride.contains("Legacy ${state.resident.name}."))
-        assertTrue(legacyOverride.contains("A memory line."))
-
         val customCompression = ResidentPrompts.buildCompressionFrame(world(prompts), emptyList()).text
         assertTrue(customCompression.endsWith("\n\nJournal custom."))
-        val legacyCompression = ResidentPrompts.buildCompressionFrame(
-            world(PromptConfig(journalQuestion = "Legacy question?")),
-            emptyList(),
-        ).text
-        assertTrue("Legacy journal question stays readable when the journal section text is blank", legacyCompression.endsWith("\n\nLegacy question?"))
+        val defaultCompression = ResidentPrompts.buildCompressionFrame(world(PromptConfig()), emptyList()).text
+        assertTrue(defaultCompression.endsWith("\n\n${PromptConfig.DEFAULT_JOURNAL_TEXT}"))
     }
 
     @Test
-    fun livePreviewEqualsRuntimeSeedAndUsesBuiltInSectionDefaults() {
-        val custom = PromptConfig(
+    fun editSectionTextChangesPreviewBlankNameOmitsNameLineAndLegacyDefaultsDropOverrides() {
+        // Edit section text -> live preview changes immediately and equals runtime seed frame.
+        val baselinePreview = ResidentPrompts.buildSeedFrame(world(PromptConfig()), emptyList()).text
+        val edited = PromptConfig(
             sections = section(
+                worldRules = PromptSection("Edited world rules line."),
                 energy = PromptSection("Preview energy text."),
                 autonomy = PromptSection(included = true),
             ),
         )
-        val state = world(custom)
+        val state = world(edited)
         val defaults = ResidentPrompts.promptSectionDefaults(state)
         assertEquals("Your name is ${state.resident.name}.", defaults.name)
         assertTrue(defaults.worldRules.contains("Time passes because you act."))
@@ -144,6 +144,8 @@ class PromptBuilderTest {
         assertEquals(PromptConfig.DEFAULT_AUTONOMY_LINE, defaults.autonomy)
 
         val preview = ResidentPrompts.buildSeedFrame(state, emptyList()).text
+        assertTrue(preview != baselinePreview)
+        assertTrue(preview.contains("Edited world rules line."))
         assertTrue(preview.contains("Preview energy text."))
         assertFalse(preview.contains("Effort uses energy."))
         assertTrue(preview.contains(PromptConfig.DEFAULT_AUTONOMY_LINE))
@@ -151,9 +153,53 @@ class PromptBuilderTest {
             "test_world",
             WorldKind.TEST,
             7L,
-            WorldConfig.DEFAULT.withPrompts(custom),
+            WorldConfig.DEFAULT.withPrompts(edited),
         )
         assertEquals(preview, ResidentPrompts.buildSeedFrame(runtimeState, emptyList()).text)
+
+        // Blank resident name -> no name line in defaults, preview, or runtime seed/compression frame.
+        val blankState = WorldGenerator.create(
+            "blank_name_world",
+            WorldKind.TEST,
+            7L,
+            WorldConfig.DEFAULT.withPrompts(PromptConfig()),
+            residentName = "",
+        )
+        assertEquals("", ResidentPrompts.promptSectionDefaults(blankState).name)
+        val blankSeed = ResidentPrompts.buildSeedFrame(blankState, emptyList()).text
+        assertFalse("Blank name must omit name line: $blankSeed", blankSeed.contains("Your name is"))
+        assertFalse("Blank name must not substitute seeded name: $blankSeed", blankSeed.contains("Calla"))
+        val blankCompression = ResidentPrompts.buildCompressionFrame(blankState, emptyList()).text
+        assertFalse("Blank name must omit name line in compression: $blankCompression", blankCompression.contains("Your name is"))
+
+        // Migrate saved defaults: drop legacy seedFrameOverride/orderLine/etc., keep section values.
+        val legacySavedJson = """
+            {
+              "seedFrameOverride": "OLD OVERRIDE SHOULD BE DROPPED",
+              "orderLine": "OLD ORDER LINE",
+              "journalQuestion": "OLD QUESTION",
+              "journalHonestyLine": "OLD HONESTY",
+              "triggerText": "OLD TRIGGER",
+              "verbSetVersion": 2,
+              "sections": {
+                "worldRules": {"text": "Kept rules section.", "included": false},
+                "energy": {"text": "Kept energy section.", "included": true},
+                "autonomy": {"text": "Kept autonomy.", "included": true}
+              }
+            }
+        """.trimIndent()
+        val migrated = PromptConfig.fromJsonOrFactory(legacySavedJson)
+        assertFalse(migrated.sections.worldRules.included)
+        assertEquals("Kept rules section.", migrated.sections.worldRules.text)
+        assertEquals("Kept energy section.", migrated.sections.energy.text)
+        assertTrue(migrated.sections.autonomy.included)
+        assertEquals("Kept autonomy.", migrated.sections.autonomy.text)
+        val migratedSeed = ResidentPrompts.buildSeedFrame(world(migrated), emptyList()).text
+        assertFalse("Legacy override must not appear", migratedSeed.contains("OLD OVERRIDE"))
+        assertFalse("Toggled-off worldRules must stay off after migration", migratedSeed.contains("How things work"))
+        assertTrue("Kept section values must render", migratedSeed.contains("Kept energy section."))
+        assertTrue("Kept autonomy section must render", migratedSeed.contains("Kept autonomy."))
+        assertFalse("Re-encoded JSON must not contain legacy seedFrameOverride", migrated.toJson().contains("seedFrameOverride"))
     }
 
     @Test

@@ -91,9 +91,10 @@ class Phase2ALogAndRoundTripTest {
         )
         .withPrompts(
             PromptConfig(
-                orderLine = "Pick one now.",
-                journalQuestion = "What do you keep from today?",
-                journalHonestyLine = "Only outside readers can see this journal.",
+                sections = com.gemmavillage.core.config.PromptSectionSettings(
+                    worldRules = com.gemmavillage.core.config.PromptSection("Only outside readers can see this journal."),
+                    journalPrompt = com.gemmavillage.core.config.PromptSection("What do you keep from today?"),
+                ),
                 hiddenVerbs = listOf("sleep"),
             ),
         )
@@ -130,7 +131,7 @@ class Phase2ALogAndRoundTripTest {
         assertTrue(V1Tools.offeredIn(state, TurnKind.ACTION).contains("rest"))
         val seedFrame = ResidentPrompts.buildSeedFrame(state, emptyList(), ResidentActionFormat.NATIVE_TOOL_CALLS, ResidentUpdateVoice.NAME_ADDRESSED)
         assertEquals("Nova, you are awake.", seedFrame.triggerText)
-        assertTrue(seedFrame.text.endsWith("Pick one now."))
+        assertTrue(seedFrame.text.endsWith(PromptConfig.DEFAULT_ORDER_LINE))
         assertTrue(seedFrame.text.contains("Only outside readers can see this journal."))
         assertTrue(ResidentPrompts.buildCompressionFrame(state, emptyList()).text.endsWith("\n\nWhat do you keep from today?"))
 
@@ -245,8 +246,8 @@ class Phase2ALogAndRoundTripTest {
         assertEquals(config, reopened.config)
         assertEquals(body, reopened.body)
         assertEquals("Nova", reopened.resident.name)
-        assertEquals("Pick one now.", reopened.config.prompts.orderLine)
-        assertEquals("Only outside readers can see this journal.", reopened.config.prompts.journalHonestyLine)
+        assertEquals("Only outside readers can see this journal.", reopened.config.prompts.sections.worldRules.text)
+        assertEquals("What do you keep from today?", reopened.config.prompts.sections.journalPrompt.text)
         assertEquals(listOf("sleep"), reopened.config.prompts.hiddenVerbs)
         assertEquals(30, reopened.config.generation.minutesPerActionReply)
         assertEquals(1.5, reopened.config.generation.coldEnergyMultiplier, 0.0)
@@ -311,7 +312,7 @@ class Phase2ALogAndRoundTripTest {
             "minutes per action reply 30", "nightberries", "rain=drizzle", "cold energy multiplier 1.5x, wet energy multiplier 2.0x",
             "resource scarcity 0.25, regrowth rate 1.0/hour, yield per take 2.0, depletion off",
             "pack capacity 24, carry limit 12, not-takeable medium and larger",
-            "Pick one now.", "What do you keep from today?", "Only outside readers can see this journal.", "hidden verbs sleep",
+            "sections name=true world=true", "hidden verbs sleep",
             "start energy 80", "start hunger 40", "stat names energy=Vigor, hunger=Appetite, health=Health", "sensation texts:", "hunger.empty=Your belly rumbles.",
             "rest/sleep refused above energy 100", "long rest 24 turns +5/turn", "spent rest (energy <22)", "collapse wake at energy 35",
             "Flat time: 30 in-world minutes per action reply",
@@ -329,11 +330,11 @@ class Phase2ALogAndRoundTripTest {
             "ROUND 4 |", "action: rest", "time advanced 30 min",
         )) assertTrue("turn-by-turn missing <<$needle>>\n$turnByTurn", turnByTurn.contains(needle))
         assertFalse("Seed prompt text is not repeated in the turn-by-turn section", turnByTurn.contains("HOW THINGS WORK"))
-        assertFalse("Order line belongs to the prompt, not the summary", turnByTurn.contains("Pick one now."))
+        assertFalse("Order line belongs to the prompt, not the summary", turnByTurn.contains(PromptConfig.DEFAULT_ORDER_LINE))
 
         val verbose = log.substring(i4)
         for (needle in listOf(
-            "==== ROUND 1 ====", "Prompt sent (seed system frame):", "Pick one now.",
+            "==== ROUND 1 ====", "Prompt sent (seed system frame):", PromptConfig.DEFAULT_ORDER_LINE,
             "Chain of thought: I see a nightberry bush at my feet.",
             "Actual output: I check how I feel.",
             "World-state change / action taken:", "Action taken: check_body", "Duration: ",
