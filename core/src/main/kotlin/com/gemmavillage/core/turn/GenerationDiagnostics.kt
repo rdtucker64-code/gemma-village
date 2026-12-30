@@ -118,10 +118,12 @@ class ConversationTranscript {
         pendingLabel = label ?: "environment update (role tool payload)"
     }
 
-    /** Restores the clean history from before the last failed update. Sends the same update once. */
-    fun prepareRetry() {
+    /** Restores the clean history from before the last failed update and appends any retry prompt once. */
+    fun prepareRetry(promptSuffix: String = "") {
         saved.clear()
         saved.addAll(beforeLast)
+        val pending = pendingUpdate ?: return
+        pendingUpdate = com.gemmavillage.core.prompt.ResidentPrompts.retryUpdateText(pending, promptSuffix)
     }
 
     /** Saves the tool message and model reply after a successful reply. */

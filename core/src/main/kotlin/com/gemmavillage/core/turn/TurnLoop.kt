@@ -57,6 +57,10 @@ interface ResidentModelSession {
     fun start(frame: ConversationFrame, options: RoundOptions = RoundOptions()): ModelTurnReply
     fun send(update: EnvironmentUpdate, options: RoundOptions = RoundOptions()): ModelTurnReply
     fun retry(options: RoundOptions = RoundOptions()): ModelTurnReply = ModelTurnReply(error = "retry not supported")
+    /** Retry with an optional prompt line appended once to the pending update (native action retries). */
+    fun retryWithPrompt(options: RoundOptions = RoundOptions(), promptSuffix: String = ""): ModelTurnReply = retry(options)
+    /** Saves a successful plain-text fallback call in the clean transcript. */
+    fun commitFallback(text: String, thought: String?, action: ActionCall) {}
     fun close() {}
 }
 
@@ -365,6 +369,7 @@ class TurnLoop(
         val attemptsLimit = maxAttempts.coerceAtLeast(1)
         var actionAttempt = 0
         var replyIndex = 0
+        var fallbackToCommit: ActionCall? = null
 
         while (true) {
             if (shouldStopTurn()) {
@@ -379,7 +384,14 @@ class TurnLoop(
             val attemptStarted = clock()
             val reply = try {
                 when {
-                    mode == "update" && actionAttempt > 0 -> session.retry(options)
+                    mode == "update" && actionAttempt > 0 -> session.retryWithPrompt(
+                        options,
+                        if (!journalTurn && actionFormat == ResidentActionFormat.NATIVE_TOOL_CALLS) {
+                            ResidentPrompts.CALL_TOOL_LINE
+                        } else {
+                            ""
+                        },
+                    )
                     mode == "update" -> session.send(update!!, options)
                     else -> session.start(frame!!, options)
                 }
@@ -410,6 +422,7 @@ class TurnLoop(
             var callResult: CallResult? = null
             var validCall = false
             var fuzzyParseNote = ""
+            var nativeFallbackCall: ActionCall? = null
 
             if (shouldStopTurn()) {
                 endReason = TurnPolicy.END_STOP_TURN
@@ -503,6 +516,15 @@ class TurnLoop(
                     fuzzyResult = parsed
                     fuzzyParseNote = parsed.logLine()
                     calls = listOfNotNull(parsed.action)
+                } else if (reply.calls.isEmpty() && modelText.isNotBlank() && !journalTurn) {
+                    // No-tool-call fallback: read plain action text with strict scene targets.
+                    val parsed = FuzzyActionParser.parse(modelText, state, turn.kind, strictTargets = true)
+                    fuzzyResult = parsed
+                    fuzzyParseNote = parsed.logLine()
+                    if (parsed.action != null) {
+                        calls = listOf(parsed.action)
+                        nativeFallbackCall = parsed.action
+                    }
                 }
                 var currentOffer: RefusalOffer? = if (offerStillAvailable) priorOffer else null
                 offerStillAvailable = false
@@ -910,6 +932,7 @@ class TurnLoop(
             finalReason = endReason
             finalNoAction = noActionReason
             finalCall = call
+            if (nativeFallbackCall != null && validCall) fallbackToCommit = nativeFallbackCall
 
             if (consumed || endReason == TurnPolicy.END_DUPLICATE_CALL) break
             val compressionRefused = journalTurn && (endReason == TurnPolicy.END_CALL_REFUSED || endReason == TurnPolicy.END_NO_TOOL_CALL)
@@ -954,6 +977,9 @@ class TurnLoop(
             finalReason = finalReason
         }
 
+        if (!failed && fallbackToCommit != null) {
+            session.commitFallback(finalModelText, finalThought, fallbackToCommit!!)
+        }
         val contextTotal = ctxSeed + ctxUpdate + ctxReply
         return TurnOutcome(
             state = state,

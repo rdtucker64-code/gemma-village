@@ -74,7 +74,7 @@ data class EnvironmentUpdate(
 
 /** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "context-trim-2026-12-30.1"
+    const val VERSION = "perception-fallback-2026-12-30.1"
     const val RULES_TOKENS = 560
     const val JOURNAL_TOKENS = 760
     const val EVENTS_TOKENS = 760
@@ -643,6 +643,19 @@ object ResidentPrompts {
     }
 
     /** Single-line plain-words perception summary for the observer card and the run log. */
+    /**
+     * Retry message for a rebuilt conversation. Native action retries end with the tool-choice
+     * line; the line is added once even if retries are repeated.
+     */
+    fun retryUpdateText(updateText: String, suffix: String): String {
+        val line = suffix.trim()
+        val base = updateText.trimEnd()
+        if (line.isEmpty()) return base
+        if (base.endsWith(line)) return base
+        return if (base.isEmpty()) line else "$base\n\n$line"
+    }
+
+    /** Single-line plain-words perception summary for the observer card and the run log. No internal ids. */
     fun perceptionSummary(state: WorldState): String {
         val map = WorldRules.mapOf(state)
         val hour = WorldClock.hourOf(state.slot)
@@ -654,11 +667,8 @@ object ResidentPrompts {
             val dy = node.y - state.resident.y
             if (dx * dx + dy * dy > radius * radius) continue
             val whereWord = PlaceText.lookRelation(dx, dy)
-            visible += Triple(
-                max(abs(dx), abs(dy)),
-                node.id,
-                "${state.config.generation.nodeLabel(node.kind)} $whereWord (${node.id})",
-            )
+            val label = state.config.generation.nodeLabel(node.kind)
+            visible += Triple(max(abs(dx), abs(dy)), label, "$label $whereWord")
         }
         for (placed in state.placed) {
             if (placed.kind != PlacedKind.GROUND_ITEM || placed.count <= 0) continue
@@ -667,7 +677,7 @@ object ResidentPrompts {
             if (dx * dx + dy * dy > radius * radius) continue
             val whereWord = PlaceText.lookRelation(dx, dy)
             val label = state.config.generation.itemLabel(placed.itemId.orEmpty())
-            visible += Triple(max(abs(dx), abs(dy)), placed.id, "$label $whereWord (${placed.id})")
+            visible += Triple(max(abs(dx), abs(dy)), label, "$label $whereWord")
         }
         val nearby = visible.sortedWith(compareBy({ it.first }, { it.second })).take(7)
         val things = if (nearby.isEmpty()) {

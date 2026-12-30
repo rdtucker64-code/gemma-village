@@ -330,13 +330,20 @@ class LiveResidentModel(
             return reply
         }
 
-        override fun retry(options: RoundOptions): ModelTurnReply {
+        override fun retry(options: RoundOptions): ModelTurnReply = retryInternal(options, "")
+
+        override fun retryWithPrompt(options: RoundOptions, promptSuffix: String): ModelTurnReply =
+            retryInternal(options, promptSuffix)
+
+        private fun retryInternal(options: RoundOptions, promptSuffix: String): ModelTurnReply {
             if (conversation == null && systemText.isEmpty()) return ModelTurnReply(error = "Conversation is not seeded.")
-            val update = transcript.updatePending() ?: return start(
+            val baseUpdate = transcript.updatePending() ?: return start(
                 ConversationFrame(FrameKind.SEED, systemText, emptyMap(), 0),
                 options,
             )
-            transcript.prepareRetry()
+            val suffix = if (native) promptSuffix else ""
+            transcript.prepareRetry(suffix)
+            val update = transcript.updatePending() ?: baseUpdate
             val cleanHistory = transcript.savedMessages()
             closeConversation()
             val build = createConversation(options, cleanHistory)
@@ -358,6 +365,10 @@ class LiveResidentModel(
                 transcript.commit(reply.text, reply.thought, reply.calls)
             }
             return reply
+        }
+
+        override fun commitFallback(text: String, thought: String?, action: ActionCall) {
+            if (transcript.updatePending() != null) transcript.commit(text, thought, listOf(action))
         }
 
         override fun close() {

@@ -3,6 +3,7 @@ package com.gemmavillage.core.turn
 import com.gemmavillage.core.prompt.ConversationFrame
 import com.gemmavillage.core.prompt.EnvironmentUpdate
 import com.gemmavillage.core.prompt.FrameKind
+import com.gemmavillage.core.prompt.ResidentPrompts
 
 /**
  * Test double for a persistent per-resident conversation. It records system seed/compression
@@ -17,6 +18,7 @@ class PersistentTestSession(val residentId: String = "resident_1") : ResidentMod
     val updates = ArrayList<UpdateRecord>()
     val replies = ArrayList<ModelTurnReply>()
     val transcript = ArrayList<String>()
+    val retryPrompts = ArrayList<String>()
     private val queue = ArrayDeque<ModelTurnReply>()
     private var lastUpdate: EnvironmentUpdate? = null
 
@@ -65,6 +67,14 @@ class PersistentTestSession(val residentId: String = "resident_1") : ResidentMod
     override fun retry(options: RoundOptions): ModelTurnReply {
         retryCount += 1
         transcript += "RETRY: same environment update, not sent twice"
+        return consume()
+    }
+
+    override fun retryWithPrompt(options: RoundOptions, promptSuffix: String): ModelTurnReply {
+        retryCount += 1
+        retryPrompts += promptSuffix
+        val text = ResidentPrompts.retryUpdateText(lastUpdate?.text.orEmpty(), promptSuffix)
+        transcript += "RETRY: $text"
         return consume()
     }
 
