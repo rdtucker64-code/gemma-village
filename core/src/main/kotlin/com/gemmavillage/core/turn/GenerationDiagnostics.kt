@@ -8,6 +8,48 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.util.Locale
 
+/**
+ * Replay trim: strips repeated identity and system-frame echoes from saved thoughts before a
+ * conversation is rebuilt. Observer logs keep the full original thought.
+ */
+object ReplayTrim {
+    private val SECTION_HEADERS = listOf(
+        "how things work", "how you act", "perception", "right now", "alerts", "result",
+        "sensation", "earlier you wrote", "since you last remembered", "choose a tool to use",
+        "you are awake", "write something",
+    )
+    private val RULE_PREFIXES = listOf(
+        "your name is", "you are called", "you are named", "you're called", "you're named",
+        "time passes because you", "checking your body", "checking your pack", "effort uses energy",
+        "rest restores a little", "hunger grows while", "energy does not change here",
+        "hunger stays fixed here", "calling the same verb", "writing the same verb",
+        "other residents cannot read your journal", "you write in your journal when asked",
+        "you are autonomous",
+    )
+    private val IDENTITY_LINE = Regex("""^you(?:'re| are)\s+[A-Z][\w'-]+\b""")
+    private val IDENTITY_ANY = Regex("""\b(?:You are|You're|Your name is)\s+[A-Z][\w'-]+\b\.?""")
+
+    /** Returns the thought without identity/system echo lines; blank when nothing remains. */
+    fun trimThought(thought: String): String {
+        if (thought.isBlank()) return ""
+        val kept = ArrayList<String>()
+        for (rawLine in thought.lines()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val cleaned = line.replace(Regex("^[-*•#>]+\\s*"), "").trim()
+            val lower = cleaned.lowercase(java.util.Locale.US)
+            val isHeader = SECTION_HEADERS.any { header ->
+                lower == header || lower == "$header:" || lower == "$header."
+            }
+            val isRule = RULE_PREFIXES.any { lower.startsWith(it) }
+            if (isHeader || isRule || IDENTITY_LINE.containsMatchIn(cleaned)) continue
+            val withoutIdentity = IDENTITY_ANY.replace(cleaned, "").replace(Regex("\\s{2,}"), " ").trim()
+            if (withoutIdentity.isNotBlank()) kept += withoutIdentity
+        }
+        return kept.joinToString("\n").trim()
+    }
+}
+
 /** Role of one message in a conversation, independent of the engine library. */
 enum class TranscriptRole(val label: String) {
     SYSTEM("SYSTEM"),
@@ -91,11 +133,12 @@ class ConversationTranscript {
             text = update,
         )
         savedReplies += 1
+        val replayThought = thought?.let { ReplayTrim.trimThought(it) }?.takeIf { it.isNotBlank() }
         saved += TranscriptMessage(
             role = TranscriptRole.MODEL,
             label = "saved model reply #$savedReplies",
             text = replyText,
-            channels = if (!thought.isNullOrBlank()) mapOf("thought" to thought) else emptyMap(),
+            channels = if (replayThought != null) mapOf("thought" to replayThought) else emptyMap(),
             toolCalls = calls.toList(),
         )
         beforeLast.clear()

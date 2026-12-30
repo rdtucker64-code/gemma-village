@@ -90,8 +90,8 @@ class TurnLoopTest {
         assertEquals("Rules and seed are not resent", 1, session.startCount)
         assertEquals(1, session.sendCount)
         assertEquals(1, session.frames.size)
-        assertTrue(session.updates.single().text.startsWith("Result\nYou rest a while.\n\nPerception\n"))
-        assertTrue(session.updates.single().text.contains("- You are in a dry shelter in a meadow."))
+        assertTrue(session.updates.single().text.startsWith("Result\nYou rest a while."))
+        assertFalse("Full place line is not repeated in a delta update", session.updates.single().text.contains("You are in a dry shelter in a meadow."))
         for (forbidden in listOf("How things work", "You wrote down", "Right now", "You are not in the middle", "You feel strong")) {
             assertFalse("Per-turn update must not repeat seed content: $forbidden", session.updates.single().text.contains(forbidden))
         }
@@ -127,8 +127,8 @@ class TurnLoopTest {
         assertEquals(TurnPolicy.END_ACTION_APPLIED, take.endReason)
         assertEquals(1, session.startCount)
         assertEquals(1, session.sendCount)
-        assertTrue(session.updates.single().text.startsWith("Result\nYour stomach feels hollow.\n\nPerception\n"))
-        assertTrue(session.updates.single().text.contains("- A bush at your feet."))
+        assertTrue(session.updates.single().text.startsWith("Result\nYour stomach feels hollow."))
+        assertFalse("Info round sends result only, no perception", session.updates.single().text.contains("Perception"))
         assertEquals(15, take.timeAdvancedMinutes)
         assertEquals(base.slot + 1, take.state.slot)
         assertEquals("Phase 2B take-all berries puts 6 berries in the pack", 6, com.gemmavillage.core.world.CarryRules.carriedCount(take.state, "berries"))
@@ -753,7 +753,7 @@ class TurnLoopTest {
     }
 
     @Test
-    fun noLookIsLoggedAsBehaviorAndTwentyFourActionRepliesTriggerCompression() {
+    fun noLookIsLoggedAsBehaviorAndTwentyFourActionRepliesNoLongerTriggerFixedCompression() {
         var state = world()
         val session = PersistentTestSession()
         val outcomes = ArrayList<TurnOutcome>()
@@ -763,10 +763,18 @@ class TurnLoopTest {
             assertFalse(outcome.failed)
             outcomes += outcome
             state = outcome.state
-            if (i < 24) assertEquals("Compression not due before 24 action replies", TurnKind.ACTION, WorldRules.turnKindDue(state))
+            assertEquals("No fixed periodic compression at reply $i", TurnKind.ACTION, WorldRules.turnKindDue(state))
         }
         assertEquals(24, state.resident.awakeTurnsSinceCompression)
-        assertEquals(TurnKind.JOURNAL, WorldRules.turnKindDue(state))
+        assertEquals("Twenty-four awake turns alone no longer trigger a journal", TurnKind.ACTION, WorldRules.turnKindDue(state))
+        val nearGuard = state.copy(
+            resident = state.resident.copy(
+                contextSeedTokens = WorldRules.contextGuardLimit(8192, 1024),
+                contextUpdateTokens = 0,
+                contextReplyTokens = 0,
+            ),
+        )
+        assertEquals("Token guard starts a journal at 70% of context", TurnKind.JOURNAL, WorldRules.turnKindDue(nearGuard))
         assertEquals(24L, state.slot)
         assertFalse(outcomes.first().lookedAround)
         assertTrue(outcomes.last().contextTotalTokens > outcomes.first().contextTotalTokens)

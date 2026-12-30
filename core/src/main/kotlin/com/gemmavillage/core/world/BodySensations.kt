@@ -211,7 +211,7 @@ object BodySensations {
                 "exposed health -${body.sleepExposedHealthLossPerHour}/hour, health floor ${body.healthFloor} | " +
                 "collapse wake at energy ${body.collapseWakeEnergy} | " +
                 "spent rest (energy <${body.spentEnergyThreshold}) becomes long rest | " +
-                "compression every ${body.compressionIntervalTurns} awake action replies, before sleep after ${body.compressionBeforeSleepTurns} replies"
+                "journal before sleep after ${body.compressionBeforeSleepTurns} awake replies, context guard at ${WorldRules.CONTEXT_GUARD_PERCENT}% of context"
         val extended =
             "start hunger ${body.startHunger}, start health ${body.startHealth} | " +
                 "berry health +${body.berryHealthDelta} | walk minimum ${body.walkMinEnergy}, rain extra ${body.rainEffortExtra}, " +

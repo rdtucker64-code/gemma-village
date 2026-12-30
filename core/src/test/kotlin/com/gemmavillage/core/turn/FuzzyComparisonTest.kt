@@ -193,7 +193,9 @@ class FuzzyComparisonTest {
         val endReasons = ArrayList<String>()
         for ((index, intent) in script.withIndex()) {
             session.intent = intent
-            val kind = WorldRules.turnKindDue(state)
+            // Journal round at script index 30 (the old fixed-interval position); the token guard
+            // covers the same compression behavior in the 24+ round live loop.
+            val kind = if (index == 30) TurnKind.JOURNAL else WorldRules.turnKindDue(state)
             val outcome = loop.run(
                 state,
                 spec(state, kind, index),

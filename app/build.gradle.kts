@@ -13,8 +13,8 @@ android {
         applicationId = "com.gemmavillage.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.4.0-phase2c"
+        versionCode = 27
+        versionName = "0.4.1-context-trim"
     }
 
     buildTypes {

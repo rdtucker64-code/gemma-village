@@ -66,11 +66,15 @@ data class EnvironmentUpdate(
     val text: String,
     val layerTokens: Map<String, Int>,
     val totalTokens: Int,
+    /** Raw ambient perception lines included in this update (empty when perception was skipped). */
+    val perceptionLines: List<String> = emptyList(),
+    /** True when the perception layer is the full scene (seed, first update, or after a walk/place). */
+    val perceptionFull: Boolean = false,
 )
 
 /** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "phase2b-defaults-2026-12-27.1"
+    const val VERSION = "context-trim-2026-12-30.1"
     const val RULES_TOKENS = 560
     const val JOURNAL_TOKENS = 760
     const val EVENTS_TOKENS = 760
@@ -193,10 +197,13 @@ object ResidentPrompts {
         renderSection(state, sections.hunger, defaults.hunger, voice)?.let { layers["hunger"] = it }
     }
 
-    private fun perceptionLayer(state: WorldState, voice: ResidentUpdateVoice): String {
-        val lines = WorldRules.ambientPerceptionLines(state).map { ResidentVoice.frameText(it, voice) }
-        return (listOf(PERCEPTION_HEADER) + lines.map { "- $it" }).joinToString("\n")
+    private fun perceptionLayerFrom(lines: List<String>, voice: ResidentUpdateVoice): String {
+        val mapped = lines.map { ResidentVoice.frameText(it, voice) }
+        return (listOf(PERCEPTION_HEADER) + mapped.map { "- $it" }).joinToString("\n")
     }
+
+    private fun perceptionLayer(state: WorldState, voice: ResidentUpdateVoice): String =
+        perceptionLayerFrom(WorldRules.ambientPerceptionLines(state), voice)
 
     /** Seed frame: prompt sections (sole source), memory, state, perception, alerts. */
     fun buildSeedFrame(
@@ -221,6 +228,7 @@ object ResidentPrompts {
         layers["state"] = stateText
         if (!state.resident.asleep) layers["perception"] = perceptionLayer(state, voice)
         layers["alerts"] = alerts
+        // (perception is always full in a seed frame)
         if (format == ResidentActionFormat.FUZZY_TEXT) {
             layers["action"] = ResidentVoice.frameText(fuzzyActionLayer(prompts.effectiveActionVerbs()), voice)
         }
@@ -239,7 +247,12 @@ object ResidentPrompts {
         )
     }
 
-    /** Environment update: last result, ambient perception on awake turns, and new alerts. */
+    /**
+     * Environment update: last result, perception changes on awake turns, and new alerts.
+     * Perception is full after a seed, the first update, or a walk/place change; otherwise
+     * only lines that differ from the last sent perception are appended. Refusal and
+     * information rounds send the result only, with no perception layer.
+     */
     fun buildEnvironmentUpdate(
         state: WorldState,
         voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
@@ -253,7 +266,24 @@ object ResidentPrompts {
             .map { ResidentVoice.residentText(it, voice, recorded) }
         val layers = LinkedHashMap<String, String>()
         layers["result"] = if (result.isEmpty()) "$RESULT_HEADER\n(none)" else "$RESULT_HEADER\n$result"
-        if (!state.resident.asleep) layers["perception"] = perceptionLayer(state, voice)
+        var perceptionLines = emptyList<String>()
+        var perceptionFull = false
+        if (!state.resident.asleep && !state.resident.resultOnlyNextUpdate) {
+            val current = WorldRules.ambientPerceptionLines(state)
+            when {
+                state.resident.perceptionDirty || state.resident.lastPerception.isEmpty() -> {
+                    perceptionLines = current
+                    perceptionFull = true
+                }
+                else -> {
+                    val known = state.resident.lastPerception
+                    perceptionLines = current.filter { it !in known }
+                }
+            }
+            if (perceptionLines.isNotEmpty()) {
+                layers["perception"] = perceptionLayerFrom(perceptionLines, voice)
+            }
+        }
         layers["alerts"] = if (alerts.isEmpty()) "" else (listOf(ALERTS_HEADER) + alerts.map { "- $it" }).joinToString("\n")
         val text = layers.values.filter { it.isNotBlank() }.joinToString("\n\n")
         return EnvironmentUpdate(
@@ -262,6 +292,8 @@ object ResidentPrompts {
             text = text,
             layerTokens = tokenMap(layers),
             totalTokens = PromptBudget.estimate(text),
+            perceptionLines = perceptionLines,
+            perceptionFull = perceptionFull,
         )
     }
 

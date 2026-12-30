@@ -619,7 +619,20 @@ class WorldCoordinator(
         if (stopSimFlag || stopTurnFlag) {
             return ReplyFinished(state, null, blocked = false, observerStop = true)
         }
-        val kind = WorldRules.turnKindDue(state)
+        val entry = ModelCatalog.byId(rec.meta.modelId)
+        val settings = if (entry != null) rec.meta.settings.effective(entry) else rec.meta.settings
+        val voice = ResidentUpdateVoice.fromStored(rec.meta.updateVoice)
+        val nextUpdateTokens = if (state.resident.conversationSeeded && !state.resident.asleep) {
+            ResidentPrompts.buildEnvironmentUpdate(state, voice).totalTokens
+        } else {
+            0
+        }
+        val kind = WorldRules.turnKindDue(
+            state = state,
+            contextTokens = settings.contextTokens,
+            maxOutputTokens = settings.maxOutputTokens(false),
+            nextUpdateTokens = nextUpdateTokens,
+        )
         val turn = executeTurn(state, state.slot, kind, startedMs)
         if (turn.blocked) return ReplyFinished(turn.state, turn.turnId, blocked = true)
         // A failed round that will be retried keeps the state exactly as before it.

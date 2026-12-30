@@ -180,6 +180,7 @@ object TurnPolicy {
     const val END_MODEL_ERROR = "model_error"
     const val END_INFO_CALL = "info_call"
     const val END_INFO_REFUSED = "info_refused"
+    const val END_CONTEXT_BUDGET = "context_budget_exceeded"
 
     fun maxOutputTokens(journalTurn: Boolean): Int =
         if (journalTurn) MAX_OUTPUT_TOKENS_JOURNAL else MAX_OUTPUT_TOKENS
@@ -219,7 +220,8 @@ object TurnPolicy {
         endReason == END_BUDGET_EXHAUSTED ||
         endReason == END_INVALID_CALL ||
         endReason == END_MODEL_ERROR ||
-        endReason == END_WALL_CAP
+        endReason == END_WALL_CAP ||
+        endReason == END_CONTEXT_BUDGET
 
     /** One shared observer-stop rule for the turn loop, runner, and coordinator. */
     fun isObserverStop(endReason: String?): Boolean = endReason == END_STOP_TURN
@@ -291,6 +293,40 @@ class TurnLoop(
         val triggerText = frame?.triggerText?.ifBlank { ResidentPrompts.ENVIRONMENT_TRIGGER_TEXT } ?: ""
         val allWarnings = ArrayList<String>()
         frame?.budgetOverflows?.forEach { allWarnings += "prompt budget: $it" }
+        val priorContextTokens = if (mode == "update") {
+            initialState.resident.contextSeedTokens + initialState.resident.contextUpdateTokens + initialState.resident.contextReplyTokens
+        } else {
+            0
+        }
+        val projectedPromptTokens = priorContextTokens + promptTokens
+        val outputReserve = settings.maxOutputTokens(journalTurn)
+        if (settings.contextTokens > 0 && projectedPromptTokens + outputReserve > settings.contextTokens) {
+            allWarnings += "context guard: prompt $projectedPromptTokens + output reserve $outputReserve exceeds context ${settings.contextTokens}; round not sent"
+            return TurnOutcome(
+                state = initialState,
+                callsAttempted = 0,
+                callsApplied = 0,
+                endReason = TurnPolicy.END_CONTEXT_BUDGET,
+                modelText = "",
+                thought = null,
+                journalEntry = null,
+                startJournalTurn = false,
+                warnings = allWarnings.toList(),
+                promptLayerTokens = layerTokens,
+                promptTotalTokens = projectedPromptTokens,
+                failed = true,
+                consumedSlot = false,
+                promptVersion = PromptBudget.VERSION,
+                conversationMode = mode,
+            )
+        }
+        val perceptionAtStart = if (!initialState.resident.asleep) WorldRules.ambientPerceptionLines(initialState) else emptyList()
+        val perceptionSent = when (mode) {
+            "seed" -> !initialState.resident.asleep
+            "update" -> update?.perceptionLines?.isNotEmpty() == true
+            else -> false
+        }
+        val initialPerception = initialState.resident.lastPerception
 
         var state = initialState
         val attempts = ArrayList<AttemptRecord>()
@@ -442,6 +478,9 @@ class TurnLoop(
                                 contextUpdateTokens = 0,
                                 contextReplyTokens = 0,
                                 windowReplies = 0,
+                                lastPerception = emptyList(),
+                                perceptionDirty = false,
+                                resultOnlyNextUpdate = false,
                             ),
                         )
                         ctxSeed = 0
@@ -556,6 +595,9 @@ class TurnLoop(
                             contextUpdateTokens = ctxUpdate,
                             contextReplyTokens = ctxReply,
                             windowReplies = ctxReplies,
+                            lastPerception = if (perceptionSent) perceptionAtStart else initialPerception,
+                            perceptionDirty = res.applied && fallbackCall.tool in SCENE_CHANGE_TOOLS,
+                            resultOnlyNextUpdate = !res.applied,
                         ),
                     )
                     endReason = if (res.applied) TurnPolicy.END_ACTION_APPLIED else TurnPolicy.END_CALL_REFUSED
@@ -612,6 +654,9 @@ class TurnLoop(
                             contextUpdateTokens = ctxUpdate,
                             contextReplyTokens = ctxReply,
                             windowReplies = ctxReplies,
+                            lastPerception = if (perceptionSent) perceptionAtStart else initialPerception,
+                            perceptionDirty = false,
+                            resultOnlyNextUpdate = true,
                         ),
                     )
                     consumed = true
@@ -699,6 +744,9 @@ class TurnLoop(
                                     contextUpdateTokens = ctxUpdate,
                                     contextReplyTokens = ctxReply,
                                     windowReplies = ctxReplies,
+                                    lastPerception = if (perceptionSent) perceptionAtStart else initialPerception,
+                                    perceptionDirty = false,
+                                    resultOnlyNextUpdate = true,
                                 ),
                             )
                             consumed = true
@@ -752,6 +800,9 @@ class TurnLoop(
                                             contextUpdateTokens = 0,
                                             contextReplyTokens = 0,
                                             windowReplies = 0,
+                                            lastPerception = emptyList(),
+                                            perceptionDirty = false,
+                                            resultOnlyNextUpdate = false,
                                         ),
                                     )
                                     ctxSeed = frame!!.totalTokens
@@ -820,6 +871,9 @@ class TurnLoop(
                                             contextUpdateTokens = ctxUpdate,
                                             contextReplyTokens = ctxReply,
                                             windowReplies = ctxReplies,
+                                            lastPerception = if (perceptionSent) perceptionAtStart else initialPerception,
+                                            perceptionDirty = res.applied && call.tool in SCENE_CHANGE_TOOLS,
+                                            resultOnlyNextUpdate = !res.applied,
                                         ),
                                     )
                                     endReason = if (res.applied) TurnPolicy.END_ACTION_APPLIED else TurnPolicy.END_CALL_REFUSED
@@ -952,5 +1006,8 @@ class TurnLoop(
     companion object {
         /** Plain descriptive reply for a fuzzy reply with no recognized verb. */
         const val FUZZY_NOTHING_HAPPENS = "Nothing happens."
+
+        /** Actions that change the visible scene: the next update sends full perception. */
+        val SCENE_CHANGE_TOOLS = setOf("walk_to", "place", "put_in_ground")
     }
 }

@@ -375,7 +375,7 @@ class Phase2ARoundTest {
             "First-person update carries the plain refusal",
             session.updates.first().startsWith("Result\nI have too much energy to rest."),
         )
-        assertTrue("Awake first-person update includes perception", session.updates.first().contains("\n\nPerception\n"))
+        assertFalse("Refusal update sends result only, no perception", session.updates.first().contains("Perception"))
         state = second.state
 
         // Round 3: the next update repeats the refusal in first person; do_nothing applies.
@@ -387,9 +387,9 @@ class Phase2ARoundTest {
         assertTrue(session.updates.last().startsWith("Result\nI have too much energy to rest."))
         state = third.state
 
-        // Round 4: compression journal turn in a TEST world, still first person.
+        // Round 4: before-sleep journal turn in a TEST world, still first person.
         state = state.copy(
-            resident = state.resident.copy(energy = 40, pendingCompression = true),
+            resident = state.resident.copy(energy = 40, pendingSleep = SleepKind.LONG_REST),
         )
         session.reply = ModelTurnReply(
             calls = emptyList(),

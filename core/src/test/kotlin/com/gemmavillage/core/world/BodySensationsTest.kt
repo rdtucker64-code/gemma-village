@@ -176,7 +176,8 @@ class BodySensationsTest {
         assertTrue(summary.contains("long rest 32 turns +4/turn"))
         assertTrue(summary.contains("health floor 25"))
         assertTrue(summary.contains("collapse wake at energy 30"))
-        assertTrue(summary.contains("compression every 24 awake action replies"))
+        assertTrue(summary.contains("journal before sleep after 4 awake replies"))
+        assertTrue(summary.contains("context guard at 70% of context"))
         assertTrue(summary.contains("refusal texts: refusal.rest=You have too much energy to rest."))
     }
 }

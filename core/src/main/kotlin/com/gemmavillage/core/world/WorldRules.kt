@@ -3,6 +3,7 @@ package com.gemmavillage.core.world
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.ItemSize
 import com.gemmavillage.core.config.Phenomenon
+import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.tools.V1Tools
 import java.util.Locale
 import kotlin.math.abs
@@ -170,15 +171,44 @@ object WorldRules {
         return null
     }
 
-    /** True when a compression round, a pre-sleep compression, or a collapse-wake entry is due. */
-    fun compressionDue(state: WorldState): Boolean =
-        state.resident.pendingCompression ||
-            state.resident.pendingSleep != null ||
-            state.resident.awakeTurnsSinceCompression >= state.body.compressionIntervalTurns
+    /** Percent of the context budget at which a journal/compression round starts. */
+    const val CONTEXT_GUARD_PERCENT = 70
+
+    /** Tokens used by the current conversation window (seed + updates + replies). */
+    fun contextUsedTokens(state: WorldState): Int =
+        state.resident.contextSeedTokens + state.resident.contextUpdateTokens + state.resident.contextReplyTokens
+
+    /**
+     * Token limit that starts a compression round: 70% of the context budget, capped so the
+     * next reply's output reserve still fits in the context budget.
+     */
+    fun contextGuardLimit(contextTokens: Int, maxOutputTokens: Int): Int =
+        min((contextTokens * CONTEXT_GUARD_PERCENT) / 100, contextTokens - maxOutputTokens).coerceAtLeast(1)
+
+    /**
+     * True when a journal round is due: before sleep, or when the estimated context reaches
+     * the 70% guard. The old fixed every-24-replies compression is replaced by this guard.
+     */
+    fun compressionDue(
+        state: WorldState,
+        contextTokens: Int = ModelRunSettings.DEFAULT_CONTEXT_TOKENS,
+        maxOutputTokens: Int = 1024,
+        nextUpdateTokens: Int = 0,
+    ): Boolean {
+        if (state.resident.pendingSleep != null) return true
+        if (contextTokens <= 0 || !state.resident.conversationSeeded) return false
+        val limit = contextGuardLimit(contextTokens, maxOutputTokens)
+        return contextUsedTokens(state) + nextUpdateTokens >= limit
+    }
 
     /** The kind of turn due next for an awake resident. */
-    fun turnKindDue(state: WorldState): TurnKind =
-        if (compressionDue(state)) TurnKind.JOURNAL else TurnKind.ACTION
+    fun turnKindDue(
+        state: WorldState,
+        contextTokens: Int = ModelRunSettings.DEFAULT_CONTEXT_TOKENS,
+        maxOutputTokens: Int = 1024,
+        nextUpdateTokens: Int = 0,
+    ): TurnKind =
+        if (compressionDue(state, contextTokens, maxOutputTokens, nextUpdateTokens)) TurnKind.JOURNAL else TurnKind.ACTION
 
     /**
      * Validate and apply one tool call. Time advancement is not done here: TurnLoop applies the
@@ -984,8 +1014,7 @@ object WorldRules {
     private fun handleSleep(state: WorldState): CallResult {
         val resident = state.resident
         val body = state.body
-        val needsCompression = resident.pendingCompression ||
-            resident.awakeTurnsSinceCompression >= body.compressionBeforeSleepTurns
+        val needsCompression = resident.awakeTurnsSinceCompression >= body.compressionBeforeSleepTurns
         if (needsCompression) {
             val updatedResident = clearActivity(resident).copy(
                 pendingSleep = SleepKind.LONG_REST,
@@ -1255,7 +1284,6 @@ object WorldRules {
                                     health = health,
                                     asleep = false,
                                     activity = null,
-                                    pendingCompression = true,
                                     restGainUsed = 0,
                                     zeroEnergyAwakeHours = 0,
                                 )

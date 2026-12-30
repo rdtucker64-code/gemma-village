@@ -34,7 +34,7 @@ import org.junit.Test
  *
  * It runs at least two full in-world days under the persistent-conversation architecture: one
  * seed system frame per resident window, environment/tool updates only (last result + new
- * alerts), compressions every 24 awake action replies (and before sleep when due), nap/long
+ * alerts), before-sleep journals and the 70% token guard journal, nap/long
  * rest resolved in one reply, flat 15-minute action replies, free first info replies, and zero
  * skipped replies. Writes the run log plus seed, mid-window, and compression prompts to
  * core/build/reports/round7-exit-sim/.
@@ -312,7 +312,7 @@ class Phase1ExitSimulationTest {
         val turnsSorted = store.turns.sortedWith(compareBy({ it.createdAtMs }, { it.spec.turnId }))
         val journalTurns = turnsSorted.filter { it.spec.kind == TurnKind.JOURNAL }
         val actionTurns = turnsSorted.filter { it.spec.kind == TurnKind.ACTION }
-        assertTrue("Compressions ran and saved entries", journalTurns.size >= 3)
+        assertTrue("Before-sleep journals ran and saved entries", journalTurns.size >= 2)
         assertEquals("Every journal turn saved one entry", journalTurns.size, store.journals.size)
         assertTrue("Long rest happened", turnsSorted.any { it.outcome?.wakeReason == "long rest complete" })
         assertTrue("do_nothing happened", actionTurns.any { it.calls.any { c -> c.call.tool == "do_nothing" && c.result.applied } })
@@ -362,7 +362,9 @@ class Phase1ExitSimulationTest {
             }
             if (outcome.conversationMode == "update") {
                 assertTrue(outcome.promptLayerTokens.keys.all { it in setOf("result", "perception", "alerts") })
-                assertTrue("Awake updates include perception", outcome.promptLayerTokens.containsKey("perception"))
+                if (outcome.promptLayerTokens.containsKey("perception")) {
+                    assertTrue(outcome.promptLayerTokens["perception"]!! > 0)
+                }
             }
             assertTrue("No prompt budget overflow", outcome.warnings.none { it.startsWith("prompt budget:") })
         }
@@ -397,8 +399,8 @@ class Phase1ExitSimulationTest {
         assertFalse("Compression prompt has no numeric body stats", compressionPrompt.contains("/100"))
         assertFalse("Compression prompt has no clock labels", Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(compressionPrompt))
         assertNotNull(capture.firstLookResult)
-        assertTrue(capture.firstLookResult!!.contains("Perception\n"))
-        assertTrue(capture.firstLookResult!!.contains("You are in a dry shelter"))
+        assertTrue(capture.firstLookResult!!.contains("Perception\n- "))
+        assertTrue("Changed scene line is a perception line", capture.firstLookResult!!.lines().any { it.startsWith("- ") })
         assertFalse(capture.firstLookResult!!.contains("home", ignoreCase = true))
 
         // Thought mentions of "the user": zero in this test-world run's logged thoughts.

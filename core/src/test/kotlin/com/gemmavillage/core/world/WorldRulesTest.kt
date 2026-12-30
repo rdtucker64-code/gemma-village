@@ -274,15 +274,15 @@ class WorldRulesTest {
     }
 
     @Test
-    fun actionReplyToZeroEnergyCollapsesAndWakesAtThresholdWithCompressionPending() {
+    fun actionReplyToZeroEnergyCollapsesAndWakesAtThresholdWithoutFixedJournal() {
         val base = world()
         val state0 = base.copy(slot = 1L, resident = base.resident.copy(energy = 1))
         val time = WorldRules.advanceActionTime(state0)
         val state = time.state
         assertTrue("Collapse resolves to wake in the same reply", !state.resident.asleep)
         assertTrue("Energy reached the wake threshold", state.resident.energy >= state.body.collapseWakeEnergy)
-        assertTrue("Compression due on waking from collapse", state.resident.pendingCompression)
-        assertEquals(TurnKind.JOURNAL, WorldRules.turnKindDue(state))
+        assertFalse("Collapse wake no longer sets a fixed journal round", state.resident.pendingCompression)
+        assertEquals("Collapse wake continues with a normal action round", TurnKind.ACTION, WorldRules.turnKindDue(state))
         val collapseEvent = state.events.first { "collapses from weariness" in it.text }
         assertTrue("Collapse location says the shelter, not home", collapseEvent.text.contains("at the shelter"))
         assertFalse(collapseEvent.text.contains("home"))

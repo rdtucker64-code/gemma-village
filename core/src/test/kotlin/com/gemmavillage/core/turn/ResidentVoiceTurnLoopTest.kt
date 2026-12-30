@@ -135,7 +135,8 @@ class ResidentVoiceTurnLoopTest {
                     }
                 }
 
-                // The next round is an environment update carrying the result and awake perception.
+                // The first reply is an information round (check_body): the next update carries
+                // only the result, with no perception re-appended.
                 assertEquals(true, firstReply.state.resident.conversationSeeded)
                 session.reply = callReply(ActionCall("do_nothing", emptyMap()), "I stay still.")
                 val second = run(firstReply.state, TurnKind.ACTION, session, format, voice, 2)
@@ -144,23 +145,23 @@ class ResidentVoiceTurnLoopTest {
                 firstUpdateTexts[voice] = update
                 when (voice) {
                     SECOND_PERSON -> {
-                        assertTrue(update.startsWith("Result\nYour stomach feels hollow.\n\nPerception\n- You are in a dry shelter in a meadow."))
-                        assertTrue(update.contains("- A bush at your feet."))
+                        assertTrue(update.startsWith("Result\nYour stomach feels hollow."))
+                        assertFalse("Information round sends result only", update.contains("Perception"))
                         assertFalse("Phase 2B perception hides internal ids", update.contains("berry_bush_1"))
                     }
                     NAME_ADDRESSED -> {
-                        assertTrue("Update is name-prefixed: $update", update.startsWith("Result\nCalla — your stomach feels hollow.\n\nPerception\n- You are in a dry shelter in a meadow."))
-                        assertTrue(update.contains("- A bush at your feet."))
+                        assertTrue("Update is name-prefixed: $update", update.startsWith("Result\nCalla — your stomach feels hollow."))
+                        assertFalse("Information round sends result only", update.contains("Perception"))
                         assertFalse("Phase 2B perception hides internal ids", update.contains("berry_bush_1"))
                     }
                     FIRST_PERSON -> {
-                        assertTrue("First-person update: $update", update.startsWith("Result\nMy stomach feels hollow.\n\nPerception\n- I am in a dry shelter in a meadow."))
-                        assertTrue(update.contains("- I see a bush at my feet."))
+                        assertTrue("First-person update: $update", update.startsWith("Result\nMy stomach feels hollow."))
+                        assertFalse("Information round sends result only", update.contains("Perception"))
                         assertTrue(ResidentVoice.leftoverSecondPerson(update).isEmpty())
                     }
                 }
             }
-            assertEquals("Name-addressed first update keeps second-person perception wording", firstUpdateTexts[SECOND_PERSON]?.replaceFirst("Result\nYou", "Result\nCalla — you"), firstUpdateTexts[NAME_ADDRESSED])
+            assertEquals("Name-addressed first update keeps second-person wording", firstUpdateTexts[SECOND_PERSON]?.replaceFirst("Result\nYou", "Result\nCalla — you"), firstUpdateTexts[NAME_ADDRESSED])
         }
     }
 
@@ -231,7 +232,8 @@ class ResidentVoiceTurnLoopTest {
                         FIRST_PERSON -> "Result\nNothing happens."
                     }
                 }
-                assertTrue("Refusal update ($format $voice): $refusalUpdate", refusalUpdate.startsWith("$expectedRefusal\n\nPerception\n"))
+                assertTrue("Refusal update ($format $voice): $refusalUpdate", refusalUpdate.startsWith(expectedRefusal))
+                assertFalse("Refusal round sends result only, no perception", refusalUpdate.contains("Perception"))
                 assertFalse(refusalUpdate.contains("Alerts"))
 
                 // Wake result stored canonically, delivered voiced on the next update.

@@ -76,7 +76,8 @@ class LogCleanupSampleTest {
         var failedRounds = 0
 
         for (index in 0 until totalRounds) {
-            val kind = WorldRules.turnKindDue(state)
+            // One journal round in the sample; the token guard replaces the old fixed interval.
+            val kind = if (index == 30) TurnKind.JOURNAL else WorldRules.turnKindDue(state)
             val beforeMs = System.nanoTime()
             val failedHere = index == 9 && kind == TurnKind.ACTION
             if (failedHere) {

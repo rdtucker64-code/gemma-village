@@ -179,11 +179,10 @@ class Phase2AUiFixTest {
         assertTrue(firstStart.text.startsWith("My name is Nova."))
         assertTrue(session.starts.all { it.triggerText == "I am awake." })
 
-        // Updates are first-person sensation text plus ambient perception.
+        // Updates are first-person sensation text. The first update follows an info round,
+        // so it sends the result only with no perception re-append.
         assertTrue(session.updates[0].startsWith("Result\n"))
-        assertTrue(session.updates[0].contains("\n\nPerception\n"))
-        assertTrue(session.updates[0].contains("- I am in a dry shelter in a meadow."))
-        assertTrue(session.updates[0].contains("bush"))
+        assertFalse("Info round sends result only, no perception", session.updates[0].contains("Perception"))
         assertTrue(session.updates[1].startsWith("Result\nI take from the bush. I add 6 berries to my pack."))
         assertTrue(session.updates[2].startsWith("Result\nI stay still. Nothing happens."))
         assertTrue(session.updates[2].contains("- My stomach feels empty."))

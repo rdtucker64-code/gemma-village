@@ -135,18 +135,19 @@ class JournalSeedRegressionTest {
                     val entryText = "Today I gathered berries and rested. Memory $tag."
                     var index = 0
 
-                    // Run awake action turns until the compression turn is due.
-                    var guard = 0
-                    while (WorldRules.turnKindDue(state) != TurnKind.JOURNAL && guard < 40) {
+                    // Run 24 awake action turns (no fixed periodic compression), then pause
+                    // before sleep so the before-sleep journal round is due.
+                    repeat(24) {
+                        assertEquals("$tag action turn while awake", TurnKind.ACTION, WorldRules.turnKindDue(state, contextTokens = 1_000_000))
                         session.reply = replyFor(TurnKind.ACTION, format, entryText)
-                        val kind = WorldRules.turnKindDue(state)
+                        val kind = WorldRules.turnKindDue(state, contextTokens = 1_000_000)
                         val outcome = loop.run(
                             state,
                             spec(state, kind, tag, index++),
                             journals,
                             emptyList(),
                             session,
-                            settings,
+                            settings.copy(contextTokens = 1_000_000),
                             actionFormat = format,
                             updateVoice = voice,
                         )
@@ -154,9 +155,9 @@ class JournalSeedRegressionTest {
                         assertTrue("$tag action turn applied", outcome.action != null)
                         state = outcome.state
                         totalActionTurns += 1
-                        guard += 1
                     }
-                    assertEquals("$tag compression turn due", TurnKind.JOURNAL, WorldRules.turnKindDue(state))
+                    state = state.copy(resident = state.resident.copy(pendingSleep = com.gemmavillage.core.world.SleepKind.LONG_REST))
+                    assertEquals("$tag before-sleep journal due", TurnKind.JOURNAL, WorldRules.turnKindDue(state, contextTokens = 1_000_000))
 
                     // Write the journal entry on the compression turn.
                     session.reply = replyFor(TurnKind.JOURNAL, format, entryText)
@@ -166,7 +167,7 @@ class JournalSeedRegressionTest {
                         journals,
                         emptyList(),
                         session,
-                        settings,
+                        settings.copy(contextTokens = 1_000_000),
                         actionFormat = format,
                         updateVoice = voice,
                     )
@@ -179,7 +180,7 @@ class JournalSeedRegressionTest {
                     assertFalse("$tag compression resets the conversation", state.resident.conversationSeeded)
 
                     // The next action turn starts a fresh seed frame and must carry the entry.
-                    assertEquals("$tag next turn is an action", TurnKind.ACTION, WorldRules.turnKindDue(state))
+                    assertEquals("$tag next turn is an action", TurnKind.ACTION, WorldRules.turnKindDue(state, contextTokens = 1_000_000))
                     session.reply = replyFor(TurnKind.ACTION, format, entryText)
                     val next = loop.run(
                         state,
@@ -187,7 +188,7 @@ class JournalSeedRegressionTest {
                         journals,
                         emptyList(),
                         session,
-                        settings,
+                        settings.copy(contextTokens = 1_000_000),
                         actionFormat = format,
                         updateVoice = voice,
                     )
@@ -225,7 +226,7 @@ class JournalSeedRegressionTest {
 
         assertEquals("3 override modes x 2 formats x 3 voices", 18, runs)
         assertEquals("18 post-compression seed frames checked", 18, seedFramesChecked)
-        assertEquals("24 awake action turns per run before compression", 18 * 24, totalActionTurns)
+        assertEquals("24 awake action turns per run before the before-sleep journal", 18 * 24, totalActionTurns)
 
         val file = File("build/reports/phase2b-journal-seed-fix-sample.txt")
         file.parentFile.mkdirs()
@@ -233,7 +234,7 @@ class JournalSeedRegressionTest {
             buildString {
                 appendLine("PHASE 2B JOURNAL SEED REGRESSION SAMPLE (TEST world, seed 7)")
                 appendLine("Runs: $runs (3 override modes x 2 formats x 3 voices); post-compression seed frames checked: $seedFramesChecked")
-                appendLine("Action turns before compression per run: 24; total action turns: $totalActionTurns")
+                appendLine("Action turns before the before-sleep journal per run: 24; total action turns: $totalActionTurns")
                 appendLine("Every run wrote a journal entry on the compression turn and checked the next seed frame.")
                 appendLine()
                 append(samples.joinToString("\n"))

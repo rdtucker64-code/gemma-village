@@ -394,6 +394,12 @@ data class ResidentState(
     val contextUpdateTokens: Int = 0,
     val contextReplyTokens: Int = 0,
     val windowReplies: Int = 0,
+    /** Raw ambient perception lines last sent to the model in a seed or update. */
+    val lastPerception: List<String> = emptyList(),
+    /** True when the next update must send the full perception layer after a walk or place change. */
+    val perceptionDirty: Boolean = false,
+    /** True when the next update sends only the result after a refusal or information reply. */
+    val resultOnlyNextUpdate: Boolean = false,
 ) {
     val pos: TilePos get() = TilePos(x, y)
 }
