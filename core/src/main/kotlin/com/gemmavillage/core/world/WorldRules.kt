@@ -29,6 +29,10 @@ data class CallResult(
     val observerDetail: String = "",
     /** Nearest valid alternative when the refusal is fixable. */
     val offer: RefusalOffer? = null,
+    /** True when the attempt costs no in-world turn time (walk, talk attempt, short exchange). */
+    val noTimeCost: Boolean = false,
+    /** True when accumulated talk exchange time reached the turn-loss threshold. */
+    val forceTurn: Boolean = false,
 )
 
 data class SleepResult(
@@ -74,7 +78,8 @@ object WorldRules {
         invalid: Boolean = false,
         observerDetail: String = "",
         offer: RefusalOffer? = null,
-    ): CallResult = CallResult(state, false, text, invalid = invalid, observerDetail = observerDetail, offer = offer)
+        noTimeCost: Boolean = false,
+    ): CallResult = CallResult(state, false, text, invalid = invalid, observerDetail = observerDetail, offer = offer, noTimeCost = noTimeCost)
 
     private fun result(
         original: WorldState,
@@ -85,8 +90,10 @@ object WorldRules {
         journalEntry: JournalEntry? = null,
         endTurn: Boolean = false,
         observerDetail: String = "",
+        noTimeCost: Boolean = false,
+        forceTurn: Boolean = false,
     ): CallResult {
-        if (!applied) return CallResult(original, false, text, observerDetail = observerDetail)
+        if (!applied) return CallResult(original, false, text, observerDetail = observerDetail, noTimeCost = noTimeCost, forceTurn = forceTurn)
         var state = updated
         val alerts = ArrayList<String>()
         alerts += AlertRules.bodyAlerts(
@@ -117,6 +124,8 @@ object WorldRules {
             journalEntry = journalEntry,
             endTurn = endTurn,
             observerDetail = observerDetail,
+            noTimeCost = noTimeCost,
+            forceTurn = forceTurn,
         )
     }
 
@@ -272,6 +281,9 @@ object WorldRules {
             "do_nothing" -> handleDoNothing(state)
             "sleep" -> restRefusal(state) ?: handleSleep(state)
             "write_journal" -> handleWriteJournal(state, call, nowEpochMs, turnKind)
+            "talk_to" -> handleTalkTo(state, call)
+            "accept" -> handleTalkAnswer(state, call, accept = true)
+            "decline" -> handleTalkAnswer(state, call, accept = false)
             else -> refuse(state, "Nothing happens. That act does nothing here.")
         }
     }
@@ -997,6 +1009,134 @@ object WorldRules {
         )
     }
 
+    private fun otherResidentFor(state: WorldState, raw: String): ResidentState? {
+        val clean = raw.trim().lowercase(Locale.US)
+        val others = state.residents
+        if (raw.isBlank()) return others.singleOrNull()
+        return others.firstOrNull { other ->
+            other.id.equals(raw.trim(), ignoreCase = true) ||
+                other.name.equals(raw.trim(), ignoreCase = true) ||
+                (other.id in state.resident.knownResidents && other.name.equals(raw.trim(), ignoreCase = true)) ||
+                clean in setOf("other resident", "another resident", "resident", "someone", "villager", "other") && others.size == 1
+        }
+    }
+
+    /**
+     * Spoken approach to another resident. The attempt costs no time or energy. The receiver
+     * answers accept or decline in their own turn. The line enters the shared dialog channel,
+     * never a journal or turn history.
+     */
+    private fun handleTalkTo(state: WorldState, call: ActionCall): CallResult {
+        val rawTarget = call.arguments["target"]?.trim().orEmpty()
+        val text = call.arguments["text"]?.trim().orEmpty()
+        if (text.isEmpty()) return refuse(state, "Say something to talk.", noTimeCost = true)
+        val other = otherResidentFor(state, rawTarget)
+            ?: return refuse(state, "There is no one else here to talk to.", noTimeCost = true)
+        if (other.paused) return refuse(state, "${TalkRules.labelFor(state.resident, other).replaceFirstChar { it.uppercase() }} is not listening now.", noTimeCost = true)
+        val channel = TalkRules.channelId(listOf(state.resident.id, other.id))
+        val seq = state.dialogue.count { it.kind == "request" } + 1
+        val request = TalkRequest(
+            id = "talk_${state.worldId}_${state.resident.id}_${state.slot}_$seq",
+            fromId = state.resident.id,
+            toId = other.id,
+            text = text,
+            slot = state.slot,
+        )
+        var updated = state.updateResident(other.id) { it.copy(pendingTalks = it.pendingTalks + request) }
+        updated = updated.copy(
+            resident = updated.resident.copy(activity = null),
+            dialogue = updated.dialogue + DialogEntry(
+                id = request.id,
+                channel = channel,
+                fromId = state.resident.id,
+                toId = other.id,
+                text = text,
+                slot = state.slot,
+                kind = "request",
+                minutes = TalkRules.MINUTES_PER_EXCHANGE,
+            ),
+        )
+        val targetLabel = TalkRules.labelFor(state.resident, other)
+        return result(
+            state,
+            updated,
+            "You speak to $targetLabel.",
+            "${state.resident.name} spoke to ${other.name}.",
+            observerDetail = "talk=request to=${other.id} channel=$channel",
+            noTimeCost = true,
+        )
+    }
+
+    /** Receiver accepts or declines one pending talk request in their own turn. */
+    private fun handleTalkAnswer(state: WorldState, call: ActionCall, accept: Boolean): CallResult {
+        val rawFrom = call.arguments["from"]?.trim().orEmpty()
+        val pending = state.resident.pendingTalks.firstOrNull { request ->
+            rawFrom.isEmpty() || request.fromId.equals(rawFrom, ignoreCase = true) ||
+                state.residents.firstOrNull { it.id == request.fromId }?.name?.equals(rawFrom, ignoreCase = true) == true
+        } ?: return refuse(
+            state,
+            if (accept) "There is no one waiting to talk to you." else "There is no one waiting to talk to you.",
+            noTimeCost = true,
+        )
+        val responder = state.resident
+        val requester = state.residentById(pending.fromId)
+            ?: return refuse(state, "There is no one waiting to talk to you.", noTimeCost = true)
+        val channel = TalkRules.channelId(listOf(responder.id, requester.id))
+        val requesterLabel = if (accept) requester.name else TalkRules.labelFor(responder, requester)
+        val responderLabelForRequester = if (accept) responder.name else TalkRules.labelFor(requester, responder)
+        val responderKnown = if (accept) (responder.knownResidents + requester.id).distinct() else responder.knownResidents
+        val updatedResponder = responder.copy(
+            pendingTalks = responder.pendingTalks.filterNot { it.id == pending.id },
+            knownResidents = responderKnown,
+            activity = null,
+        )
+        val requesterKnown = if (accept) (requester.knownResidents + responder.id).distinct() else requester.knownResidents
+        val alert = if (accept) {
+            "$responderLabelForRequester agreed to talk."
+        } else {
+            "$responderLabelForRequester declined to talk."
+        }
+        val responderLabelForRequesterCap = responderLabelForRequester.replaceFirstChar { it.uppercase() }
+        val finalAlert = if (accept) alert else "$responderLabelForRequesterCap declined to talk."
+        val updatedRequester = requester.copy(
+            knownResidents = requesterKnown,
+            pendingAlerts = requester.pendingAlerts + (if (accept) "$responderLabelForRequesterCap agreed to talk." else finalAlert),
+        )
+        val exchanges = state.talkMinutes + TalkRules.MINUTES_PER_EXCHANGE
+        val forceTurn = exchanges >= TalkRules.TURN_LOSS_THRESHOLD_MINUTES
+        val nextTalkMinutes = if (forceTurn) 0 else exchanges
+        val seq = state.dialogue.size + 1
+        var updated = state.copy(
+            resident = updatedResponder,
+            talkMinutes = nextTalkMinutes,
+            dialogue = state.dialogue + DialogEntry(
+                id = "talk_response_${state.worldId}_${responder.id}_${state.slot}_$seq",
+                channel = channel,
+                fromId = responder.id,
+                toId = requester.id,
+                text = call.arguments["text"]?.trim().orEmpty(),
+                slot = state.slot,
+                kind = if (accept) "accept" else "decline",
+                minutes = TalkRules.MINUTES_PER_EXCHANGE,
+            ),
+        )
+        updated = updated.updateResident(requester.id) { updatedRequester }
+        val responseText = if (accept) {
+            "You agree to talk with $requesterLabel."
+        } else {
+            "You decline to talk with $requesterLabel."
+        }
+        return result(
+            state,
+            updated,
+            responseText,
+            "${responder.name} ${if (accept) "agreed to talk with" else "declined to talk with"} ${requester.name}.",
+            observerDetail = "talk=${if (accept) "accept" else "decline"} from=${requester.id} channel=$channel minutes=$exchanges",
+            noTimeCost = !forceTurn,
+            forceTurn = forceTurn,
+        )
+    }
+
     private fun handleSleep(state: WorldState): CallResult {
         val resident = state.resident
         val body = state.body
@@ -1172,13 +1312,13 @@ object WorldRules {
      * advancement or the internal sleep loop, never by a timer. When [sleepInterruptible] is true
      * and the resident is asleep, a weather change touching the skin or loud thunder wakes her.
      */
-    private fun advanceQuarter(
+    private fun advanceResidentQuarter(
         state: WorldState,
+        oldSlot: Long,
+        newSlot: Long,
         sleepInterruptible: Boolean = false,
         externalInterruption: String? = null,
     ): QuarterStep {
-        val oldSlot = state.slot
-        val newSlot = oldSlot + 1
         var resident = state.resident.copy(infoCallsThisTurn = emptyList())
         var s = state.copy(slot = newSlot)
         val body = s.body
@@ -1330,11 +1470,6 @@ object WorldRules {
             }
         }
 
-        if (WorldClock.isWakeSlot(newSlot)) newEvents += "A new day begins."
-        if (newWeather != oldWeather) {
-            newEvents += "The weather changes to ${cfg.phenomena.labelFor(newWeather)}."
-        }
-
         val alerts = ArrayList<String>()
         if (!resident.asleep && !interrupted) {
             alerts += AlertRules.bodyAlerts(state.resident, resident, body, cfg.body)
@@ -1349,14 +1484,53 @@ object WorldRules {
 
         s = s.copy(resident = resident)
         for (text in newEvents) {
-            if (text == "A new day begins.") {
-                s = appendEvent(s, text, newSlot)
-            } else {
-                s = appendEvent(s, text, newSlot)
+            s = appendEvent(s, text, newSlot)
+        }
+        return QuarterStep(s, woke, wakeReason)
+    }
+
+    /**
+     * Advance one 15-minute step for every resident, then tick the shared world once. World and
+     * animal changes never tick once per resident.
+     */
+    private fun advanceQuarter(
+        state: WorldState,
+        sleepInterruptible: Boolean = false,
+        externalInterruption: String? = null,
+    ): QuarterStep {
+        val oldSlot = state.slot
+        val newSlot = oldSlot + 1
+        val primaryId = state.resident.id
+        val worldBody = state.body
+        val worldConfig = state.config
+        var s = state.copy(slot = newSlot)
+        var primaryWoke = false
+        var primaryWakeReason: String? = null
+        val ids = state.allResidents().map { it.id }
+        for (rid in ids) {
+            val perspective = s.perspective(rid)
+            val step = advanceResidentQuarter(
+                perspective,
+                oldSlot,
+                newSlot,
+                sleepInterruptible,
+                if (rid == primaryId) externalInterruption else null,
+            )
+            s = step.state.restorePrimary(primaryId, worldBody, worldConfig)
+            if (rid == primaryId) {
+                primaryWoke = step.woke
+                primaryWakeReason = step.wakeReason
             }
         }
+        val cfg = state.config
+        val oldWeather = WorldWeather.weatherFor(state.seed, oldSlot, cfg.generation.weatherFrequencies, cfg.generation.seasons)
+        val newWeather = WorldWeather.weatherFor(state.seed, newSlot, cfg.generation.weatherFrequencies, cfg.generation.seasons)
+        if (WorldClock.isWakeSlot(newSlot)) s = appendEvent(s, "A new day begins.", newSlot)
+        if (newWeather != oldWeather) {
+            s = appendEvent(s, "The weather changes to ${cfg.phenomena.labelFor(newWeather)}.", newSlot)
+        }
         s = WorldTick.tick(s, newSlot)
-        return QuarterStep(s, woke, wakeReason)
+        return QuarterStep(s, primaryWoke, primaryWakeReason)
     }
 
     /** Advance one action reply by 15 minutes; if weariness causes collapse, resolve that sleep. */
@@ -1479,6 +1653,21 @@ object WorldRules {
         null -> null
     }
 
+    /** Visible other residents within sight radius, nearest first. */
+    fun visibleResidents(state: WorldState, map: WorldMap = mapOf(state)): List<ResidentState> {
+        val radius = effectiveSightRadius(state, map)
+        return state.residents
+            .filter { other ->
+                val dx = other.x - state.resident.x
+                val dy = other.y - state.resident.y
+                dx * dx + dy * dy <= radius * radius
+            }
+            .sortedWith(
+                compareBy<ResidentState> { max(abs(it.x - state.resident.x), abs(it.y - state.resident.y)) }
+                    .thenBy { it.id },
+            )
+    }
+
     /** Ambient perception for awake action turns: place, weather/light/plant state, and visible things/animals in distance bands. */
     fun ambientPerceptionLines(state: WorldState, map: WorldMap = mapOf(state)): List<String> {
         val lines = ArrayList<String>()
@@ -1488,6 +1677,7 @@ object WorldRules {
         val terrain = map.terrainAt(state.resident.x, state.resident.y)
         lines += WorldSeasons.plantStateLine(WorldSeasons.seasonAt(state), terrain)
         val seen = ArrayList<String>()
+        visibleResidents(state, map).forEach { seen += PlaceText.residentLine(state, it) }
         visibleNodes(state).forEach { seen += PlaceText.nodeLine(state, it) }
         val radius = effectiveSightRadius(state, map)
         seen += state.placed
@@ -1528,7 +1718,8 @@ object WorldRules {
             SkyText.weatherOnSkinLines(state).forEach { appendLine(it) }
             appendLine(WorldSeasons.plantStateLine(WorldSeasons.seasonAt(state), map.terrainAt(state.resident.x, state.resident.y)))
             appendLine("What you see")
-            val lines = visibleNodes(state).map { PlaceText.nodeLine(state, it) }.toMutableList()
+            val lines = visibleResidents(state, map).map { PlaceText.residentLine(state, it) }.toMutableList()
+            lines += visibleNodes(state).map { PlaceText.nodeLine(state, it) }
             val radius = effectiveSightRadius(state, map)
             val placedLines = state.placed.filter { placed ->
                 val dx = placed.x - state.resident.x

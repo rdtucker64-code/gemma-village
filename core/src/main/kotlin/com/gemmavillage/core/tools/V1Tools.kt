@@ -167,10 +167,19 @@ object V1Tools {
         V1Tool(
             "talk_to",
             ToolPhase.PHASE_6,
-            "Speak to a resident or animal. Public in the village log.",
+            "Speak to another resident. Takes no time or energy; they accept or decline in their own turn.",
             listOf(
-                ToolParam("target", "string", "Resident or animal id."),
+                ToolParam("target", "string", "Other resident id, name, or other resident."),
                 ToolParam("text", "string", "What you say."),
+            ),
+        ),
+        V1Tool(
+            "accept",
+            ToolPhase.PHASE_6,
+            "Accept a pending talk request from another resident in your own turn.",
+            listOf(
+                ToolParam("from", "string", "Resident id or name. Optional when one request waits.", required = false),
+                ToolParam("text", "string", "Optional words to say back.", required = false),
             ),
         ),
         V1Tool(
@@ -204,8 +213,11 @@ object V1Tools {
         V1Tool(
             "decline",
             ToolPhase.PHASE_6,
-            "Refuse a pending request from another resident. Blocks it.",
-            listOf(ToolParam("from", "string", "Resident id whose request you decline.")),
+            "Decline a pending talk request from another resident in your own turn.",
+            listOf(
+                ToolParam("from", "string", "Resident id or name. Optional when one request waits.", required = false),
+                ToolParam("text", "string", "Optional words to say back.", required = false),
+            ),
         ),
         V1Tool(
             "share_journal",
@@ -254,9 +266,12 @@ object V1Tools {
      * Stable action-turn verb set for the current phase. The offered list never depends on
      * situation: take/eat/walk_to are always present and refuse with physics when impossible.
      */
+    val TALK_VERBS: Set<String> = setOf("talk_to", "accept", "decline")
+
     val PHASE_5_ACTION_VERBS: Set<String> = setOf(
         "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
         "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
+        "talk_to", "accept", "decline",
     )
 
     /** Journal/compression turns are plain text and offer no tools. */
@@ -286,7 +301,7 @@ object V1Tools {
 
     /** Verbs that always work, even at zero energy. */
     val ALWAYS_WORK_VERBS: Set<String> = setOf(
-        "rest", "sleep", "do_nothing", "talk_to", "write_journal", "check_body", "check_pack", "examine",
+        "rest", "sleep", "do_nothing", "talk_to", "accept", "decline", "write_journal", "check_body", "check_pack", "examine",
     )
 
     /** Verbs excluded from v1. Adding any of them back needs a new ruling. */

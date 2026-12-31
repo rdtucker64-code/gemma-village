@@ -16,6 +16,7 @@ import com.gemmavillage.core.world.RefusalOffer
 import com.gemmavillage.core.world.RefusalOffers
 import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.ResidentUpdateVoice
+import com.gemmavillage.core.world.TimeResult
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
@@ -146,6 +147,8 @@ data class TurnOutcome(
     val promptSentText: String = "",
     /** First tool-role environment payload after a seed/compression frame; empty on update rounds. */
     val triggerText: String = "",
+    /** True when this turn would advance one 15-minute step; the round scheduler applies it once. */
+    val roundTimeDue: Boolean = false,
 )
 
 object TurnPolicy {
@@ -274,8 +277,17 @@ class TurnLoop(
         nowEpochMs: Long = clock(),
         actionFormat: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
         updateVoice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
+        deferTime: Boolean = false,
     ): TurnOutcome {
         val journalTurn = turn.kind == TurnKind.JOURNAL
+        var roundTimeDue = false
+        fun advanceClock(s: WorldState): TimeResult {
+            if (deferTime) {
+                roundTimeDue = true
+                return TimeResult(s, "", null, 0)
+            }
+            return WorldRules.advanceActionTime(s)
+        }
         val fuzzy = actionFormat == ResidentActionFormat.FUZZY_TEXT
         val mode: String
         var frame: ConversationFrame? = null
@@ -470,7 +482,7 @@ class TurnLoop(
                             wakeReason = sleepRes.wakeReason
                             timeAdvanced = sleepRes.minutes
                         } else {
-                            val timeRes = WorldRules.advanceActionTime(state)
+                            val timeRes = advanceClock(state)
                             state = timeRes.state
                             if (timeRes.resultText.isNotBlank()) resultText = "$resultText ${timeRes.resultText}"
                             wakeReason = timeRes.wakeReason
@@ -569,9 +581,10 @@ class TurnLoop(
                     val refusalCharged = physicsRefusal &&
                         priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
                     val walkApplied = res.applied && fallbackCall.tool == "walk_to"
-                    val advanceTime = (res.applied && !walkApplied) || refusalCharged
+                    val talkFree = fallbackCall.tool in V1Tools.TALK_VERBS && !res.forceTurn
+                    val advanceTime = ((res.applied && !walkApplied && !talkFree) || (refusalCharged && fallbackCall.tool !in V1Tools.TALK_VERBS)) || res.forceTurn
                     if (advanceTime) {
-                        val timeRes = WorldRules.advanceActionTime(state)
+                        val timeRes = advanceClock(state)
                         state = timeRes.state
                         if (timeRes.resultText.isNotBlank()) {
                             resultText = if (resultText.isBlank()) timeRes.resultText else "$resultText ${timeRes.resultText}"
@@ -636,7 +649,7 @@ class TurnLoop(
                     var resultText = FUZZY_NOTHING_HAPPENS
                     val refusalCharged = priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
                     if (refusalCharged) {
-                        val timeRes = WorldRules.advanceActionTime(state)
+                        val timeRes = advanceClock(state)
                         state = timeRes.state
                         if (timeRes.resultText.isNotBlank()) resultText = "$resultText ${timeRes.resultText}"
                         wakeReason = timeRes.wakeReason
@@ -729,7 +742,7 @@ class TurnLoop(
                             var resultText = res.resultText
                             state = res.state
                             if (charged) {
-                                val timeRes = WorldRules.advanceActionTime(state)
+                                val timeRes = advanceClock(state)
                                 state = timeRes.state
                                 if (timeRes.resultText.isNotBlank()) resultText = "$resultText ${timeRes.resultText}"
                                 timeAdvanced = timeRes.minutes
@@ -801,7 +814,7 @@ class TurnLoop(
                                         wakeReason = sleepRes.wakeReason
                                         timeAdvanced = sleepRes.minutes
                                     } else {
-                                        val timeRes = WorldRules.advanceActionTime(state)
+                                        val timeRes = advanceClock(state)
                                         state = timeRes.state
                                         if (timeRes.resultText.isNotBlank()) resultText = "$resultText ${timeRes.resultText}"
                                         wakeReason = timeRes.wakeReason
@@ -838,7 +851,9 @@ class TurnLoop(
                                     val refusalCharged = physicsRefusal &&
                                         priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
                                     val walkApplied = res.applied && call.tool == "walk_to"
-                                    val advanceTime = (res.applied && !walkApplied) || journalTurn || refusalCharged
+                                    val talkAttempt = call.tool in V1Tools.TALK_VERBS
+                                    val talkFree = talkAttempt && !res.forceTurn
+                                    val advanceTime = ((res.applied && !walkApplied && !talkFree) || journalTurn || (refusalCharged && !talkAttempt)) || res.forceTurn
                                     // Sleep and a spent rest start a long rest and resolve in one reply.
                                     val isSleepCall = call.tool == "sleep" || call.tool == "rest"
                                     if (isSleepCall && res.applied && state.resident.asleep) {
@@ -848,7 +863,7 @@ class TurnLoop(
                                         wakeReason = sleepRes.wakeReason
                                         timeAdvanced = sleepRes.minutes
                                     } else if (advanceTime) {
-                                        val timeRes = WorldRules.advanceActionTime(state)
+                                        val timeRes = advanceClock(state)
                                         state = timeRes.state
                                         if (timeRes.resultText.isNotBlank()) {
                                             resultText = if (resultText.isBlank()) timeRes.resultText else "$resultText ${timeRes.resultText}"
@@ -976,6 +991,7 @@ class TurnLoop(
             }
             timeAdvanced = 0
             wakeReason = null
+            roundTimeDue = false
             finalReason = finalReason
         }
 
@@ -1017,6 +1033,7 @@ class TurnLoop(
             wakeReason = wakeReason,
             promptSentText = promptSentText,
             triggerText = triggerText,
+            roundTimeDue = roundTimeDue,
         )
     }
 

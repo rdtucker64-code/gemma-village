@@ -38,6 +38,7 @@ data class TurnRun(
     val outcome: TurnOutcome,
     val turnId: String,
     val failed: Boolean,
+    val kind: TurnKind = TurnKind.ACTION,
 )
 
 /**
@@ -64,8 +65,15 @@ class WorldTurnRunner(
         settings: ModelRunSettings,
         actionFormat: ResidentActionFormat = ResidentActionFormat.NATIVE_TOOL_CALLS,
         updateVoice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
+        deferTime: Boolean = false,
+        stateTransform: (WorldState) -> WorldState = { it },
     ): TurnRun {
-        val baseId = "t_${state.worldId}_s${slot}_${kind.name.lowercase(Locale.US)}"
+        val multi = state.allResidents().size > 1
+        val baseId = if (multi) {
+            "t_${state.worldId}_s${slot}_${state.resident.id}_${kind.name.lowercase(Locale.US)}"
+        } else {
+            "t_${state.worldId}_s${slot}_${kind.name.lowercase(Locale.US)}"
+        }
         var turnId = baseId
         var suffix = 2
         while (port.turnExists(turnId)) {
@@ -91,12 +99,16 @@ class WorldTurnRunner(
             clock = clock,
             shouldStopTurn = shouldStopTurn,
             alreadyApplied = { callId -> port.callExists(callId) },
-            onCall = { applied -> port.saveCall(applied, turnId, clock()) },
+            onCall = { applied ->
+                val mapped = applied.copy(result = applied.result.copy(state = stateTransform(applied.result.state)))
+                port.saveCall(mapped, turnId, clock())
+            },
             onJournal = { entry -> port.saveJournal(entry, turnId, clock()) },
             wallCapMs = wallCapMs,
             maxAttempts = maxAttempts,
         )
-        val outcome = loop.run(state, turn, ownJournal, history, session, settings, startedMs, actionFormat, updateVoice)
+        val rawOutcome = loop.run(state, turn, ownJournal, history, session, settings, startedMs, actionFormat, updateVoice, deferTime)
+        val outcome = rawOutcome.copy(state = stateTransform(rawOutcome.state))
         val endedMs = clock()
         warnings += outcome.warnings
         val call = outcome.action
@@ -114,7 +126,8 @@ class WorldTurnRunner(
 
         val failed = outcome.failed
         // Observer stop and failure never mark events seen or consume the slot.
-        val seen = if (TurnPolicy.shouldMarkEventsSeen(outcome)) WorldRules.markEventsSeen(outcome.state) else outcome.state
+        val seenPerspective = if (TurnPolicy.shouldMarkEventsSeen(rawOutcome)) WorldRules.markEventsSeen(rawOutcome.state) else rawOutcome.state
+        val seen = stateTransform(seenPerspective)
         port.finishTurn(
             turn = turn,
             outcome = outcome,
@@ -126,7 +139,7 @@ class WorldTurnRunner(
             durationMs = (endedMs - startedMs).coerceAtLeast(0L),
             consumingSlot = TurnPolicy.shouldConsumeSlot(outcome),
         )
-        return TurnRun(seen, outcome, turnId, failed)
+        return TurnRun(seen, outcome, turnId, failed, kind)
     }
 
     fun clearLoopFlags() {

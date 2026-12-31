@@ -251,7 +251,7 @@ class ResidentVoiceTest {
         val fuzzyFirst = ResidentPrompts.buildSeedFrame(base, emptyList(), ResidentActionFormat.FUZZY_TEXT, FIRST_PERSON)
         assertEquals(fuzzySecond.text, fuzzyName.text)
         assertTrue(fuzzyFirst.text.contains("How I act\nI act by writing what I do in plain words at the start of my reply."))
-        assertTrue(fuzzyFirst.text.contains("I can write: check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal."))
+        assertTrue(fuzzyFirst.text.contains("I can write: check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal, talk to, accept talk, decline talk."))
         assertTrue(fuzzyFirst.text.contains("If I write something that cannot be done here, nothing happens."))
         assertEquals("Write my journal entry in plain words in my reply.", ResidentVoice.frameText(ResidentPrompts.FUZZY_JOURNAL_LINE, FIRST_PERSON))
         assertEquals("Write your journal entry in plain words in your reply.", ResidentVoice.frameText(ResidentPrompts.FUZZY_JOURNAL_LINE, NAME_ADDRESSED))

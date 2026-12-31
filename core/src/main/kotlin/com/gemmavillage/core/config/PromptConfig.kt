@@ -72,7 +72,8 @@ data class PromptConfig(
         val source = if (verbSetVersion < CURRENT_VERB_SET_VERSION) {
             val hiddenNow = hiddenVerbs.toSet()
             copy(
-                offeredActionVerbs = (offeredActionVerbs + PHASE_2B_ADDED_ACTION_VERBS.filter { it !in hiddenNow }).distinct(),
+                offeredActionVerbs = (offeredActionVerbs + PHASE_2B_ADDED_ACTION_VERBS + MULTI_RESIDENT_ADDED_ACTION_VERBS)
+                    .filter { it !in hiddenNow }.distinct(),
                 offeredJournalVerbs = (offeredJournalVerbs + JOURNAL_VERB_CATALOG.filter { it !in hiddenNow }).distinct(),
                 verbSetVersion = CURRENT_VERB_SET_VERSION,
             )
@@ -141,19 +142,23 @@ data class PromptConfig(
         val ACTION_VERB_CATALOG: List<String> = listOf(
             "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
             "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
+            "talk_to", "accept", "decline",
         )
         val JOURNAL_VERB_CATALOG: List<String> = listOf("write_journal")
         val ALL_OFFERABLE: List<String> = (ACTION_VERB_CATALOG + JOURNAL_VERB_CATALOG).distinct()
         val DEFAULT_ACTION_VERBS: List<String> = ACTION_VERB_CATALOG
         val DEFAULT_JOURNAL_VERBS: List<String> = JOURNAL_VERB_CATALOG
 
-        const val CURRENT_VERB_SET_VERSION = 2
+        const val CURRENT_VERB_SET_VERSION = 3
         const val CURRENT_PROMPT_SECTION_VERSION = 1
 
         /** Action verbs added in Phase 2B; legacy saved defaults get these unless hidden. */
         val PHASE_2B_ADDED_ACTION_VERBS: List<String> = listOf(
             "examine", "combine", "place", "put_in_ground", "write_journal",
         )
+
+        /** Talk verbs added for two residents; legacy saved defaults get these unless hidden. */
+        val MULTI_RESIDENT_ADDED_ACTION_VERBS: List<String> = listOf("talk_to", "accept", "decline")
 
         /** Friendly words for verbs, used by the fuzzy text action layer. */
         val FUZZY_WORDS: Map<String, String> = mapOf(
@@ -170,6 +175,9 @@ data class PromptConfig(
             "sleep" to "sleep",
             "do_nothing" to "do nothing",
             "write_journal" to "write journal",
+            "talk_to" to "talk to",
+            "accept" to "accept talk",
+            "decline" to "decline talk",
         )
 
         private val json = Json {

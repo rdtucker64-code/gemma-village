@@ -280,7 +280,7 @@ class Phase2CTest {
         val v4Test = testWorld().copy(schemaVersion = 4, animals = emptyList())
         val encodedTest = WorldSnapshot.encode(v4Test)
         val decodedTest = WorldSnapshot.decode(encodedTest)
-        assertEquals(5, decodedTest.schemaVersion)
+        assertEquals(6, decodedTest.schemaVersion)
         assertTrue("TEST v4 snapshot should migrate and spawn animals", decodedTest.animals.isNotEmpty())
 
         val v4Living = v4Test.copy(worldId = "living", kind = WorldKind.LIVING, seed = 3L)

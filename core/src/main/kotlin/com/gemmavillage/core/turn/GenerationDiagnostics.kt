@@ -126,7 +126,11 @@ class ConversationTranscript {
         pendingUpdate = com.gemmavillage.core.prompt.ResidentPrompts.retryUpdateText(pending, promptSuffix)
     }
 
-    /** Saves the tool message and model reply after a successful reply. */
+    /**
+     * Saves the tool message and model reply after a successful reply. Saved model messages
+     * carry NO thought channel, so previous-turn thoughts are never replayed in multi-turn
+     * history (Gemma 4 guide). Observer logs and attempt records keep the full thought.
+     */
     fun commit(replyText: String, thought: String?, calls: List<ActionCall>) {
         val update = pendingUpdate ?: return
         saved += TranscriptMessage(
@@ -135,12 +139,11 @@ class ConversationTranscript {
             text = update,
         )
         savedReplies += 1
-        val replayThought = thought?.let { ReplayTrim.trimThought(it) }?.takeIf { it.isNotBlank() }
         saved += TranscriptMessage(
             role = TranscriptRole.MODEL,
             label = "saved model reply #$savedReplies",
             text = replyText,
-            channels = if (replayThought != null) mapOf("thought" to replayThought) else emptyMap(),
+            channels = emptyMap(),
             toolCalls = calls.toList(),
         )
         beforeLast.clear()

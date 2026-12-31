@@ -18,6 +18,9 @@ import kotlin.math.sqrt
 object WorldGenerator {
     const val HOME_X = 52
     const val HOME_Y = 32
+    /** Second resident's dry hole at the west end of the island. */
+    const val HOME2_X = 8
+    const val HOME2_Y = 36
     const val START_CLEARANCE_TILES = 5
     const val NODE_SPACING_TILES = 3
     const val VANTAGE_SIGHT_RADIUS = 36
@@ -38,6 +41,14 @@ object WorldGenerator {
     /** Deterministic random English-sounding name for a world seed. */
     fun residentNameFor(seed: Long): String =
         RESIDENT_NAMES[Random(seed xor 0x4E414D45L).nextInt(RESIDENT_NAMES.size)]
+
+    /** Deterministic name for the second resident, distinct from [first] when possible. */
+    fun secondResidentNameFor(seed: Long, first: String): String {
+        val random = Random(seed xor 0x5345434F4EL)
+        val start = random.nextInt(RESIDENT_NAMES.size)
+        val ordered = RESIDENT_NAMES.drop(start) + RESIDENT_NAMES.take(start)
+        return ordered.firstOrNull { !it.equals(first, ignoreCase = true) } ?: ordered.first()
+    }
 
     /** The recorded resident name; old snapshots with the legacy placeholder get the seed name. */
     fun residentName(state: WorldState): String {
@@ -68,6 +79,12 @@ object WorldGenerator {
     }
 
     private fun inStartHole(x: Int, y: Int): Boolean = x == HOME_X && y == HOME_Y
+
+    /** Second dry hole at the other end of the island. */
+    private fun inSecondStartHole(x: Int, y: Int): Boolean = x == HOME2_X && y == HOME2_Y
+
+    private fun inSecondStartClearing(x: Int, y: Int): Boolean =
+        max(abs(x - HOME2_X), abs(y - HOME2_Y)) <= 2
 
     /** Open worn-ground clearing at the mouth of the start hole. */
     private fun inStartClearing(x: Int, y: Int): Boolean =
@@ -179,9 +196,11 @@ object WorldGenerator {
         val d = sqrt(nx * nx + ny * ny) + (hash01(seed, x, y, 1) - 0.5) * 0.025
         if (d > 1.0) return Terrain.WATER.code
 
-        // Dry start hole in the eastern rocks, its small open clearing, and the upper rocks vantage.
+        // Dry start holes at both ends of the island, their small open clearings, and the upper rocks vantage.
         if (inStartHole(x, y)) return Terrain.ROCK_HOLE.code
         if (inStartClearing(x, y)) return Terrain.PATH.code
+        if (inSecondStartHole(x, y)) return Terrain.ROCK_HOLE.code
+        if (inSecondStartClearing(x, y)) return Terrain.PATH.code
         if (inVantage(x, y)) return Terrain.VANTAGE.code
 
         // Worn ground paths and the stream.
@@ -213,8 +232,10 @@ object WorldGenerator {
         val map = map(seed)
         check(map.terrainAt(HOME_X, HOME_Y) == Terrain.ROCK_HOLE) { "Home must be in the dry rock hole." }
 
+        val firstName = residentName?.trim() ?: residentNameFor(seed)
         val resident = ResidentState(
-            name = residentName?.trim() ?: residentNameFor(seed),
+            id = "resident_1",
+            name = firstName,
             x = HOME_X,
             y = HOME_Y,
             energy = body.startEnergy.coerceIn(0, 100),
@@ -222,6 +243,27 @@ object WorldGenerator {
             health = body.startHealth.coerceIn(body.healthFloor, 100),
             known = revealKnown(HOME_X, HOME_Y, body.sightRadius, emptyList()),
             eventsSeen = 0,
+            body = body,
+            prompts = config.prompts,
+            promptPresetId = "default",
+            homeX = HOME_X,
+            homeY = HOME_Y,
+        )
+        val second = ResidentState(
+            id = "resident_2",
+            name = secondResidentNameFor(seed, firstName),
+            x = HOME2_X,
+            y = HOME2_Y,
+            energy = body.startEnergy.coerceIn(0, 100),
+            hunger = body.startHunger.coerceIn(0, 100),
+            health = body.startHealth.coerceIn(body.healthFloor, 100),
+            known = revealKnown(HOME2_X, HOME2_Y, body.sightRadius, emptyList()),
+            eventsSeen = 0,
+            body = body,
+            prompts = config.prompts,
+            promptPresetId = "default",
+            homeX = HOME2_X,
+            homeY = HOME2_Y,
         )
         val (nodes, placed) = placeNodes(seed, map)
         val (animals, burrows, nextSeq) = WorldAnimals.spawnInitial(
@@ -234,7 +276,7 @@ object WorldGenerator {
             startSeq = placed.size + 1,
         )
         return WorldState(
-            schemaVersion = 5,
+            schemaVersion = 6,
             worldId = worldId,
             kind = kind,
             seed = seed,
@@ -246,6 +288,7 @@ object WorldGenerator {
             animals = animals,
             nextThingSeq = nextSeq,
             resident = resident,
+            residents = listOf(second),
             homeX = HOME_X,
             homeY = HOME_Y,
             config = config,
@@ -323,11 +366,13 @@ object WorldGenerator {
                 if (!terrain.walkable) continue
                 if (terrain == Terrain.PATH || terrain == Terrain.ROCK_HOLE || terrain == Terrain.VANTAGE) continue
                 if (max(abs(x - HOME_X), abs(y - HOME_Y)) <= START_CLEARANCE_TILES) continue
+                if (max(abs(x - HOME2_X), abs(y - HOME2_Y)) <= START_CLEARANCE_TILES) continue
                 candidates.add(Spot(x, y, terrain))
             }
         }
         val occupied = ArrayList<TilePos>()
         occupied.add(TilePos(HOME_X, HOME_Y))
+        occupied.add(TilePos(HOME2_X, HOME2_Y))
 
         fun preferred(kind: NodeKind, terrain: Terrain): Boolean = when (kind) {
             NodeKind.BERRY_BUSH -> terrain == Terrain.MEADOW

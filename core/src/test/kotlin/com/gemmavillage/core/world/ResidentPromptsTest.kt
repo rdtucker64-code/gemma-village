@@ -112,7 +112,7 @@ class ResidentPromptsTest {
         assertTrue(native.text.endsWith("Choose a tool to use."))
         assertFalse(native.text.contains("How you act"))
         assertTrue(fuzzy.text.contains("How you act"))
-        assertTrue(fuzzy.text.contains("You can write: check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal."))
+        assertTrue(fuzzy.text.contains("You can write: check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal, talk to, accept talk, decline talk."))
         assertTrue(fuzzy.text.contains("On a journal turn, your whole reply is your journal entry, in plain words."))
         assertTrue(fuzzy.text.contains("If you write something that cannot be done here, nothing happens."))
         assertTrue("Fuzzy action layer is counted in layer tokens", fuzzy.layerTokens.containsKey("action"))

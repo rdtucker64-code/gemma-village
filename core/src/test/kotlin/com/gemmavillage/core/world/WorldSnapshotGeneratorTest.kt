@@ -256,7 +256,7 @@ class WorldSnapshotGeneratorTest {
 
         val legacySchema3 = legacy.copy(schemaVersion = 3)
         val migrated3 = WorldSnapshot.decode(WorldSnapshot.encode(legacySchema3))
-        assertEquals(5, migrated3.schemaVersion)
+        assertEquals(6, migrated3.schemaVersion)
         assertTrue(migrated3.nodes.none { it.kind == NodeKind.DEAD_BRANCH })
         assertEquals(
             6,
@@ -264,8 +264,12 @@ class WorldSnapshotGeneratorTest {
         )
 
         val living = legacy.copy(schemaVersion = 5, kind = WorldKind.LIVING)
-        val livingDecoded = WorldSnapshot.decode(WorldSnapshot.encode(living))
-        assertTrue("Living worlds are not auto-migrated", livingDecoded.nodes.any { it.kind == NodeKind.DEAD_BRANCH })
+        try {
+            WorldSnapshot.decode(WorldSnapshot.encode(living))
+            org.junit.Assert.fail("Schema-5 LIVING worlds are blocked from auto-migration")
+        } catch (_: WorldMigrationRequiredException) {
+            // Expected: the schema-6 migration is TEST only.
+        }
     }
 
     @Test

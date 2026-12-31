@@ -7,6 +7,7 @@ import com.gemmavillage.core.world.ItemCatalog
 import com.gemmavillage.core.world.NodeKind
 import com.gemmavillage.core.world.PlacedKind
 import com.gemmavillage.core.world.ThingResolver
+import com.gemmavillage.core.world.Terrain
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldState
@@ -230,10 +231,6 @@ object FuzzyActionParser {
         "north-east", "north-west", "south-east", "south-west", "northeast", "northwest", "southeast", "southwest",
         "north", "south", "east", "west", "ne", "nw", "se", "sw", "n", "s", "e", "w",
     )
-    private val LANDMARKS: List<String> = listOf(
-        "broken bridge", "bridge", "stream", "water", "shore", "beach", "bank", "woods", "forest",
-        "meadow", "clearing", "grass",
-    )
 
     private val NUMBER_WORDS: Map<String, Int> = mapOf(
         "zero" to 0, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
@@ -329,7 +326,10 @@ object FuzzyActionParser {
                 )
 
             "examine" -> {
-                val target = findThingPhrase(rest, state, strictTargets)
+                val thing = findThingPhrase(rest, state, strictTargets)
+                val terrain = findTerrainPhrase(rest, state, strictTargets)
+                val target = listOfNotNull(thing, terrain)
+                    .minWithOrNull(compareBy<PhraseMatch> { it.start }.thenByDescending { it.end - it.start })
                     ?: return FuzzyParseResult(null, 0.35, "verb 'examine' matched \"${verbMatch.phrase}\" but no thing is named", verb, verbMatch.phrase)
                 strictGate(
                     FuzzyParseResult(
@@ -669,12 +669,23 @@ object FuzzyActionParser {
         for (direction in DIRECTIONS) {
             wordRegex(direction).find(lower)?.let { candidates += PhraseMatch(it.range.first, it.range.last + 1, direction, direction) }
         }
-        for (landmark in LANDMARKS) {
-            wordRegex(landmark).find(lower)?.let { candidates += PhraseMatch(it.range.first, it.range.last + 1, landmark, landmark) }
-        }
+        findTerrainPhrase(lower, state, plainOnly)?.let { match -> candidates += match }
         findThingPhrase(lower, state, plainOnly)?.let { match -> candidates += match }
         return candidates.filter { it.label.isNotBlank() }
             .minWithOrNull(compareBy<PhraseMatch> { it.start }.thenByDescending { it.end - it.start })
+    }
+
+    private fun findTerrainPhrase(lower: String, state: WorldState, plainOnly: Boolean = false): PhraseMatch? {
+        val candidates = ArrayList<PhraseMatch>()
+        for (terrain in Terrain.entries) {
+            for (alias in ThingResolver.terrainAliases(state, terrain)) {
+                if (alias.isBlank() || (plainOnly && '_' in alias)) continue
+                wordRegex(alias).find(lower)?.let { match ->
+                    candidates += PhraseMatch(match.range.first, match.range.last + 1, alias, alias)
+                }
+            }
+        }
+        return candidates.minWithOrNull(compareBy<PhraseMatch> { it.start }.thenByDescending { it.end - it.start })
     }
 
     private fun extractCount(lower: String): Int? {

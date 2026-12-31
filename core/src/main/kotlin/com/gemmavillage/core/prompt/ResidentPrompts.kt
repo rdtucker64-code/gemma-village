@@ -74,7 +74,7 @@ data class EnvironmentUpdate(
 
 /** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "island-walk-burrow-2026-12-31.1"
+    const val VERSION = "two-residents-2026-12-31.1"
     const val RULES_TOKENS = 560
     const val JOURNAL_TOKENS = 760
     const val EVENTS_TOKENS = 760
@@ -113,6 +113,7 @@ object ResidentPrompts {
     const val FUZZY_JOURNAL_LINE = "Write your journal entry in plain words in your reply."
     const val FUZZY_VERBS_LINE = "check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing"
     const val PERCEPTION_HEADER = "Perception"
+    const val TALK_HEADER = "Talk"
 
     /**
      * Plain-words action frame for fuzzy mode. No schemas, no JSON, no function language, and no
@@ -228,6 +229,8 @@ object ResidentPrompts {
         layers["state"] = stateText
         if (!state.resident.asleep) layers["perception"] = perceptionLayer(state, voice)
         layers["alerts"] = alerts
+        val talkLines = pendingTalkLines(state, voice)
+        if (talkLines.isNotEmpty()) layers["talk"] = talkLines.joinToString("\n")
         // (perception is always full in a seed frame)
         if (format == ResidentActionFormat.FUZZY_TEXT) {
             layers["action"] = ResidentVoice.frameText(fuzzyActionLayer(prompts.effectiveActionVerbs()), voice)
@@ -285,6 +288,8 @@ object ResidentPrompts {
             }
         }
         layers["alerts"] = if (alerts.isEmpty()) "" else (listOf(ALERTS_HEADER) + alerts.map { "- $it" }).joinToString("\n")
+        val talkLines = pendingTalkLines(state, voice)
+        if (talkLines.isNotEmpty()) layers["talk"] = talkLines.joinToString("\n")
         val text = layers.values.filter { it.isNotBlank() }.joinToString("\n\n")
         return EnvironmentUpdate(
             result = result,
@@ -378,6 +383,7 @@ object ResidentPrompts {
         } else {
             "Calling the same verb again continues an activity. Any other action ends it."
         }
+        rules += "Talking to another resident takes no time or energy. They accept or decline in their own turn."
         rules += PromptConfig.DEFAULT_HONESTY_LINE
         return rules
     }
@@ -407,6 +413,21 @@ object ResidentPrompts {
     private fun nowLines(state: WorldState, voice: ResidentUpdateVoice): List<String> {
         val activity = WorldRules.activityLine(state) ?: "You are not in the middle of anything."
         return listOf("- ${ResidentVoice.frameText(activity, voice)}")
+    }
+
+    /** Pending talk requests waiting for this resident's accept or decline in their own turn. */
+    private fun pendingTalkLines(state: WorldState, voice: ResidentUpdateVoice): List<String> {
+        val me = state.resident
+        if (me.pendingTalks.isEmpty()) return emptyList()
+        val lines = ArrayList<String>()
+        lines += ResidentVoice.frameText(TALK_HEADER, voice)
+        for (request in me.pendingTalks) {
+            val other = state.residentById(request.fromId) ?: state.residents.firstOrNull { it.id == request.fromId }
+            val label = if (request.fromId in me.knownResidents && other != null) other.name else "The other resident"
+            val line = "$label says: \"${request.text}\" You can accept or decline."
+            lines += "- ${ResidentVoice.frameText(line, voice)}"
+        }
+        return lines
     }
 
     private fun alertsLayer(state: WorldState, voice: ResidentUpdateVoice): String {

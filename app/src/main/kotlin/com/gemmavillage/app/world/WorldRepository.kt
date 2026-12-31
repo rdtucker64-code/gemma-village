@@ -202,6 +202,19 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         )
     }
 
+    /** Saves a state-only change (for example a per-resident pause) without touching turn bookkeeping. */
+    fun saveState(state: WorldState, nowMs: Long) {
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            val hash = WorldSnapshot.stateHash(state, journals())
+            writeState(db, state, hash, nowMs)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun setLastProcessedSlot(slot: Long) {
         helper.writableDatabase.update("world_meta", ContentValues().apply { put("last_slot", slot) }, "id = ?", arrayOf(worldId))
     }

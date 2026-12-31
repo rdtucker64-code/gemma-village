@@ -138,7 +138,7 @@ class PromptConfigTest {
         assertFalse("Old snapshot has no marker", oldSnapshot.contains("verbSetVersion"))
         val migratedSnapshot = WorldSnapshot.decode(oldSnapshot)
         assertEquals(
-            setOf("check_body", "rest") + PromptConfig.PHASE_2B_ADDED_ACTION_VERBS,
+            setOf("check_body", "rest") + PromptConfig.PHASE_2B_ADDED_ACTION_VERBS + PromptConfig.MULTI_RESIDENT_ADDED_ACTION_VERBS,
             V1Tools.offeredIn(migratedSnapshot, TurnKind.ACTION),
         )
     }

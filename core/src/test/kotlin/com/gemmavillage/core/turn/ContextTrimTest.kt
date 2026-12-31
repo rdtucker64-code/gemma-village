@@ -193,12 +193,13 @@ class ContextTrimTest {
             calls = listOf(ActionCall("take", mapOf("target" to "berry bush", "count" to "2"))),
         )
         val saved = transcript.savedMessages().last()
-        assertEquals(mapOf("thought" to "I want to take the berries."), saved.channels)
+        assertTrue("Saved model messages carry no thought channel", saved.channels.isEmpty())
+        assertEquals("Saved model tool call stays", listOf(ActionCall("take", mapOf("target" to "berry bush", "count" to "2"))), saved.toolCalls)
 
         transcript.prepareUpdate("Result\nYou stay still.")
         transcript.commit(replyText = "", thought = "You are Tessa.\nYou're Tessa.\nYour name is Tessa.", calls = listOf(ActionCall("do_nothing", emptyMap())))
         val echoOnly = transcript.savedMessages().last()
-        assertTrue("Echo-only thought is dropped from replay", echoOnly.channels.isEmpty())
+        assertTrue("Saved model messages never carry thought, echo or not", echoOnly.channels.isEmpty())
 
         assertEquals(
             "Inline identity echo is removed, real thought stays",
@@ -210,6 +211,13 @@ class ContextTrimTest {
             "I want to check the berry bush.",
             ReplayTrim.trimThought("I want to check the berry bush."),
         )
+
+        // Observer log and attempt records keep the full thought unchanged while replay is stripped.
+        val loopSession = PersistentTestSession()
+        loopSession.enqueue(ActionCall("do_nothing", emptyMap()), thought = "I want to check the berry bush.")
+        val outcome = TurnLoop().run(base(), spec(base(), TurnKind.ACTION, 9), emptyList(), emptyList(), loopSession, settings())
+        assertEquals("Observer outcome keeps full thought", "I want to check the berry bush.", outcome.thought)
+        assertEquals("Attempt record keeps full thought", "I want to check the berry bush.", outcome.attempts.first().thought)
     }
 
     @Test

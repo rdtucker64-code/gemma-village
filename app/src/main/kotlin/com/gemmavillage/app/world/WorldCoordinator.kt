@@ -13,6 +13,7 @@ import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.turn.AppliedCall
 import com.gemmavillage.core.turn.ConsecutiveFailureTracker
 import com.gemmavillage.core.turn.FailureAction
+import com.gemmavillage.core.turn.MultiResidentRoundRunner
 import com.gemmavillage.core.turn.RunLogCall
 import com.gemmavillage.core.turn.RunLogExporter
 import com.gemmavillage.core.turn.RunLogIntervention
@@ -64,6 +65,8 @@ data class WorldUiState(
     val activeTurnId: String? = null,
     val error: String? = null,
     val notice: String? = null,
+    /** Observer view selection: null shows both in lists; one id focuses the watch summary. */
+    val selectedResidentId: String? = null,
 ) {
     val hasWorld: Boolean get() = record != null
     val running: Boolean get() = record?.meta?.stopped == false
@@ -105,8 +108,8 @@ class WorldCoordinator(
     private val failureTracker = ConsecutiveFailureTracker()
     private val initialized = CompletableDeferred<Unit>()
 
-    private val turnRunner by lazy {
-        WorldTurnRunner(
+    private val roundRunner by lazy {
+        MultiResidentRoundRunner(
             port = AppTurnPort(),
             clock = { System.currentTimeMillis() },
             shouldStopTurn = { stopTurnFlag || stopSimFlag },
@@ -208,15 +211,47 @@ class WorldCoordinator(
         val turns = if (rec == null) emptyList() else runCatching { repo.turns() }.getOrDefault(emptyList())
         val interventions = if (rec == null) emptyList() else runCatching { repo.interventions() }.getOrDefault(emptyList())
         _ui.update { current ->
+            val chosen = current.selectedResidentId?.takeIf { id -> rec?.state?.residentById(id) != null }
+                ?: rec?.state?.resident?.id
             current.copy(
                 record = rec,
                 journals = journals,
                 turns = turns,
                 interventions = interventions,
                 activeTurnId = activeTurnId,
+                selectedResidentId = chosen,
             )
         }
         onServiceStateChanged()
+    }
+
+    /** Observer: switch the focused resident view. */
+    fun selectResident(residentId: String?) {
+        _ui.update { current ->
+            val valid = residentId?.takeIf { id -> current.record?.state?.residentById(id) != null }
+            current.copy(selectedResidentId = valid)
+        }
+    }
+
+    /** Observer: pause or resume one resident without pausing the others. */
+    fun setResidentPaused(residentId: String, paused: Boolean, reason: String) {
+        if (!requireReason(reason)) return
+        scope.launch {
+            runCatching {
+                val rec = repo.record() ?: run { setError("No world exists."); return@launch }
+                val resident = rec.state.residentById(residentId) ?: run { setError("Unknown resident: $residentId"); return@launch }
+                val state = rec.state.updateResident(residentId) { it.copy(paused = paused) }
+                val slot = state.slot
+                repo.addIntervention(
+                    if (paused) InterventionKind.PAUSE else InterventionKind.RESUME,
+                    "Resident ${resident.name}: ${reason.trim()}",
+                    null, slot, WorldClock.dayOf(slot), WorldClock.hourOf(slot), System.currentTimeMillis(),
+                )
+                repo.saveState(state, System.currentTimeMillis())
+                setNotice("${resident.name} is ${if (paused) "paused" else "active again"}. Other residents keep acting.")
+                refresh()
+            }.onFailure { setError("Resident pause failed: ${it.message ?: it.javaClass.simpleName}") }
+        }
     }
 
     /** What the foreground service should show for this world, or null when it is not running. */
@@ -609,94 +644,37 @@ class WorldCoordinator(
     )
 
     private suspend fun processReply(rec: WorldRecord): ReplyFinished {
-        var state = rec.state
-        val startedMs = System.currentTimeMillis()
-        // Sleep is resolved inside its own reply; this recovers only a legacy snapshot that was
-        // saved asleep mid-collapse.
-        if (state.resident.asleep) {
-            state = WorldRules.completeSleep(state).state
-        }
         if (stopSimFlag || stopTurnFlag) {
-            return ReplyFinished(state, null, blocked = false, observerStop = true)
+            return ReplyFinished(rec.state, null, blocked = false, observerStop = true)
         }
-        val entry = ModelCatalog.byId(rec.meta.modelId)
-        val settings = if (entry != null) rec.meta.settings.effective(entry) else rec.meta.settings
-        val voice = ResidentUpdateVoice.fromStored(rec.meta.updateVoice)
-        val nextUpdateTokens = if (state.resident.conversationSeeded && !state.resident.asleep) {
-            ResidentPrompts.buildEnvironmentUpdate(state, voice).totalTokens
-        } else {
-            0
+        val current = runCatching { repo.record() }.getOrNull() ?: return ReplyFinished(rec.state, null, blocked = true)
+        if (current.meta.stopped || current.meta.paused) {
+            return ReplyFinished(current.state, null, blocked = true)
         }
-        val kind = WorldRules.turnKindDue(
-            state = state,
-            contextTokens = settings.contextTokens,
-            maxOutputTokens = settings.maxOutputTokens(false),
-            nextUpdateTokens = nextUpdateTokens,
-        )
-        val turn = executeTurn(state, state.slot, kind, startedMs)
-        if (turn.blocked) return ReplyFinished(turn.state, turn.turnId, blocked = true)
-        // A failed round that will be retried keeps the state exactly as before it.
-        if (turn.outcome?.failed == true) return ReplyFinished(turn.state, turn.turnId, blocked = false)
-        if (TurnPolicy.isObserverStop(turn.outcome)) {
-            return ReplyFinished(turn.state, turn.turnId, blocked = false, observerStop = true)
-        }
-        val seen = WorldRules.markEventsSeen(turn.state)
-        return ReplyFinished(seen, turn.turnId, blocked = false)
-    }
-
-    private data class Executed(
-        val state: WorldState,
-        val startJournalTurn: Boolean,
-        val outcome: TurnOutcome?,
-        val turnId: String?,
-        val blocked: Boolean,
-    )
-
-    private suspend fun executeTurn(
-        stateIn: WorldState,
-        slot: Long,
-        kind: CoreTurnKind,
-        startedMs: Long,
-    ): Executed {
-        val current = runCatching { repo.record() }.getOrNull()
-        if (current == null || current.meta.stopped || current.meta.paused) {
-            return Executed(stateIn, false, null, null, true)
-        }
-
         val modelError = ensureModel(current.meta)
         if (modelError != null) {
             repo.setControl(paused = false, stopped = true, nextSlotDueMs = current.meta.nextSlotDueMs)
             closeModel()
             setError(modelError)
             refresh()
-            return Executed(stateIn, false, null, null, true)
+            return ReplyFinished(current.state, null, blocked = true)
         }
-
         val activeModel = model
         if (activeModel == null) {
-            return Executed(stateIn, false, null, null, true)
+            return ReplyFinished(current.state, null, blocked = true)
         }
         val entry = ModelCatalog.byId(current.meta.modelId)
         val settings = if (entry != null) current.meta.settings.effective(entry) else current.meta.settings
-        activeTurnId = "t_${repo.worldId}_s${slot}_${kind.name.lowercase(Locale.US)}"
+        val slot = current.state.slot
+        activeTurnId = "round_${repo.worldId}_s$slot"
         refresh()
-        val session = try {
-            activeModel.sessionFor(stateIn.resident.id)
-        } catch (t: Throwable) {
-            activeTurnId = null
-            setError("Could not open the model conversation: ${t.message ?: t.javaClass.simpleName}")
-            refresh()
-            return Executed(stateIn, false, null, null, true)
-        }
-
-        val run = try {
-            turnRunner.runTurn(
-                state = stateIn,
+        val round = try {
+            roundRunner.runRound(
+                state = current.state,
                 slot = slot,
-                kind = kind,
-                ownJournal = repo.journals(stateIn.resident.id),
-                history = repo.history(stateIn.resident.id),
-                session = session,
+                sessionFor = { rid -> activeModel.sessionFor(rid) },
+                ownJournal = { rid -> repo.journals(rid) },
+                history = { rid -> repo.history(rid) },
                 settings = settings,
                 actionFormat = ResidentActionFormat.fromStored(current.meta.actionFormat),
                 updateVoice = ResidentUpdateVoice.fromStored(current.meta.updateVoice),
@@ -706,69 +684,74 @@ class WorldCoordinator(
             if (!stopSimFlag) stopTurnFlag = false
             setError("Turn error: ${t.message ?: t.javaClass.simpleName}")
             refresh()
-            return Executed(stateIn, false, null, null, true)
+            return ReplyFinished(rec.state, null, blocked = true)
         }
         if (!stopSimFlag) stopTurnFlag = false
         activeTurnId = null
-        val outcome = run.outcome
-
-        if (run.failed) {
-            val now = System.currentTimeMillis()
-            val slotDay = WorldClock.dayOf(slot)
-            val slotHour = WorldClock.hourOf(slot)
-            val detail = outcome.noActionReason ?: outcome.endReason
-            val kindLabel = if (kind == CoreTurnKind.JOURNAL) "Compression round" else "Action round"
-            val preserve = if (kind == CoreTurnKind.JOURNAL) {
-                "Detailed events retained; the journal stays pending at this slot."
-            } else {
-                "The clock held at this slot; no in-world time advanced."
-            }
-            val decision = failureTracker.onFailure()
-            val baseReason = "$kindLabel failed after ${outcome.attempts.size} attempt(s) ($detail). $preserve"
-            val retryAfter = WorldClock.replyDelayLabel(current.meta.replyDelayMs)
-            repo.addIntervention(
-                InterventionKind.TURN_FAILED,
-                if (decision == FailureAction.PAUSE) {
-                    "$baseReason Consecutive failed round cap reached " +
-                        "(${failureTracker.consecutiveFailures} of ${failureTracker.cap}); world paused."
-                } else {
-                    "$baseReason Consecutive failure ${failureTracker.consecutiveFailures} of ${failureTracker.cap}; " +
-                        "retrying this turn after the $retryAfter reply delay."
-                },
-                run.turnId, slot, slotDay, slotHour, now,
-            )
-            if (decision == FailureAction.PAUSE) {
-                repo.setControl(paused = true, stopped = false, nextSlotDueMs = current.meta.nextSlotDueMs)
-                setError(
-                    if (kind == CoreTurnKind.JOURNAL) {
-                        "Compression round failed after bounded retries ($detail). The world paused at " +
-                            "${WorldClock.clockLabel(slot)} after ${failureTracker.consecutiveFailures} consecutive failed rounds " +
-                            "(cap ${failureTracker.cap}). Detailed events are retained and the entry stays pending. Resume to try again."
-                    } else {
-                        "Action round failed after bounded retries ($detail). The world paused at " +
-                            "${WorldClock.clockLabel(slot)} after ${failureTracker.consecutiveFailures} consecutive failed rounds " +
-                            "(cap ${failureTracker.cap}); the clock did not advance. Resume to try again."
-                    },
-                )
-                refresh()
-                return Executed(run.state, false, outcome, run.turnId, blocked = true)
-            }
-            setNotice(
-                "$kindLabel failed after ${outcome.attempts.size} attempt(s) ($detail). The failure and her full reply are logged. " +
-                    "Retrying this turn in $retryAfter (consecutive failure ${failureTracker.consecutiveFailures} of ${failureTracker.cap}).",
-            )
+        val failedTurn = round.turns.firstOrNull { it.failed }
+        if (failedTurn != null) {
+            recordFailedTurn(failedTurn, current, slot)
             refresh()
-            return Executed(run.state, false, outcome, run.turnId, blocked = false)
+            return ReplyFinished(round.state, failedTurn.turnId, blocked = false)
         }
-
-        // Observer stop leaves the failure count untouched and never counts as success.
-        if (TurnPolicy.shouldResetFailureTracker(outcome)) {
+        if (round.observerStop || round.turns.any { TurnPolicy.isObserverStop(it.outcome) }) {
+            return ReplyFinished(round.state, round.turns.lastOrNull()?.turnId, blocked = false, observerStop = true)
+        }
+        if (round.turns.any { TurnPolicy.shouldResetFailureTracker(it.outcome) }) {
             val recovered = failureTracker.consecutiveFailures > 0
             failureTracker.onSuccess()
             if (recovered) setNotice("The retried round succeeded. The world clock continues.")
         }
         refresh()
-        return Executed(run.state, outcome.startJournalTurn, outcome, run.turnId, blocked = false)
+        return ReplyFinished(round.state, round.turns.lastOrNull()?.turnId, blocked = false)
+    }
+
+    private fun recordFailedTurn(run: com.gemmavillage.core.turn.TurnRun, current: WorldRecord, slot: Long) {
+        val outcome = run.outcome
+        val now = System.currentTimeMillis()
+        val slotDay = WorldClock.dayOf(slot)
+        val slotHour = WorldClock.hourOf(slot)
+        val detail = outcome.noActionReason ?: outcome.endReason
+        val kind = run.kind
+        val kindLabel = if (kind == CoreTurnKind.JOURNAL) "Compression round" else "Action round"
+        val preserve = if (kind == CoreTurnKind.JOURNAL) {
+            "Detailed events retained; the journal stays pending at this slot."
+        } else {
+            "The clock held at this slot; no in-world time advanced."
+        }
+        val decision = failureTracker.onFailure()
+        val baseReason = "$kindLabel failed after ${outcome.attempts.size} attempt(s) ($detail). $preserve"
+        val retryAfter = WorldClock.replyDelayLabel(current.meta.replyDelayMs)
+        repo.addIntervention(
+            InterventionKind.TURN_FAILED,
+            if (decision == FailureAction.PAUSE) {
+                "$baseReason Consecutive failed round cap reached " +
+                    "(${failureTracker.consecutiveFailures} of ${failureTracker.cap}); world paused."
+            } else {
+                "$baseReason Consecutive failure ${failureTracker.consecutiveFailures} of ${failureTracker.cap}; " +
+                    "retrying this turn after the $retryAfter reply delay."
+            },
+            run.turnId, slot, slotDay, slotHour, now,
+        )
+        if (decision == FailureAction.PAUSE) {
+            repo.setControl(paused = true, stopped = false, nextSlotDueMs = current.meta.nextSlotDueMs)
+            setError(
+                if (kind == CoreTurnKind.JOURNAL) {
+                    "Compression round failed after bounded retries ($detail). The world paused at " +
+                        "${WorldClock.clockLabel(slot)} after ${failureTracker.consecutiveFailures} consecutive failed rounds " +
+                        "(cap ${failureTracker.cap}). Detailed events are retained and the entry stays pending. Resume to try again."
+                } else {
+                    "Action round failed after bounded retries ($detail). The world paused at " +
+                        "${WorldClock.clockLabel(slot)} after ${failureTracker.consecutiveFailures} consecutive failed rounds " +
+                        "(cap ${failureTracker.cap}); the clock did not advance. Resume to try again."
+                },
+            )
+        } else {
+            setNotice(
+                "$kindLabel failed after ${outcome.attempts.size} attempt(s) ($detail). The failure and her full reply are logged. " +
+                    "Retrying this turn in $retryAfter (consecutive failure ${failureTracker.consecutiveFailures} of ${failureTracker.cap}).",
+            )
+        }
     }
 
     private fun ensureModel(meta: com.gemmavillage.core.world.WorldMeta): String? {
@@ -800,7 +783,7 @@ class WorldCoordinator(
         model = null
         modelKey = null
         if (active != null) runCatching { active.close() }
-        turnRunner.clearLoopFlags()
+        roundRunner.clearLoopFlags()
     }
 
     private fun haltNow() {

@@ -94,23 +94,43 @@ object WorldSeasons {
     fun plantStateLine(season: Season, terrain: Terrain): String = when (season) {
         Season.SPRING -> when (terrain) {
             Terrain.WOODS -> "Fresh green buds and small shoots show on the branches."
-            Terrain.SHORE, Terrain.WATER -> "Young green reeds edge the bank."
-            else -> "New green grass pushes through the soft earth."
+            Terrain.SHORE, Terrain.WATER, Terrain.STREAM -> "Young green reeds edge the bank."
+            Terrain.MEADOW -> "New green grass pushes through the soft earth."
+            Terrain.PATH -> "New green grass edges the worn ground."
+            Terrain.CLIFF -> "The sheer large rocks are dry and bare."
+            Terrain.VANTAGE -> "The upper rocks are dry and bare."
+            Terrain.ROCK_HOLE -> "The small hole in the rocks, dry stays dry and bare."
+            Terrain.BROKEN_BRIDGE -> "The platform above the water, missing middle is old grey timber."
         }
         Season.SUMMER -> when (terrain) {
             Terrain.WOODS -> "The leaves overhead are thick and dark green."
-            Terrain.SHORE, Terrain.WATER -> "Tall green reeds crowd the water's edge."
-            else -> "The grass stands tall and full."
+            Terrain.SHORE, Terrain.WATER, Terrain.STREAM -> "Tall green reeds crowd the water's edge."
+            Terrain.MEADOW -> "The grass stands tall and full."
+            Terrain.PATH -> "The grass stands tall at the edge of the worn ground."
+            Terrain.CLIFF -> "The sheer large rocks are warm and dry."
+            Terrain.VANTAGE -> "The upper rocks are warm and dry."
+            Terrain.ROCK_HOLE -> "The small hole in the rocks, dry stays dry and cool."
+            Terrain.BROKEN_BRIDGE -> "The platform above the water, missing middle is warm old grey timber."
         }
         Season.FALL -> when (terrain) {
             Terrain.WOODS -> "Yellow and brown leaves drift down from the branches."
-            Terrain.SHORE, Terrain.WATER -> "Dry pale reeds rustle along the bank."
-            else -> "The grass is dry and turning pale gold."
+            Terrain.SHORE, Terrain.WATER, Terrain.STREAM -> "Dry pale reeds rustle along the bank."
+            Terrain.MEADOW -> "The grass is dry and turning pale gold."
+            Terrain.PATH -> "The grass beside the worn ground is dry and pale gold."
+            Terrain.CLIFF -> "The sheer large rocks are cold and bare."
+            Terrain.VANTAGE -> "The upper rocks are cold and bare."
+            Terrain.ROCK_HOLE -> "The small hole in the rocks, dry stays dry and cool."
+            Terrain.BROKEN_BRIDGE -> "The platform above the water, missing middle is old grey timber, dry and cold."
         }
         Season.WINTER -> when (terrain) {
             Terrain.WOODS -> "The branches are bare and dark against the sky."
-            Terrain.SHORE, Terrain.WATER -> "Stiff frost rims the stones along the bank."
-            else -> "The grass is flattened and stiff with frost."
+            Terrain.SHORE, Terrain.WATER, Terrain.STREAM -> "The reeds along the bank are stiff and pale."
+            Terrain.MEADOW -> "The grass is flattened and stiff with cold."
+            Terrain.PATH -> "The grass beside the worn ground is flattened and stiff with cold."
+            Terrain.CLIFF -> "The sheer large rocks are bare and cold."
+            Terrain.VANTAGE -> "The upper rocks are bare and cold."
+            Terrain.ROCK_HOLE -> "The small hole in the rocks, dry stays dry and cold."
+            Terrain.BROKEN_BRIDGE -> "The platform above the water, missing middle is bare old grey timber, cold and pale."
         }
     }
 

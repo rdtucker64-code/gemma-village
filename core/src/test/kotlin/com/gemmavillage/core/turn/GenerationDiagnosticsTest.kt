@@ -32,7 +32,7 @@ class GenerationDiagnosticsTest {
         assertEquals("You are awake.", afterSeed[0].text)
         assertEquals("Tool-only reply keeps empty plain text", "", afterSeed[1].text)
         assertEquals("Saved model turn keeps the tool call so a rebuild can replay it", listOf(takeCall), afterSeed[1].toolCalls)
-        assertEquals(mapOf("thought" to "I take berries."), afterSeed[1].channels)
+        assertTrue("Saved model turn carries no thought channel", afterSeed[1].channels.isEmpty())
         val savedSummary = afterSeed[1].toSummary()
         assertFalse("A saved tool-only reply with a tool call is not an empty model turn", "EMPTY_MODEL_TURN" in savedSummary.flags)
         assertTrue(savedSummary.flags.contains("TEXT_EMPTY_TOOL_CALL"))

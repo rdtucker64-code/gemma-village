@@ -158,4 +158,66 @@ object WorldMigration {
             migrationNote = mergedNote,
         )
     }
+
+    /**
+     * Explicit schema 5 -> 6 migration: two residents with separate homes, bodies, and prompts.
+     * TEST worlds get the second resident at the west dry hole on load. Living worlds are blocked
+     * unless [allowLiving] = true.
+     */
+    fun toV6(state: WorldState, allowLiving: Boolean = false): WorldState {
+        if (state.schemaVersion >= 6) {
+            return if (state.kind == WorldKind.TEST) migrateFallenStickNodes(state) else state
+        }
+        if (state.kind == WorldKind.LIVING && !allowLiving) {
+            throw WorldMigrationRequiredException(
+                "Living world schema ${state.schemaVersion} was not migrated to two residents. Migration needs explicit approval.",
+            )
+        }
+        val v5 = if (state.schemaVersion < 5) toV5(state, allowLiving) else migrateFallenStickNodes(state)
+        val primary = v5.resident.copy(
+            body = v5.body,
+            prompts = v5.config.prompts,
+            promptPresetId = v5.resident.promptPresetId.ifBlank { "default" },
+            homeX = if (v5.resident.homeX >= 0) v5.resident.homeX else v5.homeX,
+            homeY = if (v5.resident.homeY >= 0) v5.resident.homeY else v5.homeY,
+        )
+        val others = if (v5.residents.isNotEmpty()) {
+            v5.residents.map { r ->
+                r.copy(
+                    body = r.body,
+                    prompts = r.prompts,
+                    homeX = if (r.homeX >= 0) r.homeX else WorldGenerator.HOME2_X,
+                    homeY = if (r.homeY >= 0) r.homeY else WorldGenerator.HOME2_Y,
+                )
+            }
+        } else {
+            val name = WorldGenerator.secondResidentNameFor(v5.seed, primary.name)
+            listOf(
+                ResidentState(
+                    id = "resident_2",
+                    name = name,
+                    x = WorldGenerator.HOME2_X,
+                    y = WorldGenerator.HOME2_Y,
+                    energy = v5.body.startEnergy.coerceIn(0, 100),
+                    hunger = v5.body.startHunger.coerceIn(0, 100),
+                    health = v5.body.startHealth.coerceIn(v5.body.healthFloor, 100),
+                    known = WorldGenerator.revealKnown(WorldGenerator.HOME2_X, WorldGenerator.HOME2_Y, v5.body.sightRadius, emptyList()),
+                    eventsSeen = 0,
+                    body = v5.body,
+                    prompts = v5.config.prompts,
+                    promptPresetId = "default",
+                    homeX = WorldGenerator.HOME2_X,
+                    homeY = WorldGenerator.HOME2_Y,
+                ),
+            )
+        }
+        val note = "Explicit schema ${v5.schemaVersion} to 6 migration (${v5.kind.name}): two residents."
+        val mergedNote = if (v5.migrationNote.isBlank()) note else "${v5.migrationNote} $note"
+        return v5.copy(
+            schemaVersion = 6,
+            resident = primary,
+            residents = others,
+            migrationNote = mergedNote,
+        )
+    }
 }

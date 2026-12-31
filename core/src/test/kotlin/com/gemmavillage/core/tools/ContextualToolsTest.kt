@@ -17,6 +17,7 @@ class ContextualToolsTest {
     private val stable = setOf(
         "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
         "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
+        "talk_to", "accept", "decline",
     )
 
     private fun world(): WorldState = WorldGenerator.create("test_world", WorldKind.TEST, 7L)

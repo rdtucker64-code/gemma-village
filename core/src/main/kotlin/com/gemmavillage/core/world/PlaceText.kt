@@ -307,6 +307,19 @@ object PlaceText {
         }
     }
 
+    /** Plain-words line for another visible resident. No name until known/introduced. */
+    fun residentLine(state: WorldState, other: ResidentState): String {
+        val dx = other.x - state.resident.x
+        val dy = other.y - state.resident.y
+        val where = lookRelation(dx, dy)
+        val known = other.id in state.resident.knownResidents
+        return if (known) {
+            "${other.name} stands $where."
+        } else {
+            "Another resident stands $where."
+        }
+    }
+
     /** Plain-words line for one visible animal, using distance bands and no internal id. */
     fun animalLine(state: WorldState, animal: AnimalEntity): String {
         val dx = animal.x - state.resident.x

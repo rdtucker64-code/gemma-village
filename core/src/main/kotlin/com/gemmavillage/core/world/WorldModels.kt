@@ -1,6 +1,7 @@
 package com.gemmavillage.core.world
 
 import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.model.ModelRunSettings
 import kotlinx.serialization.SerialName
@@ -298,6 +299,31 @@ data class TimedEffect(
 @Serializable
 enum class SleepKind { NAP, LONG_REST, COLLAPSE }
 
+/** One pending spoken approach from another resident, answered in the receiver's own turn. */
+@Serializable
+data class TalkRequest(
+    val id: String,
+    val fromId: String,
+    val toId: String,
+    val text: String,
+    val slot: Long,
+)
+
+/** One shared dialogue line in a separate dialog channel. Channels are keyed by participants (3+ supported). */
+@Serializable
+data class DialogEntry(
+    val id: String,
+    val channel: String,
+    val fromId: String,
+    val toId: String? = null,
+    val text: String,
+    val slot: Long,
+    /** message, accept, or decline. */
+    val kind: String = "message",
+    /** Exchange time in in-world minutes (about one minute per exchange). */
+    val minutes: Int = 1,
+)
+
 /** What the resident saw at the last look_around. Tool availability reads this, not live nodes. */
 @Serializable
 data class PerceivedNode(
@@ -405,13 +431,28 @@ data class ResidentState(
     val perceptionDirty: Boolean = false,
     /** True when the next update sends only the result after a refusal or information reply. */
     val resultOnlyNextUpdate: Boolean = false,
+    /** This resident's own body parameters (primary resident mirrors the world-level copy). */
+    val body: BodyRuleConfig = BodyRuleConfig(),
+    /** This resident's own prompt sections, toggles, verbs, and preset. */
+    val prompts: PromptConfig = PromptConfig(),
+    /** Selected prompt preset id for this resident. */
+    val promptPresetId: String = "default",
+    /** Home tile for this resident. -1 falls back to the world home. */
+    val homeX: Int = -1,
+    val homeY: Int = -1,
+    /** Observer pause for this resident only; other residents keep acting. */
+    val paused: Boolean = false,
+    /** Residents this resident has met or been introduced to. */
+    val knownResidents: List<String> = emptyList(),
+    /** Spoken approaches waiting for this resident's accept or decline in their own turn. */
+    val pendingTalks: List<TalkRequest> = emptyList(),
 ) {
     val pos: TilePos get() = TilePos(x, y)
 }
 
 @Serializable
 data class WorldState(
-    val schemaVersion: Int = 5,
+    val schemaVersion: Int = 6,
     val worldId: String = "living",
     val kind: WorldKind = WorldKind.LIVING,
     val seed: Long = 1L,
@@ -428,13 +469,72 @@ data class WorldState(
     /** Deterministic counter for loose-head slip rolls and other seeded world luck. */
     val rngCounter: Long = 0L,
     val resident: ResidentState = ResidentState(),
+    /** Additional residents after the primary resident. The primary stays in [resident]. */
+    val residents: List<ResidentState> = emptyList(),
     val homeX: Int = 30,
     val homeY: Int = 32,
     val config: WorldConfig = WorldConfig.DEFAULT,
     val body: BodyRuleConfig = BodyRuleConfig(),
+    /** Shared dialogue channel entries, separate from journals and turn history. */
+    val dialogue: List<DialogEntry> = emptyList(),
+    /** Accumulated talk exchange minutes; under the threshold a talk costs no turn time. */
+    val talkMinutes: Int = 0,
     /** Plain observer note written by an explicit migration; blank on new worlds. */
     val migrationNote: String = "",
 ) {
     val home: TilePos get() = TilePos(homeX, homeY)
     fun isAtHome(): Boolean = resident.x == homeX && resident.y == homeY
+
+    /** All residents in canonical order: primary first, then additional residents. */
+    fun allResidents(): List<ResidentState> = listOf(resident) + residents
+
+    fun residentById(id: String): ResidentState? = allResidents().firstOrNull { it.id == id }
+
+    fun homeTileFor(resident: ResidentState): TilePos =
+        if (resident.homeX >= 0 && resident.homeY >= 0) TilePos(resident.homeX, resident.homeY) else TilePos(homeX, homeY)
+
+    /** Replaces one resident wherever it lives (primary or additional list). */
+    fun updateResident(id: String, transform: (ResidentState) -> ResidentState): WorldState {
+        if (resident.id == id) return copy(resident = transform(resident))
+        if (residents.none { it.id == id }) return this
+        return copy(residents = residents.map { if (it.id == id) transform(it) else it })
+    }
+
+    /**
+     * Returns a view where [id] is the acting resident (state.resident), its own body and prompt
+     * config are active, and its home is the world home. All other residents stay in [residents].
+     */
+    fun perspective(id: String): WorldState {
+        if (resident.id == id) return this
+        val target = residents.firstOrNull { it.id == id } ?: return this
+        val others = listOf(resident) + residents.filter { it.id != id }
+        val home = homeTileFor(target)
+        return copy(
+            resident = target,
+            residents = others,
+            body = target.body,
+            config = config.copy(prompts = target.prompts),
+            homeX = home.x,
+            homeY = home.y,
+        )
+    }
+
+    /**
+     * Returns a canonical view with [primaryId] back in [resident] and the world body/prompt
+     * config restored to the primary resident's copies, keeping all resident changes.
+     */
+    fun restorePrimary(primaryId: String, primaryBody: BodyRuleConfig, primaryConfig: WorldConfig): WorldState {
+        val list = allResidents()
+        val primary = list.firstOrNull { it.id == primaryId } ?: return this
+        val others = list.filter { it.id != primaryId }
+        val home = homeTileFor(primary)
+        return copy(
+            resident = primary,
+            residents = others,
+            body = primaryBody,
+            config = primaryConfig,
+            homeX = home.x,
+            homeY = home.y,
+        )
+    }
 }

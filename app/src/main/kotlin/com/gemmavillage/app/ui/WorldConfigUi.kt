@@ -908,6 +908,12 @@ fun WorldGenerationPanel(
                 onChange = { value -> updateBody { bodyConfig.copy(sightRadius = value.coerceIn(1, 16)) } },
             )
             CompactNumberField(
+                label = "Vantage sight radius (tiles)",
+                value = bodyConfig.vantageSightRadius,
+                enabled = enabled,
+                onChange = { value -> updateBody { bodyConfig.copy(vantageSightRadius = value.coerceIn(1, 64)) } },
+            )
+            CompactNumberField(
                 label = "Take reach (tiles)",
                 value = bodyConfig.takeReachTiles,
                 enabled = enabled,
@@ -1286,9 +1292,9 @@ fun BodyParametersPanel(
         ) { on -> onTogglesChange(BodyRuleToggles(energyEnabled = energyEnabled, hungerEnabled = on)) }
         Text("Effort costs per verb", style = MaterialTheme.typography.labelLarge)
         CompactFlow {
-            CompactNumberField("Walk energy per tile", body.walkEnergyPerTile, enabled) { v -> update(body.copy(walkEnergyPerTile = v.coerceAtLeast(0))) }
-            CompactNumberField("Walk minimum energy", body.walkMinEnergy, enabled) { v -> update(body.copy(walkMinEnergy = v.coerceAtLeast(0))) }
-            CompactNumberField("Walk tiles per turn", body.walkTilesPerTurn, enabled) { v -> update(body.copy(walkTilesPerTurn = v.coerceAtLeast(1))) }
+            CompactNumberField("Walk tiles per 1 energy", body.walkTilesPerEnergyUnit, enabled) { v -> update(body.copy(walkTilesPerEnergyUnit = v.coerceAtLeast(1))) }
+            CompactNumberField("Walk minimum energy", body.walkMinEnergy, enabled) { v -> update(body.copy(walkMinEnergy = v.coerceIn(1, 100))) }
+            CompactNumberField("Walk maximum energy", body.walkMaxEnergy, enabled) { v -> update(body.copy(walkMaxEnergy = v.coerceIn(body.walkMinEnergy, 100))) }
             CompactNumberField("Take energy", body.takeEnergy, enabled) { v -> update(body.copy(takeEnergy = v.coerceAtLeast(0))) }
             CompactNumberField("Eat energy", body.eatEnergy, enabled) { v -> update(body.copy(eatEnergy = v.coerceAtLeast(0))) }
             CompactNumberField("Non-food eat energy", body.nonFoodEatEnergy, enabled) { v -> update(body.copy(nonFoodEatEnergy = v.coerceAtLeast(0))) }

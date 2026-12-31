@@ -309,75 +309,40 @@ object ThingResolver {
     }
 
     private fun landmarkTarget(state: WorldState, map: WorldMap, clean: String): WalkTarget? {
-        val gen = state.config.generation
-        val terrainLabels = Terrain.entries.associate { terrain ->
-            terrain to gen.terrainLabel(terrain).lowercase(Locale.US)
-        }
         val from = state.resident.pos
-        val reach = state.body.takeReachTiles
-
-        fun bankTarget(label: String, blocked: String, predicate: (Int, Int) -> Boolean, near: (Int, Int) -> Boolean): WalkTarget? {
-            val bank = nearestReachable(map, from) { x, y -> predicate(x, y) } ?: return null
-            return WalkTarget(bank, label, blocked = if (isAdjacent(bank, near, reach + 1, map)) null else blocked)
-        }
-        val woods = terrainLabels[Terrain.WOODS]!!
-        val meadow = terrainLabels[Terrain.MEADOW]!!
-        val shore = terrainLabels[Terrain.SHORE]!!
-        val water = terrainLabels[Terrain.WATER]!!
-        val stream = terrainLabels[Terrain.STREAM]!!
-        val path = terrainLabels[Terrain.PATH]!!
-        val cliff = terrainLabels[Terrain.CLIFF]!!
-        val vantage = terrainLabels[Terrain.VANTAGE]!!
-        val hole = terrainLabels[Terrain.ROCK_HOLE]!!
-        val bridge = terrainLabels[Terrain.BROKEN_BRIDGE]!!
-        return when {
-            clean == "woods" || clean == "wood" || clean == woods || clean == "forest" || clean == "trees" -> {
-                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.WOODS } ?: return null
-                WalkTarget(target, "the $woods")
-            }
-            clean == "meadow" || clean == meadow || clean == "clearing" || clean == "grass" || clean == "grassland" -> {
-                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.MEADOW && TilePos(x, y) != from }
-                    ?: nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.MEADOW } ?: return null
-                WalkTarget(target, "the $meadow")
-            }
-            clean == "shore" || clean == shore || clean == "beach" || clean == "bank" || clean == "sand" -> {
-                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.SHORE } ?: return null
-                WalkTarget(target, "the $shore")
-            }
-            clean == "stream" || clean == stream || clean == "river" -> {
-                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.STREAM }
-                    ?: nearestReachable(map, from) { x, y -> adjacentTo(map, x, y) { t -> t == Terrain.WATER } } ?: return null
-                WalkTarget(target, "the $stream")
-            }
-            clean == "water" || clean == water || clean == "lake" -> {
-                val target = nearestReachable(map, from) { x, y -> adjacentTo(map, x, y) { t -> t == Terrain.WATER } } ?: return null
-                WalkTarget(target, "the $water", blocked = null)
-            }
-            clean == "worn ground" || clean == path || clean == "path" || clean == "trail" -> {
-                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.PATH } ?: return null
-                WalkTarget(target, "the $path")
-            }
-            clean == "upper rocks" || clean == vantage || clean == "vantage" || clean == "higher ground" || clean == "upper rock" -> {
-                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.VANTAGE } ?: return null
-                WalkTarget(target, "the $vantage")
-            }
-            clean == "sheer large rocks" || clean == cliff || clean == "cliffs" || clean == "large rocks" || clean == "rocks" -> {
-                val target = nearestReachable(map, from) { x, y ->
+        val terrains = Terrain.entries.filter { clean in terrainAliases(state, it) }
+        if (terrains.isEmpty()) return null
+        fun terrainDistance(a: TilePos, b: TilePos): Int = max(abs(a.x - b.x), abs(a.y - b.y))
+        var best: Pair<TilePos, Terrain>? = null
+        for (terrain in terrains) {
+            val target = when (terrain) {
+                Terrain.WOODS, Terrain.SHORE, Terrain.PATH, Terrain.VANTAGE, Terrain.ROCK_HOLE ->
+                    nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == terrain }
+                Terrain.MEADOW ->
+                    nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == terrain && TilePos(x, y) != from }
+                        ?: nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == terrain }
+                Terrain.CLIFF -> nearestReachable(map, from) { x, y ->
                     map.terrainAt(x, y) != Terrain.CLIFF && adjacentTo(map, x, y) { it == Terrain.CLIFF }
-                } ?: return null
-                WalkTarget(target, "the $cliff")
+                }
+                Terrain.WATER -> nearestReachable(map, from) { x, y ->
+                    adjacentTo(map, x, y) { it == Terrain.WATER }
+                }
+                Terrain.STREAM -> nearestReachable(map, from) { x, y ->
+                    adjacentTo(map, x, y) { it == Terrain.STREAM }
+                } ?: nearestReachable(map, from) { x, y ->
+                    adjacentTo(map, x, y) { it == Terrain.WATER }
+                }
+                Terrain.BROKEN_BRIDGE -> nearestReachable(map, from) { x, y ->
+                    adjacentTo(map, x, y) { it == Terrain.BROKEN_BRIDGE }
+                }
+            } ?: continue
+            if (best == null || terrainDistance(target, from) < terrainDistance(best.first, from)) {
+                best = target to terrain
             }
-            clean == hole || clean == "small hole in the rocks" || clean == "small hole in the rocks dry" || clean == "rock hole" -> {
-                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.ROCK_HOLE } ?: return null
-                WalkTarget(target, "the $hole")
-            }
-            clean == "platform above the water, missing middle" || clean == "platform above the water" ||
-                clean == "broken bridge" || clean == "bridge" || clean == bridge -> {
-                val target = nearestReachable(map, from) { x, y -> adjacentTo(map, x, y) { t -> t == Terrain.BROKEN_BRIDGE } } ?: return null
-                WalkTarget(target, "the $bridge")
-            }
-            else -> null
         }
+        val (target, terrain) = best ?: return null
+        val label = state.config.generation.terrainLabel(terrain).lowercase(Locale.US)
+        return WalkTarget(target, "the $label")
     }
 
     private fun adjacentTo(map: WorldMap, x: Int, y: Int, predicate: (Terrain) -> Boolean): Boolean {
@@ -386,13 +351,6 @@ object ThingResolver {
             val ny = y + dy
             if (nx !in 0 until WORLD_SIZE || ny !in 0 until WORLD_SIZE) continue
             if (predicate(map.terrainAt(nx, ny))) return true
-        }
-        return false
-    }
-
-    private fun isAdjacent(pos: TilePos, near: (Int, Int) -> Boolean, radius: Int, map: WorldMap): Boolean {
-        for (dy in -radius..radius) for (dx in -radius..radius) {
-            if (near(pos.x + dx, pos.y + dy)) return true
         }
         return false
     }
@@ -505,42 +463,87 @@ object ThingResolver {
         }
     }
 
-    private fun terrainAliases(state: WorldState, terrain: Terrain): List<String> {
+    /**
+     * Plain names for one terrain marker, including words from its examine and seasonal
+     * descriptions. Walk and examine both use this list so every described place word maps
+     * back to a physical terrain tile.
+     */
+    fun terrainAliases(state: WorldState, terrain: Terrain): List<String> {
         val base = when (terrain) {
-            Terrain.MEADOW -> listOf("meadow", "grass", "grassland", "clearing", "large open grassy area")
-            Terrain.WOODS -> listOf("woods", "wood", "forest", "trees", "dense patch of trees")
-            Terrain.SHORE -> listOf("shore", "beach", "bank", "sand", "sandy area near water edge")
-            Terrain.WATER -> listOf("water", "lake")
-            Terrain.STREAM -> listOf("stream", "river")
-            Terrain.PATH -> listOf("worn ground", "path", "trail")
-            Terrain.CLIFF -> listOf("sheer large rocks", "cliffs", "large rocks", "rocks")
-            Terrain.VANTAGE -> listOf("upper rocks", "vantage", "higher ground")
-            Terrain.ROCK_HOLE -> listOf("small hole in the rocks, dry", "small hole in the rocks", "rock hole", "small hole")
-            Terrain.BROKEN_BRIDGE -> listOf("platform above the water, missing middle", "broken bridge", "bridge")
+            Terrain.MEADOW -> listOf(
+                "meadow", "grass", "grassland", "clearing", "open grass", "open grassy area",
+                "large open grassy area", "grassy area", "green grass", "soft earth", "new growth",
+            )
+            Terrain.WOODS -> listOf(
+                "woods", "wood", "forest", "trees", "dense patch of trees", "patch of trees",
+                "close trees", "dark trunks", "trunks", "branches", "leaves", "dry leaves",
+                "green buds", "small shoots",
+            )
+            Terrain.SHORE -> listOf(
+                "shore", "beach", "bank", "sand", "sandy area", "sandy area near water edge",
+                "pale sand", "water edge", "water's edge", "waters edge", "edge of the water",
+                "small stones", "reeds", "green reeds",
+            )
+            Terrain.WATER -> listOf(
+                "water", "lake", "clear water", "cool water", "smooth stones",
+                "reeds", "water's edge", "waters edge", "edge of the water",
+            )
+            Terrain.STREAM -> listOf(
+                "stream", "river", "clear stream", "shallow stream", "shallow water",
+                "smooth stones", "reeds", "green reeds", "bank",
+            )
+            Terrain.PATH -> listOf("worn ground", "path", "trail", "worn path", "packed earth", "pressed stones")
+            Terrain.CLIFF -> listOf(
+                "sheer large rocks", "cliffs", "large rocks", "rocks", "rock face", "rock faces",
+                "rough faces", "grey stone", "tall grey stone",
+            )
+            Terrain.VANTAGE -> listOf(
+                "upper rocks", "upper rock", "vantage", "higher ground", "high rocks",
+                "high stone", "high level stone",
+            )
+            Terrain.ROCK_HOLE -> listOf(
+                "small hole in the rocks, dry", "small hole in the rocks dry", "small hole in the rocks",
+                "small hole", "rock hole", "dry rock hole", "hole", "dry hole", "shallow opening",
+                "grey stones", "dry earth",
+            )
+            Terrain.BROKEN_BRIDGE -> listOf(
+                "platform above the water, missing middle", "platform above the water missing middle",
+                "platform above the water", "broken bridge", "bridge", "broken platform",
+                "missing platform", "old grey timber", "grey timber", "timber", "wide gap",
+            )
         }
-        return (base + state.config.generation.terrainLabel(terrain).lowercase(Locale.US)).distinct()
+        val configured = state.config.generation.terrainLabel(terrain).lowercase(Locale.US)
+        return (base + configured).map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.distinct()
     }
 
     private fun terrainExamine(state: WorldState, base: String): ExamineResult? {
-        val terrain = Terrain.entries.firstOrNull { base in terrainAliases(state, it) } ?: return null
+        val terrains = Terrain.entries.filter { base in terrainAliases(state, it) }
+        if (terrains.isEmpty()) return null
         val resident = state.resident
         val radius = WorldGenerator.sightRadius(state)
         val map = WorldRules.mapOf(state)
-        var nearest: Int? = null
-        if (map.terrainAt(resident.x, resident.y) == terrain) nearest = 0
-        else {
-            for (dy in -radius..radius) for (dx in -radius..radius) {
-                val dist = max(abs(dx), abs(dy))
-                if (dist > radius) continue
-                val nx = resident.x + dx
-                val ny = resident.y + dy
-                if (nx !in 0 until WORLD_SIZE || ny !in 0 until WORLD_SIZE) continue
-                if (map.terrainAt(nx, ny) == terrain && (nearest == null || dist < nearest)) nearest = dist
+        data class Hit(val terrain: Terrain, val distance: Int)
+        val hits = ArrayList<Hit>()
+        for (terrain in terrains) {
+            var nearest: Int? = null
+            if (map.terrainAt(resident.x, resident.y) == terrain) nearest = 0
+            else {
+                for (dy in -radius..radius) for (dx in -radius..radius) {
+                    val dist = max(abs(dx), abs(dy))
+                    if (dist > radius) continue
+                    val nx = resident.x + dx
+                    val ny = resident.y + dy
+                    if (nx !in 0 until WORLD_SIZE || ny !in 0 until WORLD_SIZE) continue
+                    if (map.terrainAt(nx, ny) == terrain && (nearest == null || dist < nearest)) nearest = dist
+                }
             }
+            if (nearest != null) hits += Hit(terrain, nearest)
         }
-        val dist = nearest ?: return null
-        val label = state.config.generation.terrainLabel(terrain)
-        if (dist <= EXAMINE_RANGE) return ExamineResult(state.config.generation.examine.text(ExamineTexts.terrainKey(terrain)))
+        val hit = hits.minWithOrNull(compareBy<Hit> { it.distance }.thenBy { it.terrain.ordinal }) ?: return null
+        val label = state.config.generation.terrainLabel(hit.terrain)
+        if (hit.distance <= EXAMINE_RANGE) {
+            return ExamineResult(state.config.generation.examine.text(ExamineTexts.terrainKey(hit.terrain)))
+        }
         return ExamineResult("The $label is too far away. Would you like to walk to it?", tooFar = true)
     }
 

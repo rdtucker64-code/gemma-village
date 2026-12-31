@@ -47,6 +47,14 @@ object WorldSnapshot {
             }
             state = WorldMigration.toV5(state, allowLiving = false)
         }
+        if (schema < 6 || state.schemaVersion < 6) {
+            if (state.kind == WorldKind.LIVING) {
+                throw WorldMigrationRequiredException(
+                    "Living world schema $schema was not migrated to two residents. Migration needs explicit approval.",
+                )
+            }
+            state = WorldMigration.toV6(state, allowLiving = false)
+        }
         if (state.kind == WorldKind.TEST) {
             state = WorldMigration.migrateFallenStickNodes(state)
         }

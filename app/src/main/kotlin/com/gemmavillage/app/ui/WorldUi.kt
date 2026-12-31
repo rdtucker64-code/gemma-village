@@ -803,6 +803,9 @@ private fun SettingSlider(
 @Composable
 private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
     val state = record.state
+    val selectedId = ui.selectedResidentId ?: state.resident.id
+    val focused = state.residentById(selectedId) ?: state.resident
+    val viewState = state.perspective(focused.id)
     val hour = WorldClock.hourOf(state.slot)
     val weather = state.config.phenomena.labelFor(WorldWeather.weatherAt(state))
     val map = remember(state.seed) { WorldGenerator.map(state.seed) }
@@ -822,19 +825,23 @@ private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
                 "Status: $status" + (ui.activeTurnId?.let { " · active turn $it" } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
             )
+            val focusedHome = state.homeTileFor(focused)
+            val atHome = focused.x == focusedHome.x && focused.y == focusedHome.y
             Text(
-                "${state.resident.name} at (${state.resident.x}, ${state.resident.y})" +
-                    (if (state.isAtHome()) ", at the small hole in the rocks, dry" else "") +
-                    " on ${state.config.generation.terrainLabel(map.terrainAt(state.resident.x, state.resident.y))}.",
+                "${focused.name} at (${focused.x}, ${focused.y})" +
+                    (if (atHome) ", at the small hole in the rocks, dry" else "") +
+                    " on ${state.config.generation.terrainLabel(map.terrainAt(focused.x, focused.y))}" +
+                    (if (focused.paused) " · paused" else "") + ".",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            val ownerBody = focused.body
             val stats = ArrayList<String>()
-            if (state.config.body.energyEnabled) stats += "${state.body.statName("energy", "Energy")} ${state.resident.energy}/100"
-            if (state.config.body.hungerEnabled) stats += "${state.body.statName("hunger", "Hunger")} ${state.resident.hunger}/100"
-            stats += "${state.body.statName("health", "Health")} ${state.resident.health}/100"
+            if (state.config.body.energyEnabled) stats += "${ownerBody.statName("energy", "Energy")} ${focused.energy}/100"
+            if (state.config.body.hungerEnabled) stats += "${ownerBody.statName("hunger", "Hunger")} ${focused.hunger}/100"
+            stats += "${ownerBody.statName("health", "Health")} ${focused.health}/100"
             Text(stats.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-            WorldRules.activityLine(state, map)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            Text("Carrying: ${WorldRules.inventorySummary(state)}", style = MaterialTheme.typography.bodySmall)
+            WorldRules.activityLine(viewState, map)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Text("Carrying: ${WorldRules.inventorySummary(viewState)}", style = MaterialTheme.typography.bodySmall)
             val actionMinutes = state.config.generation.minutesPerActionReply
             Text(
                 "Flat time: each action reply advances $actionMinutes in-world minutes · information-only reply +0 · " +
@@ -876,7 +883,7 @@ private fun ClockTickText(record: WorldRecord, ui: WorldUiState) {
 }
 
 @Composable
-fun WorldMapCard(state: WorldState) {
+fun WorldMapCard(state: WorldState, selectedResidentId: String? = null) {
     val cells = remember(state.seed) { WorldGenerator.terrain(state.seed) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -937,19 +944,30 @@ fun WorldMapCard(state: WorldState) {
                     }
                     drawCircle(color, radius = cell * 0.2f, center = Offset((animal.x + 0.5f) * cell, (animal.y + 0.5f) * cell))
                 }
-                drawRect(
-                    Color(0xFF1F3A93),
-                    topLeft = Offset(state.homeX * cell, state.homeY * cell),
-                    size = Size(cell, cell),
-                    style = Stroke(width = 1.6f),
-                )
-                val center = Offset((state.resident.x + 0.5f) * cell, (state.resident.y + 0.5f) * cell)
-                drawCircle(Color.White, radius = cell * 0.38f, center = center)
-                drawCircle(Color.Black, radius = cell * 0.2f, center = center)
+                val homeTiles = state.allResidents().map { state.homeTileFor(it) }.distinct()
+                for (homeTile in homeTiles) {
+                    drawRect(
+                        Color(0xFF1F3A93),
+                        topLeft = Offset(homeTile.x * cell, homeTile.y * cell),
+                        size = Size(cell, cell),
+                        style = Stroke(width = 1.6f),
+                    )
+                }
+                val selected = selectedResidentId ?: state.resident.id
+                for (resident in state.allResidents()) {
+                    val center = Offset((resident.x + 0.5f) * cell, (resident.y + 0.5f) * cell)
+                    if (resident.id == selected) {
+                        drawCircle(Color.White, radius = cell * 0.38f, center = center)
+                        drawCircle(Color.Black, radius = cell * 0.2f, center = center)
+                    } else {
+                        drawCircle(Color(0xFF444444), radius = cell * 0.3f, center = center)
+                        drawCircle(Color.White, radius = cell * 0.14f, center = center)
+                    }
+                }
             }
             Text(
                 "Green grass · dark green trees · grey rocks and upper rocks · tan path · sand shore · blue water and stream · brown broken platform · " +
-                    "dots: berries, wood, fiber, stone, animals, snares · blue square: small hole in the rocks, dry · black dot: resident",
+                    "dots: berries, wood, fiber, stone, animals, snares · blue squares: dry holes · white/black dot: viewed resident · grey dot: other resident",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1115,9 +1133,23 @@ fun ObserverScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            item {
+                ResidentSwitcherCard(
+                    state = rec.state,
+                    selectedId = ui.selectedResidentId,
+                    onSelect = { coordinator.selectResident(it) },
+                    onTogglePause = { id, paused ->
+                        coordinator.setResidentPaused(
+                            id, paused,
+                            if (paused) "Paused from Observer resident view." else "Resumed from Observer resident view.",
+                        )
+                    },
+                )
+            }
             item { WatchSummaryCard(rec, ui) }
-            item { WorldMapCard(rec.state) }
-            item { JournalsCard(ui.journals) }
+            item { WorldMapCard(rec.state, ui.selectedResidentId) }
+            item { JournalsCard(ui.journals, rec.state) }
+            item { DialogCard(rec.state.dialogue, rec.state) }
             item {
                 Text(
                     "Turn records (observer only): chain of thought, tool call, and world result per round.",
@@ -1125,10 +1157,11 @@ fun ObserverScreen(
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
-            if (ui.turns.isEmpty()) {
+            val visibleTurns = ui.selectedResidentId?.let { id -> ui.turns.filter { it.residentId == id } } ?: ui.turns
+            if (visibleTurns.isEmpty()) {
                 item { SectionCard("Turns", listOf("(none yet)")) }
             } else {
-                items(ui.turns.reversed()) { turn -> TurnCard(turn) }
+                items(visibleTurns.reversed()) { turn -> TurnCard(turn, rec.state) }
             }
             item { InterventionsCard(ui.interventions) }
             item {
@@ -1233,7 +1266,83 @@ private fun ObserverControlsCard(ui: WorldUiState, onAction: (ObserverAction) ->
 }
 
 @Composable
-private fun JournalsCard(entries: List<JournalEntry>) {
+private fun ResidentSwitcherCard(
+    state: WorldState,
+    selectedId: String?,
+    onSelect: (String?) -> Unit,
+    onTogglePause: (String, Boolean) -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Resident view", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (selectedId != null) {
+                    OutlinedButton(onClick = { onSelect(null) }) { Text("Both") }
+                } else {
+                    Button(onClick = { onSelect(null) }) { Text("Both") }
+                }
+                for (resident in state.allResidents()) {
+                    if (selectedId == resident.id) {
+                        Button(onClick = { onSelect(resident.id) }) { Text(resident.name) }
+                    } else {
+                        OutlinedButton(onClick = { onSelect(resident.id) }) { Text(resident.name) }
+                    }
+                }
+            }
+            for (resident in state.allResidents()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "${resident.name} (${resident.id}) · ${if (resident.paused) "paused" else "active"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(onClick = { onTogglePause(resident.id, !resident.paused) }) {
+                        Text(if (resident.paused) "Resume ${resident.name}" else "Pause ${resident.name}")
+                    }
+                }
+            }
+            Text(
+                "Switch the viewed resident. Both journals and thoughts stay readable in the observer. Pause one resident; the other keeps acting.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DialogCard(entries: List<com.gemmavillage.core.world.DialogEntry>, state: WorldState) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "Dialog channel (observer only; separate from journals and turn history)",
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            if (entries.isEmpty()) {
+                Text("(none yet)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                entries.reversed().take(80).forEach { entry ->
+                    val from = state.residentById(entry.fromId)?.name ?: entry.fromId
+                    val to = entry.toId?.let { state.residentById(it)?.name ?: it }.orEmpty()
+                    Text(
+                        "${entry.channel} · ${WorldClock.clockLabel(entry.slot)} · ${entry.kind} · $from" +
+                            (if (to.isNotBlank()) " → $to" else "") + " · ${entry.minutes} min",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    if (entry.text.isNotBlank()) Text(entry.text, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JournalsCard(entries: List<JournalEntry>, state: WorldState? = null) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
@@ -1245,8 +1354,9 @@ private fun JournalsCard(entries: List<JournalEntry>) {
                 Text("(none yet)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 entries.reversed().forEach { entry ->
+                    val name = state?.residentById(entry.residentId)?.name
                     Text(
-                        "${entry.residentId} · Day ${entry.day} · ${WorldClock.clockLabel(entry.slot)}",
+                        "${if (name != null) "$name (${entry.residentId})" else entry.residentId} · Day ${entry.day} · ${WorldClock.clockLabel(entry.slot)}",
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Text(entry.text, style = MaterialTheme.typography.bodySmall)
@@ -1257,12 +1367,13 @@ private fun JournalsCard(entries: List<JournalEntry>) {
 }
 
 @Composable
-private fun TurnCard(turn: TurnRecord) {
+private fun TurnCard(turn: TurnRecord, state: WorldState? = null) {
     val timeFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            val residentLabel = state?.residentById(turn.residentId)?.name?.let { "$it (${turn.residentId})" } ?: turn.residentId
             Text(
-                "${WorldClock.clockLabel(turn.slot)} · ${turn.kind.lowercase(Locale.US)} · ${turn.status}" +
+                "${WorldClock.clockLabel(turn.slot)} · $residentLabel · ${turn.kind.lowercase(Locale.US)} · ${turn.status}" +
                     (turn.endReason?.let { " ($it)" } ?: ""),
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall,
