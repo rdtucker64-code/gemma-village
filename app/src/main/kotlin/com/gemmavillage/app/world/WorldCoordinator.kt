@@ -3,7 +3,9 @@ package com.gemmavillage.app.world
 import android.content.Context
 import com.gemmavillage.app.shelf.ShelfRepository
 import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.BodyRuleToggles
 import com.gemmavillage.core.config.Phenomenon
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelCatalog
@@ -233,6 +235,58 @@ class WorldCoordinator(
         }
     }
 
+    /** Observer: save one resident's own prompt sections, preset, and body parameters. */
+    fun updateResidentConfig(
+        residentId: String,
+        prompts: PromptConfig,
+        promptPresetId: String,
+        body: BodyRuleConfig,
+    ) {
+        scope.launch {
+            runCatching {
+                if (activeTurnId != null) {
+                    setError("A turn is running. Wait for the round to end before saving resident settings.")
+                    return@launch
+                }
+                val rec = repo.record() ?: run { setError("No world exists."); return@launch }
+                val resident = rec.state.residentById(residentId) ?: run { setError("Unknown resident: $residentId"); return@launch }
+                val cleanPrompts = prompts.normalized()
+                val updated = rec.state.updateResident(residentId) {
+                    it.copy(
+                        prompts = cleanPrompts,
+                        promptPresetId = promptPresetId.ifBlank { "default" },
+                        body = body,
+                    )
+                }
+                val primary = updated.resident
+                val synced = updated.copy(
+                    body = primary.body,
+                    config = updated.config.withPrompts(primary.prompts),
+                )
+                repo.saveState(synced, System.currentTimeMillis())
+                setNotice("Saved prompt and body settings for ${resident.name}. Other residents keep their own settings.")
+                refresh()
+            }.onFailure { setError("Could not save resident settings: ${it.message ?: it.javaClass.simpleName}") }
+        }
+    }
+
+    /** Observer: save the shared world Energy/Hunger on-off switches. */
+    fun updateBodyToggles(toggles: BodyRuleToggles) {
+        scope.launch {
+            runCatching {
+                if (activeTurnId != null) {
+                    setError("A turn is running. Wait for the round to end before saving body switches.")
+                    return@launch
+                }
+                val rec = repo.record() ?: run { setError("No world exists."); return@launch }
+                val updated = rec.state.copy(config = rec.state.config.withBodyRules(toggles))
+                repo.saveState(updated, System.currentTimeMillis())
+                setNotice("Saved the shared Energy/Hunger on-off switches for both residents.")
+                refresh()
+            }.onFailure { setError("Could not save body switches: ${it.message ?: it.javaClass.simpleName}") }
+        }
+    }
+
     /** Observer: pause or resume one resident without pausing the others. */
     fun setResidentPaused(residentId: String, paused: Boolean, reason: String) {
         if (!requireReason(reason)) return
@@ -278,6 +332,10 @@ class WorldCoordinator(
         worldConfig: WorldConfig = WorldConfig.DEFAULT,
         bodyConfig: BodyRuleConfig = BodyRuleConfig(),
         residentName: String? = null,
+        secondPrompts: PromptConfig = worldConfig.prompts,
+        secondBody: BodyRuleConfig = bodyConfig,
+        promptPresetId: String = "default",
+        secondPromptPresetId: String = "default",
     ) {
         scope.launch {
             runCatching {
@@ -310,6 +368,7 @@ class WorldCoordinator(
                 repo.createWorld(
                     seed, entry, chosenBackend, actionFormat, speed, System.currentTimeMillis(), effective, replyDelayMs,
                     updateVoice, worldConfig, bodyConfig, residentName,
+                    secondPrompts, secondBody, promptPresetId, secondPromptPresetId,
                 )
                 val actionMinutes = worldConfig.generation.minutesPerActionReply
                 closeModel()

@@ -623,6 +623,7 @@ private fun PromptSectionEditor(
 @Composable
 fun AdvancedPromptPanel(
     prompts: PromptConfig,
+    presetId: String? = null,
     voice: ResidentUpdateVoice,
     residentName: String,
     sectionDefaults: PromptSectionDefaults,
@@ -641,20 +642,32 @@ fun AdvancedPromptPanel(
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Prompt sections are the sole source for the assembled prompt and lock with the world. " +
+            "Prompt sections are the sole source for the assembled prompt and are saved with the world. " +
                 "Blank section text follows the built-in default; toggling a section off removes it from both preview and runtime. " +
                 "Saved default prompt sets apply to new worlds only.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text("Presets", style = MaterialTheme.typography.labelLarge)
+        val currentPresetLabel = PromptPresets.ALL.firstOrNull { it.id == presetId }?.label
+            ?: presetId?.takeIf { it.isNotBlank() }
+            ?: "not set"
+        Text("Current prompt preset: $currentPresetLabel", style = MaterialTheme.typography.labelMedium)
         CompactFlow {
             for (preset in PromptPresets.ALL) {
-                OutlinedButton(
-                    onClick = { onApplyPreset(preset) },
-                    enabled = enabled,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) { Text(preset.label, style = MaterialTheme.typography.bodySmall) }
+                if (preset.id == presetId) {
+                    Button(
+                        onClick = { onApplyPreset(preset) },
+                        enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) { Text("${preset.label} (selected)", style = MaterialTheme.typography.bodySmall) }
+                } else {
+                    OutlinedButton(
+                        onClick = { onApplyPreset(preset) },
+                        enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) { Text(preset.label, style = MaterialTheme.typography.bodySmall) }
+                }
             }
         }
         Text(
@@ -1253,6 +1266,11 @@ fun BodyParametersPanel(
         runCatching { onBodyChange(build()) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "These body parameters apply to one resident only. Energy and Hunger on/off switches below are shared by all residents.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text("Stat names", style = MaterialTheme.typography.labelLarge)
         CompactFlow {
             for ((key, default) in listOf("energy" to "Energy", "hunger" to "Hunger", "health" to "Health")) {

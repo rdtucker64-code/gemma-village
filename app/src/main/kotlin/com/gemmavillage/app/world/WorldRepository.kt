@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.model.BackendKind
 import com.gemmavillage.core.model.ModelEntry
@@ -67,6 +68,10 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         worldConfig: WorldConfig = WorldConfig.DEFAULT,
         bodyConfig: BodyRuleConfig = BodyRuleConfig(),
         residentName: String? = null,
+        secondPrompts: PromptConfig = worldConfig.prompts,
+        secondBody: BodyRuleConfig = bodyConfig,
+        promptPresetId: String = "default",
+        secondPromptPresetId: String = "default",
     ): WorldRecord {
         if (kind == WorldKind.LIVING) {
             require(speed == WorldSpeed.NORMAL) { "Living worlds use the normal 15-minute turn clock." }
@@ -76,7 +81,13 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
             "Reply delay must be ${WorldClock.MIN_REPLY_DELAY_MS}-${WorldClock.MAX_REPLY_DELAY_MS} ms in ${WorldClock.REPLY_DELAY_STEP_MS} ms steps."
         }
         val effective = settings.effective(model)
-        val state = WorldGenerator.create(worldId, kind, seed, worldConfig, bodyConfig, residentName)
+        val state = WorldGenerator.create(
+            worldId, kind, seed, worldConfig, bodyConfig, residentName,
+            secondPrompts = secondPrompts,
+            secondBody = secondBody,
+            promptPresetId = promptPresetId,
+            secondPromptPresetId = secondPromptPresetId,
+        )
         val db = helper.writableDatabase
         // Additive create-time columns run for both living and test kinds before the insert.
         // Read paths still never alter an existing living database.

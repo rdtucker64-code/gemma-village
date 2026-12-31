@@ -1,6 +1,7 @@
 package com.gemmavillage.core.world
 
 import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.WorldConfig
 import java.util.Random
 import kotlin.math.abs
@@ -228,6 +229,10 @@ object WorldGenerator {
         config: WorldConfig = WorldConfig.DEFAULT,
         body: BodyRuleConfig = BodyRuleConfig(),
         residentName: String? = null,
+        secondPrompts: PromptConfig = config.prompts,
+        secondBody: BodyRuleConfig = body,
+        promptPresetId: String = "default",
+        secondPromptPresetId: String = "default",
     ): WorldState {
         val map = map(seed)
         check(map.terrainAt(HOME_X, HOME_Y) == Terrain.ROCK_HOLE) { "Home must be in the dry rock hole." }
@@ -245,7 +250,7 @@ object WorldGenerator {
             eventsSeen = 0,
             body = body,
             prompts = config.prompts,
-            promptPresetId = "default",
+            promptPresetId = promptPresetId.ifBlank { "default" },
             homeX = HOME_X,
             homeY = HOME_Y,
         )
@@ -254,14 +259,14 @@ object WorldGenerator {
             name = secondResidentNameFor(seed, firstName),
             x = HOME2_X,
             y = HOME2_Y,
-            energy = body.startEnergy.coerceIn(0, 100),
-            hunger = body.startHunger.coerceIn(0, 100),
-            health = body.startHealth.coerceIn(body.healthFloor, 100),
-            known = revealKnown(HOME2_X, HOME2_Y, body.sightRadius, emptyList()),
+            energy = secondBody.startEnergy.coerceIn(0, 100),
+            hunger = secondBody.startHunger.coerceIn(0, 100),
+            health = secondBody.startHealth.coerceIn(secondBody.healthFloor, 100),
+            known = revealKnown(HOME2_X, HOME2_Y, secondBody.sightRadius, emptyList()),
             eventsSeen = 0,
-            body = body,
-            prompts = config.prompts,
-            promptPresetId = "default",
+            body = secondBody,
+            prompts = secondPrompts.normalized(),
+            promptPresetId = secondPromptPresetId.ifBlank { "default" },
             homeX = HOME2_X,
             homeY = HOME2_Y,
         )

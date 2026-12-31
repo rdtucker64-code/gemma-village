@@ -2,7 +2,10 @@ package com.gemmavillage.core.turn
 
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.ResidentPrompts
+import com.gemmavillage.core.config.BodyRuleConfig
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.PromptPresets
+import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.world.ActionCall
 import com.gemmavillage.core.world.DialogEntry
 import com.gemmavillage.core.world.JournalEntry
@@ -99,6 +102,41 @@ class MultiResidentTest {
         val aSeed = ResidentPrompts.buildSeedFrame(withBody.perspective("resident_1"), emptyList()).text
         assertTrue("B own prompt sections apply", bSeed.contains("You are autonomous"))
         assertFalse("A keeps default prompts", aSeed.contains("You are autonomous"))
+    }
+
+    @Test
+    fun creationAcceptsIndependentResidentPromptsPresetAndBody() {
+        val secondPrompts = PromptConfig().withPreset(PromptPresets.AUTONOMOUS)
+        val secondBody = BodyRuleConfig(sightRadius = 4)
+        val state = WorldGenerator.create(
+            "two_residents",
+            WorldKind.TEST,
+            7L,
+            WorldConfig.DEFAULT,
+            BodyRuleConfig(),
+            secondPrompts = secondPrompts,
+            secondBody = secondBody,
+            promptPresetId = "default",
+            secondPromptPresetId = PromptPresets.AUTONOMOUS.id,
+        )
+        val first = state.residentById("resident_1")!!
+        val second = state.residentById("resident_2")!!
+        assertEquals("default", first.promptPresetId)
+        assertFalse(first.prompts.sections.autonomy.included)
+        assertEquals(15, first.body.sightRadius)
+        assertEquals(PromptPresets.AUTONOMOUS.id, second.promptPresetId)
+        assertTrue(second.prompts.sections.autonomy.included)
+        assertEquals(4, second.body.sightRadius)
+        assertEquals(first.prompts, state.config.prompts)
+        assertEquals(first.body, state.body)
+        assertTrue(
+            ResidentPrompts.buildSeedFrame(state.perspective("resident_2"), emptyList()).text
+                .contains("You are autonomous"),
+        )
+        assertFalse(
+            ResidentPrompts.buildSeedFrame(state.perspective("resident_1"), emptyList()).text
+                .contains("You are autonomous"),
+        )
     }
 
     @Test
