@@ -76,6 +76,42 @@ object ThingResolver {
         RegexOption.IGNORE_CASE,
     )
 
+    private val IN_EARTH_SUFFIX = Regex("(?:[,\\s]+)in\\s+the\\s+earth[.!?]*$", RegexOption.IGNORE_CASE)
+
+    private val DIRECTION_TOKEN = Regex(
+        "\\b(north[-\\s]?east|north[-\\s]?west|south[-\\s]?east|south[-\\s]?west|" +
+            "north|south|east|west|ne|nw|se|sw)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val COMPASS = mapOf(
+        "north" to (0 to -1), "n" to (0 to -1),
+        "south" to (0 to 1), "s" to (0 to 1),
+        "east" to (1 to 0), "e" to (1 to 0),
+        "west" to (-1 to 0), "w" to (-1 to 0),
+        "north-east" to (1 to -1), "northeast" to (1 to -1), "ne" to (1 to -1),
+        "north-west" to (-1 to -1), "northwest" to (-1 to -1), "nw" to (-1 to -1),
+        "south-east" to (1 to 1), "southeast" to (1 to 1), "se" to (1 to 1),
+        "south-west" to (-1 to 1), "southwest" to (-1 to 1), "sw" to (-1 to 1),
+    )
+
+    /** Direction word present in a perception phrase, used to pick one of several things. */
+    private fun directionHint(raw: String): Pair<Int, Int>? {
+        val found = DIRECTION_TOKEN.findAll(raw.lowercase(Locale.US)).lastOrNull() ?: return null
+        val key = found.value.replace(' ', '-').replace("northeast", "north-east").replace("northwest", "north-west")
+            .replace("southeast", "south-east").replace("southwest", "south-west")
+        return COMPASS[key]
+    }
+
+    private fun matchesDirection(dx: Int, dy: Int, hint: Pair<Int, Int>): Boolean {
+        val (hx, hy) = hint
+        return when {
+            hx != 0 && hy != 0 -> dx * hx > 0 && dy * hy > 0
+            hx != 0 -> dx * hx > 0 && abs(dx) >= abs(dy)
+            else -> dy * hy > 0 && abs(dy) >= abs(dx)
+        }
+    }
+
     /**
      * Strip the distance and direction suffixes that perception writes after a thing name,
      * such as "at your feet", "east, a few steps away", or "north, further away".
@@ -87,7 +123,7 @@ object ThingResolver {
         var changed = true
         while (changed) {
             changed = false
-            for (regex in listOf(DISTANCE_SUFFIX, DIRECTION_SUFFIX)) {
+            for (regex in listOf(DISTANCE_SUFFIX, DIRECTION_SUFFIX, IN_EARTH_SUFFIX)) {
                 val match = regex.find(text) ?: continue
                 val rest = text.substring(0, match.range.first).trimEnd(',', ' ', '.', '!', '?').trim()
                 if (rest.isNotEmpty() && rest != text) {
@@ -129,7 +165,10 @@ object ThingResolver {
                 val itemId = placed.itemId.orEmpty()
                 base in ItemCatalog.aliasesFor(itemId, gen.itemLabel(itemId))
             }
-            PlacedKind.BURROW -> base in setOf("burrow", "rabbit burrow", "hole")
+            PlacedKind.BURROW -> base in setOf(
+                "burrow", "small burrow", "rabbit burrow", "hole", "burrow opening", "burrow openings",
+                "small burrow opening", "small burrow openings",
+            )
             PlacedKind.SNARE -> base in ItemCatalog.aliasesFor("snare", gen.itemLabel("snare"))
         }
     }
@@ -185,11 +224,17 @@ object ThingResolver {
             }
         }
 
-        // Plain names: nearest node of any matching kind.
+        // Plain names: nearest node or placed thing of any matching kind. A direction word in
+        // the perception phrase picks the matching one in that direction.
         val nodeMatches = state.nodes.filter { node -> matchesNodeLabel(state, node.kind, clean) }
         val placedMatches = state.placed.filter { placed -> matchesPlacedLabel(state, placed, text) }
         val candidates = nodeMatches.map { ThingRef(node = it) } + placedMatches.map { ThingRef(placed = it) }
-        val within = if (maxDistance == null) candidates else candidates.filter { distance(it) <= maxDistance }
+        val hint = directionHint(raw)
+        val directed = if (hint == null) candidates else candidates.filter {
+            matchesDirection(it.x - resident.x, it.y - resident.y, hint)
+        }
+        val pool = if (hint != null && directed.isNotEmpty()) directed else candidates
+        val within = if (maxDistance == null) pool else pool.filter { distance(it) <= maxDistance }
         return within.minWithOrNull(compareBy<ThingRef> { distance(it) }.thenBy { if (it.node?.amount == 0) 1 else 0 }.thenBy { it.id })
     }
 
@@ -203,13 +248,17 @@ object ThingResolver {
         val map = WorldRules.mapOf(state)
         val from = state.resident.pos
 
-        // Shelter and old home alias.
-        if (clean in setOf("home", "shelter", "dry shelter", "home shelter", "my home")) {
-            return WalkTarget(state.home, "the shelter")
+        // The dry start hole, with old internal input aliases kept hidden.
+        if (clean in setOf(
+                "home", "shelter", "dry shelter", "home shelter", "my home",
+                "small hole", "small hole in the rocks", "small hole in the rocks, dry", "small hole in the rocks dry",
+                gen.terrainLabel(Terrain.ROCK_HOLE).lowercase(Locale.US),
+            )) {
+            return WalkTarget(state.home, "the ${PlaceText.START_NAME}")
         }
-        // Compass directions.
+        // Compass directions walk one sight radius.
         DIRECTIONS[lower]?.let { (dx, dy) ->
-            val steps = state.body.walkTilesPerTurn.coerceAtLeast(1)
+            val steps = WorldGenerator.sightRadius(state, map).coerceAtLeast(1)
             var last = from
             for (i in 1..steps) {
                 val nx = last.x + dx
@@ -233,8 +282,9 @@ object ThingResolver {
             if (!seen) return null
             return WalkTarget(exactId.pos, "the ${gen.nodeLabel(exactId.kind)}")
         }
-        // Plain thing names: visible or nearest known plain match.
-        val thing = find(state, text, requirePerceivedId = false)
+        // Plain thing names: visible or nearest known plain match. Keep the raw phrase so a
+        // direction word picks the matching thing.
+        val thing = find(state, raw, requirePerceivedId = false)
         if (thing != null) {
             val label = when {
                 thing.node != null -> "the ${gen.nodeLabel(thing.node.kind)}"
@@ -274,26 +324,55 @@ object ThingResolver {
         val meadow = terrainLabels[Terrain.MEADOW]!!
         val shore = terrainLabels[Terrain.SHORE]!!
         val water = terrainLabels[Terrain.WATER]!!
+        val stream = terrainLabels[Terrain.STREAM]!!
+        val path = terrainLabels[Terrain.PATH]!!
+        val cliff = terrainLabels[Terrain.CLIFF]!!
+        val vantage = terrainLabels[Terrain.VANTAGE]!!
+        val hole = terrainLabels[Terrain.ROCK_HOLE]!!
         val bridge = terrainLabels[Terrain.BROKEN_BRIDGE]!!
         return when {
             clean == "woods" || clean == "wood" || clean == woods || clean == "forest" || clean == "trees" -> {
                 val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.WOODS } ?: return null
                 WalkTarget(target, "the $woods")
             }
-            clean == "meadow" || clean == meadow || clean == "clearing" || clean == "grass" -> {
+            clean == "meadow" || clean == meadow || clean == "clearing" || clean == "grass" || clean == "grassland" -> {
                 val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.MEADOW && TilePos(x, y) != from }
                     ?: nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.MEADOW } ?: return null
                 WalkTarget(target, "the $meadow")
             }
-            clean == "shore" || clean == shore || clean == "beach" || clean == "bank" -> {
+            clean == "shore" || clean == shore || clean == "beach" || clean == "bank" || clean == "sand" -> {
                 val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.SHORE } ?: return null
                 WalkTarget(target, "the $shore")
             }
-            clean == "stream" || clean == "water" || clean == water || clean == "river" || clean == "lake" -> {
+            clean == "stream" || clean == stream || clean == "river" -> {
+                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.STREAM }
+                    ?: nearestReachable(map, from) { x, y -> adjacentTo(map, x, y) { t -> t == Terrain.WATER } } ?: return null
+                WalkTarget(target, "the $stream")
+            }
+            clean == "water" || clean == water || clean == "lake" -> {
                 val target = nearestReachable(map, from) { x, y -> adjacentTo(map, x, y) { t -> t == Terrain.WATER } } ?: return null
                 WalkTarget(target, "the $water", blocked = null)
             }
-            clean == "broken bridge" || clean == "bridge" || clean == bridge -> {
+            clean == "worn ground" || clean == path || clean == "path" || clean == "trail" -> {
+                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.PATH } ?: return null
+                WalkTarget(target, "the $path")
+            }
+            clean == "upper rocks" || clean == vantage || clean == "vantage" || clean == "higher ground" || clean == "upper rock" -> {
+                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.VANTAGE } ?: return null
+                WalkTarget(target, "the $vantage")
+            }
+            clean == "sheer large rocks" || clean == cliff || clean == "cliffs" || clean == "large rocks" || clean == "rocks" -> {
+                val target = nearestReachable(map, from) { x, y ->
+                    map.terrainAt(x, y) != Terrain.CLIFF && adjacentTo(map, x, y) { it == Terrain.CLIFF }
+                } ?: return null
+                WalkTarget(target, "the $cliff")
+            }
+            clean == hole || clean == "small hole in the rocks" || clean == "small hole in the rocks dry" || clean == "rock hole" -> {
+                val target = nearestReachable(map, from) { x, y -> map.terrainAt(x, y) == Terrain.ROCK_HOLE } ?: return null
+                WalkTarget(target, "the $hole")
+            }
+            clean == "platform above the water, missing middle" || clean == "platform above the water" ||
+                clean == "broken bridge" || clean == "bridge" || clean == bridge -> {
                 val target = nearestReachable(map, from) { x, y -> adjacentTo(map, x, y) { t -> t == Terrain.BROKEN_BRIDGE } } ?: return null
                 WalkTarget(target, "the $bridge")
             }
@@ -351,7 +430,7 @@ object ThingResolver {
         if (text.isEmpty()) return null
         val base = clean(text)
         val resident = state.resident
-        val ref = find(state, text, requirePerceivedId = false, maxDistance = state.body.sightRadius)
+        val ref = find(state, raw, requirePerceivedId = false, maxDistance = WorldGenerator.sightRadius(state))
         val distance = ref?.let { max(abs(it.x - resident.x), abs(it.y - resident.y)) }
         if (ref != null && distance != null && distance <= EXAMINE_RANGE) {
             val line = when {
@@ -371,7 +450,7 @@ object ThingResolver {
                 ref.placed != null -> PlaceText.placedName(state, ref.placed)
                 else -> "thing"
             }
-            return ExamineResult("The $name is too far away. Get closer to examine it.", tooFar = true)
+            return ExamineResult("The $name is too far away. Would you like to walk to it?", tooFar = true)
         }
         terrainExamine(state, base)?.let { return it }
         phenomenonExamine(state, base)?.let { return ExamineResult(it) }
@@ -398,7 +477,7 @@ object ThingResolver {
         val visible = WorldAnimals.visibleAnimals(state).firstOrNull { it.kind == kind } ?: return null
         val dist = max(abs(visible.x - state.resident.x), abs(visible.y - state.resident.y))
         if (dist > EXAMINE_RANGE) {
-            return ExamineResult("The ${kind.label} is too far away. Get closer to examine it.", tooFar = true)
+            return ExamineResult("The ${kind.label} is too far away. Would you like to walk to it?", tooFar = true)
         }
         return ExamineResult(state.config.generation.examine.text(ExamineTexts.animalKey(kind)))
     }
@@ -428,11 +507,16 @@ object ThingResolver {
 
     private fun terrainAliases(state: WorldState, terrain: Terrain): List<String> {
         val base = when (terrain) {
-            Terrain.MEADOW -> listOf("meadow", "grass", "grassland", "clearing")
-            Terrain.WOODS -> listOf("woods", "wood", "forest", "trees")
-            Terrain.SHORE -> listOf("shore", "beach", "bank")
-            Terrain.WATER -> listOf("water", "stream", "river", "lake")
-            Terrain.BROKEN_BRIDGE -> listOf("broken bridge", "bridge")
+            Terrain.MEADOW -> listOf("meadow", "grass", "grassland", "clearing", "large open grassy area")
+            Terrain.WOODS -> listOf("woods", "wood", "forest", "trees", "dense patch of trees")
+            Terrain.SHORE -> listOf("shore", "beach", "bank", "sand", "sandy area near water edge")
+            Terrain.WATER -> listOf("water", "lake")
+            Terrain.STREAM -> listOf("stream", "river")
+            Terrain.PATH -> listOf("worn ground", "path", "trail")
+            Terrain.CLIFF -> listOf("sheer large rocks", "cliffs", "large rocks", "rocks")
+            Terrain.VANTAGE -> listOf("upper rocks", "vantage", "higher ground")
+            Terrain.ROCK_HOLE -> listOf("small hole in the rocks, dry", "small hole in the rocks", "rock hole", "small hole")
+            Terrain.BROKEN_BRIDGE -> listOf("platform above the water, missing middle", "broken bridge", "bridge")
         }
         return (base + state.config.generation.terrainLabel(terrain).lowercase(Locale.US)).distinct()
     }
@@ -440,7 +524,7 @@ object ThingResolver {
     private fun terrainExamine(state: WorldState, base: String): ExamineResult? {
         val terrain = Terrain.entries.firstOrNull { base in terrainAliases(state, it) } ?: return null
         val resident = state.resident
-        val radius = state.body.sightRadius
+        val radius = WorldGenerator.sightRadius(state)
         val map = WorldRules.mapOf(state)
         var nearest: Int? = null
         if (map.terrainAt(resident.x, resident.y) == terrain) nearest = 0
@@ -457,7 +541,7 @@ object ThingResolver {
         val dist = nearest ?: return null
         val label = state.config.generation.terrainLabel(terrain)
         if (dist <= EXAMINE_RANGE) return ExamineResult(state.config.generation.examine.text(ExamineTexts.terrainKey(terrain)))
-        return ExamineResult("The $label is too far away. Get closer to examine it.", tooFar = true)
+        return ExamineResult("The $label is too far away. Would you like to walk to it?", tooFar = true)
     }
 
     private fun phenomenonExamine(state: WorldState, base: String): String? {

@@ -328,7 +328,7 @@ class Phase2ARoundTest {
         assertTrue(seed.text.contains("Right now"))
         assertTrue(seed.text.contains("You wrote down (other residents cannot read this)"))
         assertTrue(compression.text.contains("Since you last remembered"))
-        assertTrue(perception.contains("You are in a dry shelter"))
+        assertTrue(perception.contains("You are in the small hole in the rocks, dry"))
         assertTrue("Perception has place, light, weather, and things", perception.lines().size >= 3)
         assertTrue(refuse.contains("You have too much energy to rest."))
         assertTrue(update.startsWith("Result\n"))

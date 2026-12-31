@@ -89,7 +89,8 @@ object WorldThingCatalog {
     /** Terrain entries that are the same physical thing as a catalog item. */
     private val TERRAIN_ITEMS: Map<Terrain, String> = mapOf(
         Terrain.BROKEN_BRIDGE to "broken_bridge",
-        Terrain.WATER to "stream",
+        Terrain.STREAM to "stream",
+        Terrain.ROCK_HOLE to "shelter",
     )
 
     /** Legacy ItemKind name keys folded into the matching catalog item card. */

@@ -154,21 +154,21 @@ object BodySensations {
         val lines = ArrayList<String>()
         when (weather) {
             Phenomenon.RAIN -> lines += when (cover) {
-                WeatherExposure.Cover.SHELTER -> "${rainLabel.replaceFirstChar { it.uppercase() }} falls outside the dry shelter."
+                WeatherExposure.Cover.ROCK_HOLE -> "${rainLabel.replaceFirstChar { it.uppercase() }} falls outside the small hole in the rocks, dry."
                 WeatherExposure.Cover.WOODS -> "${rainLabel.replaceFirstChar { it.uppercase() }} falls through the branches."
                 WeatherExposure.Cover.OPEN -> "You feel $rainLabel on your skin."
             }
             Phenomenon.STORM -> lines += when (cover) {
-                WeatherExposure.Cover.SHELTER -> "Thunder rolls nearby."
+                WeatherExposure.Cover.ROCK_HOLE -> "Thunder rolls nearby."
                 WeatherExposure.Cover.WOODS -> "Thunder rolls nearby. ${rainLabel.replaceFirstChar { it.uppercase() }} falls through the branches."
                 WeatherExposure.Cover.OPEN -> "Wind and $rainLabel beat on your skin."
             }
             Phenomenon.SNOW -> lines += when (cover) {
-                WeatherExposure.Cover.SHELTER -> "${label.replaceFirstChar { it.uppercase() }} falls outside the dry shelter."
+                WeatherExposure.Cover.ROCK_HOLE -> "${label.replaceFirstChar { it.uppercase() }} falls outside the small hole in the rocks, dry."
                 WeatherExposure.Cover.WOODS -> "${label.replaceFirstChar { it.uppercase() }} falls through the branches."
                 WeatherExposure.Cover.OPEN -> "You feel $label on your skin."
             }
-            Phenomenon.COLD_NIGHT -> if (cover != WeatherExposure.Cover.SHELTER) lines += "The $label air bites at you."
+            Phenomenon.COLD_NIGHT -> if (cover != WeatherExposure.Cover.ROCK_HOLE) lines += "The $label air bites at you."
             else -> Unit
         }
         return lines
@@ -200,7 +200,7 @@ object BodySensations {
         val pressures =
             "start energy ${body.startEnergy}, baseline awake -${body.awakeEnergyDrain} every ${body.awakeEnergyDrainEveryTurns} turns | " +
                 "hunger +${body.hungerPerTurn} every ${body.hungerGainEveryTurns} awake turns, berry -${body.berryHungerDelta} | " +
-                "walk ${body.walkEnergyPerTile}/tile at ${body.walkTilesPerTurn} tiles/turn, take ${body.takeEnergy}, eat ${body.eatEnergy}, " +
+                "walk 1/${body.walkTilesPerEnergyUnit} tiles (min ${body.walkMinEnergy}, max ${body.walkMaxEnergy}, no time), direction = sight radius, take ${body.takeEnergy}, eat ${body.eatEnergy}, " +
                 "do_nothing ${body.doNothingEnergyCost}, max ${body.maxConsecutiveFreeInfoReplies} free info reply in a row, " +
                 "max ${body.maxConsecutiveFreeRefusals} free refusal in a row | " +
                 "take ${body.takeDurationTurns} turn, eat ${body.eatDurationTurns} turn, combine ${body.combineDurationTurns} turns, place ${body.placeDurationTurns} turn | " +
@@ -215,7 +215,7 @@ object BodySensations {
         val extended =
             "start hunger ${body.startHunger}, start health ${body.startHealth} | " +
                 "berry health +${body.berryHealthDelta} | walk minimum ${body.walkMinEnergy}, rain extra ${body.rainEffortExtra}, " +
-                "non-food eat ${body.nonFoodEatEnergy} | sight radius ${body.sightRadius}, take reach ${body.takeReachTiles} | " +
+                "non-food eat ${body.nonFoodEatEnergy} | sight radius ${body.sightRadius}, vantage sight ${body.vantageSightRadius}, take reach ${body.takeReachTiles} | " +
                 "journal max chars ${body.journalMaxChars}, always entries ${body.journalAlwaysEntries}, event max turns ${body.eventMaxTurns} | " +
                 "stat names energy=${body.statName("energy", "Energy")}, hunger=${body.statName("hunger", "Hunger")}, " +
                 "health=${body.statName("health", "Health")} | " +

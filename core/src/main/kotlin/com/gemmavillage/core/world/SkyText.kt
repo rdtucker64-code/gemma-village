@@ -34,22 +34,22 @@ object SkyText {
             Phenomenon.CLEAR -> listOf(WorldSeasons.clearAirLine(season))
             Phenomenon.WARM_DAY -> listOf("Warm air touches your skin.")
             Phenomenon.RAIN -> when (cover) {
-                WeatherExposure.Cover.SHELTER -> listOf("${cap(rainLabel)} falls outside the dry shelter.")
+                WeatherExposure.Cover.ROCK_HOLE -> listOf("${cap(rainLabel)} falls outside the small hole in the rocks, dry.")
                 WeatherExposure.Cover.WOODS -> listOf("${cap(rainLabel)} falls through the branches.")
                 WeatherExposure.Cover.OPEN -> listOf("You feel $rainLabel on your skin.")
             }
             Phenomenon.STORM -> when (cover) {
-                WeatherExposure.Cover.SHELTER -> listOf("Thunder rolls nearby. ${cap(rainLabel)} falls outside the dry shelter.")
+                WeatherExposure.Cover.ROCK_HOLE -> listOf("Thunder rolls nearby. ${cap(rainLabel)} falls outside the small hole in the rocks, dry.")
                 WeatherExposure.Cover.WOODS -> listOf("Thunder rolls nearby. ${cap(rainLabel)} falls through the branches.")
                 WeatherExposure.Cover.OPEN -> listOf("Wind and $rainLabel beat on your skin.")
             }
             Phenomenon.SNOW -> when (cover) {
-                WeatherExposure.Cover.SHELTER -> listOf("${cap(label)} falls outside the dry shelter.")
+                WeatherExposure.Cover.ROCK_HOLE -> listOf("${cap(label)} falls outside the small hole in the rocks, dry.")
                 WeatherExposure.Cover.WOODS -> listOf("${cap(label)} falls through the branches.")
                 WeatherExposure.Cover.OPEN -> listOf("You feel $label on your skin.")
             }
-            Phenomenon.COLD_NIGHT -> if (cover == WeatherExposure.Cover.SHELTER) {
-                listOf("The night air outside the shelter is cold.")
+            Phenomenon.COLD_NIGHT -> if (cover == WeatherExposure.Cover.ROCK_HOLE) {
+                listOf("The night air outside the small hole in the rocks, dry, is cold.")
             } else {
                 listOf("The $label air bites at your skin.")
             }

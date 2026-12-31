@@ -91,12 +91,14 @@ fun WorldGenConfig.findItemId(raw: String): String? {
     return ItemCatalog.byId(clean)?.id
 }
 
-/** "in a meadow", "in the woods", "on the shore", using configured terrain labels. */
+/** "in a large open grassy area", "in the dense patch of trees", "on the sandy area near water edge". */
 fun WorldGenConfig.terrainPhrase(terrain: Terrain): String {
     val label = terrainLabel(terrain)
     return when (terrain) {
         Terrain.MEADOW -> "in a $label"
         Terrain.WOODS -> "in the $label"
-        Terrain.WATER, Terrain.BROKEN_BRIDGE, Terrain.SHORE -> "on the $label"
+        Terrain.STREAM -> "in the $label"
+        Terrain.ROCK_HOLE -> "in the $label"
+        Terrain.WATER, Terrain.BROKEN_BRIDGE, Terrain.SHORE, Terrain.PATH, Terrain.CLIFF, Terrain.VANTAGE -> "on the $label"
     }
 }

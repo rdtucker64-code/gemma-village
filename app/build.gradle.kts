@@ -13,8 +13,8 @@ android {
         applicationId = "com.gemmavillage.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.4.2-perception-fallback"
+        versionCode = 29
+        versionName = "0.4.3-island-walk-burrow"
     }
 
     buildTypes {

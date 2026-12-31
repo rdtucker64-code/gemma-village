@@ -94,8 +94,8 @@ object ItemCatalog {
         ItemDef("standing_tree", "standing tree", ItemSize.LARGE, emptySet(), listOf("tree", "trees")),
         ItemDef("berry_bush", "bush", ItemSize.LARGE, emptySet(), listOf("berry bush", "bushes")),
         ItemDef("fiber_plant", "fiber plant", ItemSize.LARGE, emptySet(), listOf("fiber plants")),
-        ItemDef("shelter", "shelter", ItemSize.LARGE, emptySet(), listOf("dry shelter")),
-        ItemDef("broken_bridge", "broken bridge", ItemSize.LARGE, emptySet(), listOf("bridge")),
+        ItemDef("shelter", "small hole in the rocks, dry", ItemSize.LARGE, emptySet(), listOf("small hole in the rocks", "rock hole", "dry rock hole")),
+        ItemDef("broken_bridge", "platform above the water, missing middle", ItemSize.LARGE, emptySet(), listOf("platform above the water", "broken bridge", "bridge")),
         ItemDef("stream", "stream", ItemSize.LARGE, emptySet(), listOf("water")),
     )
 
@@ -153,7 +153,7 @@ object ItemCatalog {
         "standing_tree" to "tall, with rough bark and many leaves",
         "berry_bush" to "a low leafy bush",
         "fiber_plant" to "a clump of tall dry stems",
-        "shelter" to "four posts and a thatch roof",
+        "shelter" to "a shallow opening of grey stones and dry earth",
         "broken_bridge" to "old timbers, broken in the middle",
         "stream" to "clear water moving over stones",
     )

@@ -59,7 +59,7 @@ class PerceptionRainCoverTest {
         throw AssertionError("No adjacent $first/$second pair found")
     }
 
-    private fun openMeadow(): TilePos = TilePos(WorldGenerator.HOME_X + 2, WorldGenerator.HOME_Y)
+    private fun openMeadow(): TilePos = TilePos(WorldGenerator.HOME_X - 20, WorldGenerator.HOME_Y)
 
     private fun withMoveTarget(state: WorldState, start: TilePos, target: TilePos, slot: Long): WorldState {
         val node = ResourceNode("move_target", NodeKind.BERRY_BUSH, target.x, target.y, 5)
@@ -169,12 +169,17 @@ class PerceptionRainCoverTest {
     fun lookLandmarksAndAllVoicesUseBandsWhileRememberedPlacesKeepTheirWalkWords() {
         val state = world()
         val lines = PlaceText.whereYouAre(state, WorldRules.mapOf(state))
-        assertTrue(lines.first().contains("You are in a dry shelter in a meadow."))
+        assertTrue(lines.first().contains("You are in the small hole in the rocks, dry."))
         val landmarks = lines.drop(1)
         assertTrue("Expected visible landmarks within sight 15", landmarks.isNotEmpty())
         assertTrue(
             "Expected a landmark line",
-            landmarks.any { it.startsWith("Woods begin") || it.startsWith("The shore") || it.startsWith("Water") || it.startsWith("The broken bridge") },
+            landmarks.any {
+                it.startsWith("The dense patch of trees") || it.startsWith("The sandy area near water edge") ||
+                    it.startsWith("The water") || it.startsWith("The large open grassy area") ||
+                    it.startsWith("The worn ground") || it.startsWith("The sheer large rocks") ||
+                    it.startsWith("The upper rocks")
+            },
         )
         for (line in landmarks) {
             assertFalse("Landmark line has no tile count: $line", line.any { it.isDigit() })
@@ -201,7 +206,7 @@ class PerceptionRainCoverTest {
         )
         assertEquals("a walk east", remembered)
         val away = state.copy(resident = state.resident.copy(x = state.homeX + 12))
-        assertEquals("a walk east of the shelter", PlaceText.shelterRelation(away))
+        assertEquals("a walk east of the small hole in the rocks, dry", PlaceText.shelterRelation(away))
         assertEquals("further away", PlaceText.distanceBand(12))
     }
 
@@ -214,25 +219,25 @@ class PerceptionRainCoverTest {
         assertEquals(Terrain.MEADOW, WorldGenerator.map(seed).terrainAt(open.x, open.y))
         val (woods, woodsEdgeMeadow) = adjacentPair(seed, Terrain.WOODS, Terrain.MEADOW)
 
-        assertEquals(WeatherExposure.Cover.SHELTER, WeatherExposure.cover(base))
+        assertEquals(WeatherExposure.Cover.ROCK_HOLE, WeatherExposure.cover(base))
         assertEquals(WeatherExposure.Cover.WOODS, WeatherExposure.cover(base.copy(resident = base.resident.copy(x = woods.x, y = woods.y))))
         assertEquals(WeatherExposure.Cover.OPEN, WeatherExposure.cover(base.copy(resident = base.resident.copy(x = open.x, y = open.y))))
 
-        // Walk: shelter start -> open target, 2 tiles base 2, no rain extra.
+        // Walk: start hole -> open target in one turn, 3 energy cap, no rain extra.
         val shelterWalk = walkToSynthetic(base, base.home, open, rainSlot)
         assertTrue(shelterWalk.applied)
-        assertEquals("Shelter walk 100 - 2 = 98", 98, shelterWalk.state.resident.energy)
+        assertEquals("Start hole walk 100 - 3 = 97", 97, shelterWalk.state.resident.energy)
 
         // Walk: woods start -> adjacent meadow target, 1 tile base 1, no rain extra.
         val woodsWalk = walkToSynthetic(base, woods, woodsEdgeMeadow, rainSlot)
         assertTrue(woodsWalk.applied)
         assertEquals("Woods walk 100 - 1 = 99", 99, woodsWalk.state.resident.energy)
 
-        // Walk: open meadow start -> shelter, 2 tiles base 2 + rain extra 1.
+        // Walk: open meadow -> start hole in one turn, 3 energy cap, no rain extra.
         val openState = base.copy(resident = base.resident.copy(x = open.x, y = open.y, energy = 100, hunger = 30, health = 90))
         val openWalk = act(openState, "walk_to", "target" to "the shelter")
         assertTrue(openWalk.applied)
-        assertEquals("Open rain walk 100 - 2 - 1 = 97", 97, openWalk.state.resident.energy)
+        assertEquals("Open rain walk 100 - 3 = 97", 97, openWalk.state.resident.energy)
 
         // Take: base cost 2; rain extra 1 only in the open meadow.
         val shelterTake = act(withReachNode(base, base.home, rainSlot), "take", "target" to "test_bush")
@@ -288,7 +293,7 @@ class PerceptionRainCoverTest {
         val rainOpen = rain.copy(resident = rain.resident.copy(x = open.x, y = open.y, energy = 100, hunger = 30, health = 90))
         val rainEnterShelter = act(rainOpen, "walk_to", "target" to "the shelter")
         assertTrue(rainEnterShelter.applied)
-        assertEquals(WeatherExposure.Cover.SHELTER, WeatherExposure.cover(rainEnterShelter.state))
+        assertEquals(WeatherExposure.Cover.ROCK_HOLE, WeatherExposure.cover(rainEnterShelter.state))
         assertTrue(rainEnterShelter.state.resident.pendingAlerts.contains("The rain no longer falls on your skin."))
 
         val fuzzyWalk = FuzzyActionParser.parse("I walk to the shelter.", rainOpen, TurnKind.ACTION).action
@@ -324,11 +329,11 @@ class PerceptionRainCoverTest {
         assertFalse(openToOpen.state.resident.pendingAlerts.any { it.contains("fall") || it.contains("falls") })
 
         // Weather-change alerts use the same cover words.
-        assertEquals(listOf("Rain begins outside the shelter."), AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.RAIN, rain))
+        assertEquals(listOf("Rain begins outside the small hole in the rocks, dry."), AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.RAIN, rain))
         val rainWoods = rain.copy(resident = rain.resident.copy(x = woods.x, y = woods.y))
         assertEquals(listOf("Rain begins to fall through the branches."), AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.RAIN, rainWoods))
         assertEquals(listOf("Rain begins to fall on your skin."), AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.RAIN, rainOpen))
-        assertEquals(listOf("Snow begins to fall outside the shelter."), AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.SNOW, snow))
+        assertEquals(listOf("Snow begins to fall outside the small hole in the rocks, dry."), AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.SNOW, snow))
         val snowWoods = snow.copy(resident = snow.resident.copy(x = woods.x, y = woods.y))
         assertEquals(listOf("Snow begins to fall through the branches."), AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.SNOW, snowWoods))
         assertEquals(listOf("Snow begins to settle on your skin."), AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.SNOW, snowOpen))
@@ -364,7 +369,7 @@ class PerceptionRainCoverTest {
             WorldRules.describeLookAround(state.copy(resident = state.resident.copy(x = pos.x, y = pos.y)))
 
         val shelterRain = lookAt(rain, rain.home)
-        assertTrue(shelterRain, shelterRain.contains("Rain falls outside the dry shelter."))
+        assertTrue(shelterRain, shelterRain.contains("Rain falls outside the small hole in the rocks, dry."))
         assertFalse("Shelter rain is not on her skin", shelterRain.contains("rain on your skin"))
         val woodsRain = lookAt(rain, woods)
         assertTrue(woodsRain, woodsRain.contains("Rain falls through the branches."))
@@ -373,7 +378,7 @@ class PerceptionRainCoverTest {
         assertTrue(openRain, openRain.contains("You feel rain on your skin."))
 
         val shelterSnow = lookAt(snow, snow.home)
-        assertTrue(shelterSnow, shelterSnow.contains("Snow falls outside the dry shelter."))
+        assertTrue(shelterSnow, shelterSnow.contains("Snow falls outside the small hole in the rocks, dry."))
         assertFalse("Shelter snow is not on her skin", shelterSnow.contains("snow on your skin"))
         val woodsSnow = lookAt(snow, woods)
         assertTrue(woodsSnow, woodsSnow.contains("Snow falls through the branches."))
@@ -434,7 +439,7 @@ class PerceptionRainCoverTest {
         val sample = File("build/reports/phase2a-perception-rain-sample.txt")
         sample.parentFile.mkdirs()
         sample.writeText(text)
-        assertTrue(text.contains("Rain falls outside the dry shelter."))
+        assertTrue(text.contains("Rain falls outside the small hole in the rocks, dry."))
         assertTrue(text.contains("Rain falls through the branches."))
         assertTrue(text.contains("You feel rain on your skin."))
         println("PERCEPTION_RAIN_SAMPLE lines=${text.lines().size} bytes=${sample.length()}")

@@ -47,7 +47,7 @@ class WorldGenConfigTest {
         assertEquals(0, gen.food.healthFor("fiber_strands", BodyRuleConfig()))
         val summary = gen.summary()
         for (needle in listOf(
-            "thing names:", "item.berries=berries", "node.berry_bush=bush", "terrain.woods=woods",
+            "thing names:", "item.berries=berries", "node.berry_bush=bush", "terrain.woods=dense patch of trees",
             "food:", "berries edible=true hunger=12 health=1", "wood edible=false hunger=0 health=0",
             "cooked berries are a designed incentive", "cooked_berries edible=true hunger=20 health=2",
             "seeds edible=true hunger=3 health=0", "fiber_strands edible=true hunger=4 health=0",
@@ -141,7 +141,8 @@ class WorldGenConfigTest {
             .withPhenomenonLabel(Phenomenon.RAIN, "drizzle")
         var state = WorldGenerator.create("renamed", WorldKind.TEST, 7L, config).withNearbyBush()
         val look = WorldRules.ambientPerceptionLines(state).joinToString("\n") { "- $it" }
-        assertTrue(look, look.contains("You are in a dry shelter in a grassland."))
+        assertTrue(look, look.contains("You are in the small hole in the rocks, dry."))
+        assertEquals("in a grassland", gen.terrainPhrase(Terrain.MEADOW))
         assertTrue(look, look.contains("- A grape vine at your feet."))
         assertFalse(look, look.contains("berry bush"))
         assertFalse("Ambient perception has no internal ids", look.contains("berry_bush_1"))
@@ -167,7 +168,7 @@ class WorldGenConfigTest {
         assertEquals("in the trees", gen.terrainPhrase(Terrain.WOODS))
         assertTrue(PlaceText.whereYouAre(state, WorldRules.mapOf(state)).none { it.contains("woods") })
         val atHome = WorldGenerator.create("renamed", WorldKind.TEST, 7L, config)
-        assertTrue(AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.RAIN, atHome).contains("Drizzle begins outside the shelter."))
+        assertTrue(AlertRules.weatherAlerts(Phenomenon.CLEAR, Phenomenon.RAIN, atHome).contains("Drizzle begins outside the small hole in the rocks, dry."))
         assertEquals(ItemKind.BERRIES, gen.findItem("grapes"))
     }
 

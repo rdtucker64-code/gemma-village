@@ -65,7 +65,7 @@ object V1Tools {
             ToolPhase.PHASE_1,
             "Walk toward a known place by name. Moves a short way each call and costs effort.",
             listOf(
-                ToolParam("target", "string", "A direction, a landmark, the shelter, or a plain thing name such as the berry bush."),
+                ToolParam("target", "string", "A direction, a landmark, the small hole in the rocks, dry, or a plain thing name such as the berry bush."),
             ),
         ),
         V1Tool(

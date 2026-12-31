@@ -152,14 +152,24 @@ class WorldSnapshotGeneratorTest {
             for (terrain in listOf(Terrain.MEADOW, Terrain.WOODS, Terrain.SHORE, Terrain.WATER)) {
                 assertTrue("Seed $seed has a $terrain zone", (terrainCounts[terrain] ?: 0) > 0)
             }
-            for (dy in -WorldGenerator.SHELTER_CLEARANCE_TILES..WorldGenerator.SHELTER_CLEARANCE_TILES) {
-                for (dx in -WorldGenerator.SHELTER_CLEARANCE_TILES..WorldGenerator.SHELTER_CLEARANCE_TILES) {
-                    if (max(abs(dx), abs(dy)) > WorldGenerator.SHELTER_CLEARANCE_TILES) continue
-                    assertEquals(
-                        "Shelter clearing is meadow at (${WorldGenerator.HOME_X + dx},${WorldGenerator.HOME_Y + dy}) in seed $seed",
-                        Terrain.MEADOW,
-                        map.terrainAt(WorldGenerator.HOME_X + dx, WorldGenerator.HOME_Y + dy),
+            val state = WorldGenerator.create("snapshot", WorldKind.TEST, seed)
+            for (dy in -WorldGenerator.START_CLEARANCE_TILES..WorldGenerator.START_CLEARANCE_TILES) {
+                for (dx in -WorldGenerator.START_CLEARANCE_TILES..WorldGenerator.START_CLEARANCE_TILES) {
+                    if (max(abs(dx), abs(dy)) > WorldGenerator.START_CLEARANCE_TILES) continue
+                    val x = WorldGenerator.HOME_X + dx
+                    val y = WorldGenerator.HOME_Y + dy
+                    assertTrue(
+                        "Start-hole clearing has no resource at ($x,$y) in seed $seed",
+                        state.nodes.none { it.x == x && it.y == y } && state.placed.none { it.x == x && it.y == y },
                     )
+                    if (max(abs(dx), abs(dy)) <= 3) {
+                        val expected = if (dx == 0 && dy == 0) Terrain.ROCK_HOLE else Terrain.PATH
+                        assertEquals(
+                            "Start clearing is worn ground at ($x,$y) in seed $seed",
+                            expected,
+                            map.terrainAt(x, y),
+                        )
+                    }
                 }
             }
             val mainComponents = componentSizes(mainWoods)

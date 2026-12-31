@@ -19,7 +19,7 @@ class AmbientPerceptionTest {
         )
         val lines = WorldRules.ambientPerceptionLines(state)
         val joined = lines.joinToString("\n")
-        assertTrue("Place is in ambient perception: $joined", joined.contains("You are in a dry shelter"))
+        assertTrue("Place is in ambient perception: $joined", joined.contains("You are in the small hole in the rocks, dry"))
         assertTrue("Light is in ambient perception: $joined", joined.contains("sun") || joined.contains("light", ignoreCase = true))
         assertTrue("Weather on skin is in ambient perception: $joined", joined.contains("air feels", ignoreCase = true) || joined.contains("weather", ignoreCase = true) || joined.contains("sky", ignoreCase = true))
         assertTrue("Visible things include distance bands: $joined", joined.contains("A bush at your feet."))
@@ -28,11 +28,11 @@ class AmbientPerceptionTest {
         assertFalse("No tile numbers or digits in perception: $joined", joined.any { it.isDigit() })
 
         val seed = ResidentPrompts.buildSeedFrame(state, emptyList()).text
-        assertTrue(seed.contains("\n\nPerception\n- You are in a dry shelter in a meadow."))
+        assertTrue(seed.contains("\n\nPerception\n- You are in the small hole in the rocks, dry."))
         assertTrue(seed.contains("- A bush at your feet."))
         assertFalse(Regex("[a-z_]+_\\d+").containsMatchIn(seed))
         val update = ResidentPrompts.buildEnvironmentUpdate(state).text
-        assertTrue(update.contains("\n\nPerception\n- You are in a dry shelter in a meadow."))
+        assertTrue(update.contains("\n\nPerception\n- You are in the small hole in the rocks, dry."))
         assertTrue(update.contains("- A bush at your feet."))
         assertFalse("No digits in ambient perception update text: $update", update.any { it.isDigit() })
     }

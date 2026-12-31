@@ -240,7 +240,7 @@ class Phase2BTest {
         assertNotNull(east)
         assertTrue(east!!.direction)
         assertEquals(state.resident.y, east.pos.y)
-        assertEquals(state.resident.x + state.body.walkTilesPerTurn, east.pos.x)
+        assertEquals(WorldGenerator.HOME_X + 3, east.pos.x)
         val walkedEast = act(state, "walk_to", mapOf("target" to "east"))
         assertTrue(walkedEast.resultText, walkedEast.applied)
         assertTrue(walkedEast.resultText.contains("You walk east."))
@@ -250,7 +250,7 @@ class Phase2BTest {
         assertEquals("the bush", bush!!.label)
         val woods = WorldRules.resolveWalkTarget(state, "woods")
         assertNotNull("Landmark walk target resolves", woods)
-        assertEquals("the woods", woods!!.label)
+        assertEquals("the dense patch of trees", woods!!.label)
 
         assertNotNull("Internal id is refused without a perception memory", WorldRules.resolveWalkTarget(state, "berry_bush_1") == null)
         assertEquals("the bush", WorldRules.resolveWalkTarget(state, "bush")!!.label)

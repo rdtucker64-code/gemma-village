@@ -56,6 +56,18 @@ data class TimeResult(
 object WorldRules {
     fun mapOf(state: WorldState): WorldMap = WorldGenerator.map(state.seed)
 
+    /** Sight radius at the resident's tile: larger on the upper rocks vantage. */
+    fun effectiveSightRadius(state: WorldState, map: WorldMap = mapOf(state)): Int =
+        WorldGenerator.sightRadius(state, map)
+
+    /** Walk energy: 1 per 5 tiles, at least 1 and at most 3. */
+    fun walkEnergyCost(state: WorldState, tiles: Int): Int {
+        if (!state.config.body.energyEnabled || tiles <= 0) return 0
+        val per = state.body.walkTilesPerEnergyUnit.coerceAtLeast(1)
+        val raw = (tiles + per - 1) / per
+        return raw.coerceIn(state.body.walkMinEnergy, state.body.walkMaxEnergy)
+    }
+
     private fun refuse(
         state: WorldState,
         text: String,
@@ -266,7 +278,7 @@ object WorldRules {
 
     private fun visibleNodes(state: WorldState, max: Int = 24): List<ResourceNode> {
         val resident = state.resident
-        val radius = state.body.sightRadius
+        val radius = WorldGenerator.sightRadius(state)
         return state.nodes
             .filter {
                 val dx = it.x - resident.x
@@ -293,9 +305,9 @@ object WorldRules {
      */
     fun resolveWalkTarget(state: WorldState, raw: String): WalkTarget? = ThingResolver.resolveWalk(state, raw)
 
-    /** Plain name for a tile: the shelter, the thing there, or the terrain. */
+    /** Plain name for a tile: the start hole, the thing there, or the terrain. */
     fun placeNameAt(state: WorldState, pos: TilePos): String {
-        if (pos == state.home) return "the shelter"
+        if (pos == state.home) return "the ${PlaceText.START_NAME}"
         state.nodes.firstOrNull { it.x == pos.x && it.y == pos.y }?.let {
             return "the ${state.config.generation.nodeLabel(it.kind)}"
         }
@@ -325,14 +337,14 @@ object WorldRules {
         val y = target.pos.y
         val map = mapOf(state)
         val terrain = map.terrainAt(x, y)
-        if (terrain == Terrain.WATER) return refuse(state, "That place is water. It cannot be walked to.")
-        if (terrain == Terrain.BROKEN_BRIDGE) return refuse(state, "That is the broken bridge. It cannot be crossed.")
+        if (terrain == Terrain.WATER || terrain == Terrain.STREAM) return refuse(state, "That place is water. It cannot be walked to.")
+        if (terrain == Terrain.BROKEN_BRIDGE) return refuse(state, "That is the platform above the water, missing middle. It cannot be crossed.")
 
         val resident = clearActivity(state.resident)
         val path = Pathfinder.find(map, resident.pos, target.pos)
             ?: return refuse(state, "There is no path from here to ${target.label}.")
-        val remainingBefore = path.size - 1
-        if (remainingBefore == 0) {
+        val steps = path.size - 1
+        if (steps == 0) {
             val updated = state.copy(resident = resident)
             return result(
                 state,
@@ -342,38 +354,23 @@ object WorldRules {
             )
         }
 
-        val body = state.body
-        val moved = min(remainingBefore, body.walkTilesPerTurn)
-        val destination = path[moved]
-        var energy = resident.energy
-        if (state.config.body.energyEnabled) {
-            var cost = max(body.walkMinEnergy, moved * body.walkEnergyPerTile)
-            if (WeatherExposure.isExposedToRain(state, map)) cost += body.rainEffortExtra
-            energy = (energy - cost).coerceAtLeast(0)
+        val destination = target.pos
+        val energy = if (state.config.body.energyEnabled) {
+            (resident.energy - walkEnergyCost(state, steps)).coerceAtLeast(0)
+        } else {
+            resident.energy
         }
-        val arrived = moved == remainingBefore
-        val activity = if (arrived) null else Activity.Walking(x, y, target.label)
+        val destSight = WorldGenerator.sightRadiusAt(state, destination, map)
         val movedResident = resident.copy(
             x = destination.x,
             y = destination.y,
             energy = energy,
-            activity = activity,
-            known = WorldGenerator.revealKnown(destination.x, destination.y, body.sightRadius, resident.known),
+            activity = null,
+            known = WorldGenerator.revealKnown(destination.x, destination.y, destSight, resident.known),
         )
         val updated = state.copy(resident = movedResident)
-        val text = if (arrived) {
-            if (target.direction) "You walk ${target.label}." else "You walk to ${target.label}."
-        } else {
-            val left = remainingBefore - moved
-            val where = PlaceText.whereYouAre(updated, map).firstOrNull().orEmpty()
-            val toward = if (target.direction) target.label else target.label
-            "You walk toward $toward. $where $left ${if (left == 1) "step remains" else "steps remain"}."
-        }
-        val event = if (arrived) {
-            "${resident.name} walked ${if (target.direction) target.label else "to ${target.label}"}."
-        } else {
-            "${resident.name} walked toward ${if (target.direction) target.label else target.label}."
-        }
+        val text = if (target.direction) "You walk ${target.label}." else "You walk to ${target.label}."
+        val event = "${resident.name} walked ${if (target.direction) target.label else "to ${target.label}"}."
         return result(state, updated, text, event)
     }
 
@@ -751,13 +748,13 @@ object WorldRules {
         val raw = call.arguments.getValue("target")!!.trim()
         val reply = ThingResolver.examine(state, raw) ?: return refuse(state, "Nothing like that is in view.")
         if (reply.tooFar) {
-            val ref = ThingResolver.find(state, raw, maxDistance = state.body.sightRadius)
+            val ref = ThingResolver.find(state, raw, maxDistance = effectiveSightRadius(state))
             val target = ThingResolver.stripRelation(raw).trim().ifEmpty { raw.trim() }
             val name = reply.text.substringBefore(" is too far away").removePrefix("The ")
             val prompt = if (name.isNotBlank() && reply.text.contains(" is too far away")) {
-                "The $name is too far away. Would you like to get closer to it?"
+                "The $name is too far away. Would you like to walk to it?"
             } else {
-                "It is too far away. Would you like to get closer to it?"
+                "It is too far away. Would you like to walk to it?"
             }
             return refuse(
                 state,
@@ -890,7 +887,7 @@ object WorldRules {
         val gen = state.config.generation
         val map = mapOf(state)
         val terrain = map.terrainAt(state.resident.x, state.resident.y)
-        if (terrain != Terrain.MEADOW && terrain != Terrain.WOODS) {
+        if (terrain != Terrain.MEADOW && terrain != Terrain.WOODS && terrain != Terrain.ROCK_HOLE) {
             return refuse(state, "The ground here will not take it.")
         }
         if (occupiedSpot(state, state.resident.x, state.resident.y)) return refuse(state, "That spot is occupied.")
@@ -956,18 +953,7 @@ object WorldRules {
                 if (target == null) {
                     refuse(state, "You do not know that place.")
                 } else {
-                    var res = walkToTarget(state, target)
-                    var guard = 0
-                    while (res.applied && guard++ < WORLD_SIZE) {
-                        val pos = res.state.resident.pos
-                        val distance = max(abs(pos.x - target.pos.x), abs(pos.y - target.pos.y))
-                        if (distance == 0) break
-                        if (res.state.config.body.energyEnabled && res.state.resident.energy <= 0) break
-                        val next = walkToTarget(res.state, target)
-                        if (!next.applied || next.state.resident.pos == pos) break
-                        res = next
-                    }
-                    res
+                    walkToTarget(state, target)
                 }
             }
         }
@@ -1323,12 +1309,17 @@ object WorldRules {
                 resident = resident.copy(energy = (resident.energy - body.awakeEnergyDrain).coerceAtLeast(0))
             }
             resident = resident.copy(
-                known = WorldGenerator.revealKnown(resident.x, resident.y, body.sightRadius, resident.known),
+                known = WorldGenerator.revealKnown(
+                    resident.x,
+                    resident.y,
+                    WorldGenerator.sightRadiusAt(s, TilePos(resident.x, resident.y), mapOf(s)),
+                    resident.known,
+                ),
             )
             if (cfg.body.energyEnabled && resident.energy <= 0) {
                 val atHome = s.isAtHome()
                 val place = PlaceText.placeForJournal(s.copy(resident = resident), mapOf(s))
-                val where = if (atHome) "at the shelter" else place
+                val where = if (atHome) "at the ${PlaceText.START_NAME}" else place
                 resident = resident.copy(
                     asleep = true,
                     activity = Activity.Sleeping(SleepKind.COLLAPSE, 0, newSlot),
@@ -1498,7 +1489,7 @@ object WorldRules {
         lines += WorldSeasons.plantStateLine(WorldSeasons.seasonAt(state), terrain)
         val seen = ArrayList<String>()
         visibleNodes(state).forEach { seen += PlaceText.nodeLine(state, it) }
-        val radius = state.body.sightRadius
+        val radius = effectiveSightRadius(state, map)
         seen += state.placed
             .filter { placed ->
                 val dx = placed.x - state.resident.x
@@ -1538,7 +1529,7 @@ object WorldRules {
             appendLine(WorldSeasons.plantStateLine(WorldSeasons.seasonAt(state), map.terrainAt(state.resident.x, state.resident.y)))
             appendLine("What you see")
             val lines = visibleNodes(state).map { PlaceText.nodeLine(state, it) }.toMutableList()
-            val radius = state.body.sightRadius
+            val radius = effectiveSightRadius(state, map)
             val placedLines = state.placed.filter { placed ->
                 val dx = placed.x - state.resident.x
                 val dy = placed.y - state.resident.y

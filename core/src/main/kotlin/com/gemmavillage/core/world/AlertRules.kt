@@ -61,32 +61,32 @@ object AlertRules {
         return when (after) {
             Phenomenon.RAIN -> listOf(
                 when (cover) {
-                    WeatherExposure.Cover.SHELTER -> "$rain begins outside the shelter."
+                    WeatherExposure.Cover.ROCK_HOLE -> "$rain begins outside the small hole in the rocks, dry."
                     WeatherExposure.Cover.WOODS -> "$rain begins to fall through the branches."
                     WeatherExposure.Cover.OPEN -> "$rain begins to fall on your skin."
                 },
             )
             Phenomenon.STORM -> listOf(
                 when (cover) {
-                    WeatherExposure.Cover.SHELTER -> "Thunder rumbles nearby."
+                    WeatherExposure.Cover.ROCK_HOLE -> "Thunder rumbles nearby."
                     WeatherExposure.Cover.WOODS -> "Thunder rumbles nearby. $rain begins to fall through the branches."
                     WeatherExposure.Cover.OPEN -> "$rain beats on your skin and thunder rumbles nearby."
                 },
             )
             Phenomenon.SNOW -> listOf(
                 when (cover) {
-                    WeatherExposure.Cover.SHELTER -> "$snow begins to fall outside the shelter."
+                    WeatherExposure.Cover.ROCK_HOLE -> "$snow begins to fall outside the small hole in the rocks, dry."
                     WeatherExposure.Cover.WOODS -> "$snow begins to fall through the branches."
                     WeatherExposure.Cover.OPEN -> "$snow begins to settle on your skin."
                 },
             )
-            Phenomenon.COLD_NIGHT -> if (cover == WeatherExposure.Cover.SHELTER) emptyList() else listOf("The $cold air bites at you.")
+            Phenomenon.COLD_NIGHT -> if (cover == WeatherExposure.Cover.ROCK_HOLE) emptyList() else listOf("The $cold air bites at you.")
             else -> emptyList()
         }
     }
 
     /**
-     * Cover threshold alert. Entering the shelter roof or woods during rain or snow stops rain
+     * Cover threshold alert. Entering the dry rock hole or woods during rain or snow stops rain
      * or snow landing on her skin. Leaving cover into rain or snow starts it again. Same-cover
      * moves produce no alert.
      */

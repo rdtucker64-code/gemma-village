@@ -121,7 +121,7 @@ class ResidentVoiceTurnLoopTest {
                     SECOND_PERSON -> {
                         assertTrue(seed.text.startsWith("Your name is Calla."))
                         assertTrue(seed.text.contains("- You are not in the middle of anything."))
-                        assertTrue(seed.text.contains("- You are in a dry shelter in a meadow."))
+                        assertTrue(seed.text.contains("- You are in the small hole in the rocks, dry."))
                     }
                     NAME_ADDRESSED -> {
                         assertTrue(seed.text.startsWith("Your name is Calla."))
@@ -130,7 +130,7 @@ class ResidentVoiceTurnLoopTest {
                     FIRST_PERSON -> {
                         assertTrue(seed.text.startsWith("My name is Calla."))
                         assertTrue(seed.text.contains("- I am not in the middle of anything."))
-                        assertTrue(seed.text.contains("- I am in a dry shelter in a meadow."))
+                        assertTrue(seed.text.contains("- I am in the small hole in the rocks, dry."))
                         assertTrue(seed.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
                     }
                 }

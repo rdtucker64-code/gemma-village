@@ -83,7 +83,7 @@ class ResolverExamineTest {
         // Native walk with distance and direction suffixes.
         val walked = WorldRules.resolveWalkTarget(state, "woods west, a short distance away")
         assertNotNull("Walk resolves a perception phrase", walked)
-        assertEquals("the woods", walked!!.label)
+        assertEquals("the dense patch of trees", walked!!.label)
         val shelter = act(state, "walk_to", mapOf("target" to "shelter at your feet"))
         assertTrue(shelter.resultText, shelter.applied)
 
@@ -138,7 +138,7 @@ class ResolverExamineTest {
     }
 
     @Test
-    fun examineSucceedsAtFeetAndFewStepsAndRefusesShortDistanceOrFurtherWithCloserLine() {
+    fun examineSucceedsAtFeetAndFewStepsAndRefusesShortDistanceOrFurtherWithWalkOffer() {
         val base = world(WorldConfig.DEFAULT, BodyRuleConfig(sightRadius = 16))
 
         val feet = placedAt(groundStickAt(base, 0), base = base)
@@ -155,13 +155,13 @@ class ResolverExamineTest {
         val tooFar = act(short, "examine", mapOf("target" to "fallen stick east, a short distance away"))
         assertFalse(tooFar.applied)
         assertTrue(tooFar.resultText, tooFar.resultText.contains("fallen stick"))
-        assertTrue(tooFar.resultText, tooFar.resultText.contains("closer"))
-        assertEquals("The fallen stick is too far away. Would you like to get closer to it?", tooFar.resultText)
+        assertTrue(tooFar.resultText, tooFar.resultText.contains("walk"))
+        assertEquals("The fallen stick is too far away. Would you like to walk to it?", tooFar.resultText)
 
         val further = placedAt(groundStickAt(base, 12), base = base)
         val far = act(further, "examine", mapOf("target" to "fallen stick east, further away"))
         assertFalse(far.applied)
-        assertEquals("The fallen stick is too far away. Would you like to get closer to it?", far.resultText)
+        assertEquals("The fallen stick is too far away. Would you like to walk to it?", far.resultText)
     }
 
     @Test
@@ -198,10 +198,10 @@ class ResolverExamineTest {
         assertEquals("Flames move over the dry sticks.", fire.resultText)
 
         // Terrain at feet.
-        assertEquals(Terrain.MEADOW, WorldRules.mapOf(base).terrainAt(base.resident.x, base.resident.y))
-        val meadow = act(base, "examine", mapOf("target" to "meadow"))
-        assertTrue(meadow.resultText, meadow.applied)
-        assertEquals(ExamineTexts.defaultFor(ExamineTexts.terrainKey(Terrain.MEADOW)), meadow.resultText)
+        assertEquals(Terrain.ROCK_HOLE, WorldRules.mapOf(base).terrainAt(base.resident.x, base.resident.y))
+        val hole = act(base, "examine", mapOf("target" to "small hole in the rocks, dry"))
+        assertTrue(hole.resultText, hole.applied)
+        assertEquals(ExamineTexts.defaultFor(ExamineTexts.terrainKey(Terrain.ROCK_HOLE)), hole.resultText)
 
         // Current phenomenon by its configured label.
         val weather = WorldWeather.weatherAt(base)
@@ -375,7 +375,12 @@ class ResolverExamineTest {
         val state = CarryRules.addToPack(base.copy(nodes = listOf(bush)), "sharp_stone", 1)
         assertEquals("The sharp stone is smooth and cold.", act(state, "examine", mapOf("target" to "sharp stone")).resultText)
         assertEquals("The bush is twiggy and bare.", act(state, "examine", mapOf("target" to "bush")).resultText)
-        assertEquals("The meadow is wet, dark soil.", act(state, "examine", mapOf("target" to "meadow")).resultText)
+        val map = WorldRules.mapOf(state)
+        val meadowPos = (0 until WORLD_SIZE).asSequence()
+            .flatMap { y -> (0 until WORLD_SIZE).asSequence().map { x -> TilePos(x, y) } }
+            .first { map.terrainAt(it.x, it.y) == Terrain.MEADOW }
+        val meadowState = state.copy(resident = state.resident.copy(x = meadowPos.x, y = meadowPos.y))
+        assertEquals("The meadow is wet, dark soil.", act(meadowState, "examine", mapOf("target" to "meadow")).resultText)
         assertEquals("The sky is pale and still.", act(state, "examine", mapOf("target" to "clear sky")).resultText)
 
         // Blank reset returns to the built-in default, and overrides survive config JSON.

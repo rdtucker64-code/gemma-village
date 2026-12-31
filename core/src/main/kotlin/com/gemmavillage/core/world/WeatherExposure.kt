@@ -3,14 +3,15 @@ package com.gemmavillage.core.world
 import com.gemmavillage.core.config.Phenomenon
 
 /**
- * Where the resident is relative to rain and snow. The shelter roof and tree cover in the
- * woods keep precipitation off her skin. Open ground gives no cover.
+ * Where the resident is relative to rain and snow. The dry rock hole, the eastern rock
+ * overhangs, and tree cover in the dense patch of trees keep precipitation off her skin.
+ * Open ground gives no cover.
  */
 object WeatherExposure {
-    enum class Cover { SHELTER, WOODS, OPEN }
+    enum class Cover { ROCK_HOLE, WOODS, OPEN }
 
     fun cover(state: WorldState, map: WorldMap = WorldGenerator.map(state.seed)): Cover = when {
-        state.isAtHome() -> Cover.SHELTER
+        state.isAtHome() || map.terrainAt(state.resident.x, state.resident.y) == Terrain.ROCK_HOLE -> Cover.ROCK_HOLE
         map.terrainAt(state.resident.x, state.resident.y) == Terrain.WOODS -> Cover.WOODS
         else -> Cover.OPEN
     }

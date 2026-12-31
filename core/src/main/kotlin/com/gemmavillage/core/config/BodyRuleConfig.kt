@@ -42,7 +42,7 @@ data class BodyRuleConfig(
     val hungerPerTurn: Int = 1,
     /** One hunger-growth turn every this many awake turns. 2 turns = 1 hunger per 30 in-world minutes. */
     val hungerGainEveryTurns: Int = 2,
-    /** Tiles walked in one 15-minute turn (2 tiles = 8 tiles per in-world hour). */
+    /** Legacy stored walk speed; direction walks now move one sight radius. */
     val walkTilesPerTurn: Int = 2,
     /** Turns one take action takes (config; later multi-turn durations use the same field). */
     val takeDurationTurns: Int = 1,
@@ -52,8 +52,12 @@ data class BodyRuleConfig(
     val combineDurationTurns: Int = 2,
     /** Later place/put_in_ground duration in turns; stored now. */
     val placeDurationTurns: Int = 1,
-    /** Energy cost of walking one tile. */
+    /** Legacy stored per-tile cost; walking now costs 1 energy per [walkTilesPerEnergyUnit] tiles. */
     val walkEnergyPerTile: Int = 1,
+    /** Tiles covered by one point of walking energy. */
+    val walkTilesPerEnergyUnit: Int = 5,
+    /** Most energy one walk can cost. */
+    val walkMaxEnergy: Int = 3,
     /** Minimum energy cost for any walk that moves at least one tile. */
     val walkMinEnergy: Int = 1,
     /** Energy cost of one take call. */
@@ -111,8 +115,10 @@ data class BodyRuleConfig(
     val compressionBeforeSleepTurns: Int = 4,
     /** Maximum turns of detailed events kept in the events layer. */
     val eventMaxTurns: Int = 24,
-    /** Tiles the resident can see and know around their tile. Editable; default 15. */
+    /** Tiles the resident can see and know around their tile on open ground. Editable; default 15. */
     val sightRadius: Int = 15,
+    /** Sight radius while standing on the upper rocks vantage. */
+    val vantageSightRadius: Int = 36,
     /** Take reaches nodes within this many tiles in each direction. */
     val takeReachTiles: Int = 1,
     val journalMaxChars: Int = 1200,
@@ -199,6 +205,8 @@ data class BodyRuleConfig(
         require(awakeEnergyDrainEveryTurns > 0) { "Baseline drain interval must be positive." }
         require(hungerGainEveryTurns > 0) { "Hunger interval must be positive." }
         require(walkTilesPerTurn > 0) { "Walk speed must be positive." }
+        require(walkTilesPerEnergyUnit > 0) { "Walk energy distance must be positive." }
+        require(walkMaxEnergy >= 1 && walkMinEnergy >= 1) { "Walk energy bounds must be positive." }
         require(takeDurationTurns > 0 && eatDurationTurns > 0) { "Take and eat durations must be positive." }
         require(combineDurationTurns > 0 && placeDurationTurns > 0) { "Later durations must be positive." }
         require(longRestTurns > 0) { "Sleep duration must be positive." }
@@ -213,6 +221,7 @@ data class BodyRuleConfig(
             "Pre-sleep compression threshold must be within the compression interval."
         }
         require(sightRadius in 1..16) { "Sight radius out of range." }
+        require(vantageSightRadius in 1..64) { "Vantage sight radius out of range." }
         require(journalMaxChars > 0) { "Journal limit must be positive." }
         require(hungerAchingThreshold > hungerEmptyThreshold) { "Hunger thresholds must descend." }
         require(hungerEmptyThreshold > hungerHollowThreshold) { "Hunger thresholds must descend." }

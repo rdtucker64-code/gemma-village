@@ -83,9 +83,13 @@ class ResidentPromptsTest {
             setOf("identity", "rules", "energy", "hunger", "journal_prompt", "journal", "state", "perception", "alerts"),
             frame.layerTokens.keys,
         )
-        assertTrue("Awake seed includes ambient perception", frame.text.contains("Perception\n- You are in a dry shelter in a meadow."))
+        assertTrue("Awake seed includes ambient perception", frame.text.contains("Perception\n- You are in the small hole in the rocks, dry."))
         assertTrue("Perception includes light and weather", frame.text.contains("The sun is ") && frame.text.contains("The air feels "))
-        assertTrue("Perception includes visible things in distance bands", frame.text.contains("A fallen log ") && frame.text.contains("away"))
+        val visibleLines = WorldRules.ambientPerceptionLines(base)
+        assertTrue(
+            "Perception includes visible things in distance bands: $visibleLines",
+            visibleLines.any { it.startsWith("A ") && (it.contains("away") || it.contains("at your feet")) },
+        )
         assertFalse("Perception has no internal ids", frame.text.contains("berry_bush_") || frame.text.contains("fallen_log_"))
         assertFalse("Perception has no item counts", Regex("with \\d+ ").containsMatchIn(frame.text))
         assertFalse("Default autonomy line stays off", frame.text.contains("You are autonomous", ignoreCase = true))

@@ -25,10 +25,10 @@ class WorldThingCardsTest {
     fun cardCountEqualsThingCount() {
         val cards = WorldConfig.DEFAULT.thingCards()
         assertEquals(WorldThingCatalog.ALL.size, cards.size)
-        // 50 items + 2 node-only things + 3 terrain-only things + 6 phenomena + 4 animals + 7 placed-only things.
-        assertEquals(72, cards.size)
+        // 50 items + 2 node-only things + 7 terrain-only things + 6 phenomena + 4 animals + 7 placed-only things.
+        assertEquals(76, cards.size)
         assertEquals(50, cards.count { it.itemId != null })
-        assertEquals(72, cards.map { it.thing.id }.distinct().size)
+        assertEquals(76, cards.map { it.thing.id }.distinct().size)
 
         // Size chips read and save the existing item size parameter.
         val berries = cards.first { it.thing.id == "berries" }
@@ -62,8 +62,8 @@ class WorldThingCardsTest {
             "rock" to ("node.rock" to "item.rock"),
             "fallen_log" to ("node.fallen_log" to "item.fallen_log"),
             "broken_bridge" to ("terrain.broken_bridge" to "item.broken_bridge"),
-            "stream" to ("terrain.water" to "item.stream"),
-            "shelter" to ("item.shelter" to "placed.shelter_improvement"),
+            "stream" to ("terrain.stream" to "item.stream"),
+            "shelter" to ("item.shelter" to "terrain.rock_hole"),
         )
         for ((thingId, keys) in duals) {
             val card = cards.filter { it.thing.id == thingId }
@@ -71,6 +71,7 @@ class WorldThingCardsTest {
             val single = card.single()
             if (thingId == "shelter") {
                 assertTrue("$thingId examine keys", single.thing.examineKeys.containsAll(keys.toList()))
+                assertTrue("$thingId placed key", single.thing.examineKeys.contains("placed.shelter_improvement"))
             } else {
                 assertTrue("$thingId name keys", single.thing.nameKeys.containsAll(keys.toList()))
                 assertTrue("$thingId examine keys", single.thing.examineKeys.containsAll(keys.toList()))

@@ -74,7 +74,7 @@ data class EnvironmentUpdate(
 
 /** Fixed token budgets for seed and compression frames. One token is estimated as four chars. */
 object PromptBudget {
-    const val VERSION = "perception-fallback-2026-12-30.1"
+    const val VERSION = "island-walk-burrow-2026-12-31.1"
     const val RULES_TOKENS = 560
     const val JOURNAL_TOKENS = 760
     const val EVENTS_TOKENS = 760
@@ -385,7 +385,7 @@ object ResidentPrompts {
     private fun energyRuleLines(state: WorldState): List<String> {
         return if (state.config.body.energyEnabled) {
             listOf(
-                "Effort uses energy. Walking costs more over distance; taking, eating, combining, placing, and putting things in the ground cost a little; resting restores a little. At zero energy those actions fail.",
+                "Effort uses energy. Walking costs a little energy over distance but takes no time; taking, eating, combining, placing, and putting things in the ground cost a little; resting restores a little. At zero energy those actions fail.",
                 "Rest restores a little and then no more until you sleep. Rest and sleep work only when energy is low; when energy is high the body will not settle. Sleep is a long rest, and a rest when energy is spent becomes a long rest. Sleeping restores energy.",
             )
         } else {
@@ -538,7 +538,7 @@ object ResidentPrompts {
         }
         if (alwaysCount == entries.size) return JournalSelection(recent, alwaysCount)
         val currentPlace = PlaceText.placeForJournal(state, map)
-        val radius = state.body.sightRadius
+        val radius = WorldGenerator.sightRadius(state, map)
         fun placeRelevant(entry: JournalEntry): Boolean {
             if (entry.place.isNotBlank() && entry.place == currentPlace) return true
             if (entry.x >= 0 && entry.y >= 0) {
@@ -660,7 +660,7 @@ object ResidentPrompts {
         val map = WorldRules.mapOf(state)
         val hour = WorldClock.hourOf(state.slot)
         val where = PlaceText.whereYouAre(state, map).joinToString(" ")
-        val radius = state.body.sightRadius
+        val radius = WorldGenerator.sightRadius(state, map)
         val visible = ArrayList<Triple<Int, String, String>>()
         for (node in state.nodes) {
             val dx = node.x - state.resident.x

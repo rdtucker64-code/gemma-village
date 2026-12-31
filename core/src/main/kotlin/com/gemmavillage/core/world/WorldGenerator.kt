@@ -3,24 +3,26 @@ package com.gemmavillage.core.world
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.WorldConfig
 import java.util.Random
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Deterministic 64x64 island for the Phase 1 slice. Same seed gives the same map and nodes.
+ * Deterministic 64x64 island for the TEST slice. Same seed gives the same map and nodes.
  *
- * Layout: home on a meadow clearing at (28, 32), main island around it, shore ring, water gap,
- * a broken bridge row at y=32 from x=49 to x=54, and an unreachable far side from x=55.
+ * Layout from the sketch: a large island filling most of the map; sheer large rocks along the
+ * east with a dry start hole and a walkable path to the upper rocks vantage; a dense patch of
+ * trees in the northwest beside a broken platform above water; a large open grassy area in the
+ * center and south; sandy shore along the west and south water edge; and worn ground paths.
  */
 object WorldGenerator {
-    const val HOME_X = 28
+    const val HOME_X = 52
     const val HOME_Y = 32
-    const val SHELTER_CLEARANCE_TILES = 5
+    const val START_CLEARANCE_TILES = 5
     const val NODE_SPACING_TILES = 3
+    const val VANTAGE_SIGHT_RADIUS = 36
+    const val PLATFORM_Y = 22
+    const val INLET_Y = 23
 
     /** Legacy default name in old snapshots; new worlds always get a generated name. */
     const val LEGACY_RESIDENT_NAME = "Resident 1"
@@ -44,72 +46,19 @@ object WorldGenerator {
     }
 
     private data class Blob(val x: Double, val y: Double, val r: Double)
-    private data class WoodsPlan(val blobs: List<Blob>, val clearings: List<Blob>)
+    private data class WoodsPlan(val blobs: List<Blob>)
 
-    private val MAIN_WOOD_CENTERS: List<TilePos> = buildList {
-        for (y in 0 until WORLD_SIZE) {
-            for (x in 0 until WORLD_SIZE) {
-                if (x >= 55) continue
-                val nx = (x - 26) / 22.0
-                val ny = (y - 32) / 22.0
-                if (sqrt(nx * nx + ny * ny) > 0.58) continue
-                if (max(abs(x - HOME_X), abs(y - HOME_Y)) < 10) continue
-                add(TilePos(x, y))
-            }
-        }
-    }
-
-    private val FAR_WOOD_CENTERS: List<TilePos> = buildList {
-        for (y in 23..41) {
-            for (x in 55..63) {
-                val fx = (x - 59) / 4.4
-                val fy = (y - 32) / 7.6
-                if (sqrt(fx * fx + fy * fy) <= 0.25) add(TilePos(x, y))
-            }
-        }
-    }
-
-    private fun mainWoodsPlan(seed: Long): WoodsPlan {
+    /** Dense connected tree mass in the northwest, with small seeded shape changes. */
+    private fun woodsPlan(seed: Long): WoodsPlan {
         val random = Random(seed xor 0x574F4F44534CL)
-        val primary = MAIN_WOOD_CENTERS[random.nextInt(MAIN_WOOD_CENTERS.size)]
-        val blobs = ArrayList<Blob>()
-        blobs += Blob(primary.x.toDouble(), primary.y.toDouble(), 6.5 + random.nextDouble() * 2.0)
-        repeat(2 + random.nextInt(2)) {
-            val host = blobs[random.nextInt(blobs.size)]
-            val angle = random.nextDouble() * PI * 2.0
-            val step = 1.0 + random.nextDouble() * minOf(3.2, host.r * 0.45)
-            val cx = (host.x + cos(angle) * step).coerceIn(8.0, 44.0)
-            val cy = (host.y + sin(angle) * step).coerceIn(12.0, 52.0)
-            blobs += Blob(cx, cy, 4.5 + random.nextDouble() * 2.5)
-        }
-        val clearings = ArrayList<Blob>()
-        repeat(1 + random.nextInt(2)) { index ->
-            val radius = 1.6 + random.nextDouble() * 0.5
-            val host = if (index == 0) blobs[0] else blobs[random.nextInt(blobs.size)]
-            var spot: Blob? = null
-            var tries = 0
-            while (spot == null && tries++ < 40) {
-                val maxOffset = (host.r - radius - 1.5).coerceAtLeast(0.0)
-                val candidates = MAIN_WOOD_CENTERS.filter { p ->
-                    val dx = p.x - host.x
-                    val dy = p.y - host.y
-                    dx * dx + dy * dy <= maxOffset * maxOffset &&
-                        max(abs(p.x - HOME_X), abs(p.y - HOME_Y)) > 9
-                }
-                if (candidates.isEmpty()) continue
-                val center = candidates[random.nextInt(candidates.size)]
-                spot = Blob(center.x.toDouble(), center.y.toDouble(), radius)
-            }
-            spot?.let { clearings += it }
-        }
-        return WoodsPlan(blobs, clearings)
-    }
-
-    private fun farWoodsPlan(seed: Long): WoodsPlan {
-        val random = Random(seed xor 0x464152574F4F44L)
-        val center = FAR_WOOD_CENTERS[random.nextInt(FAR_WOOD_CENTERS.size)]
-        val radius = 1.6 + random.nextDouble() * 0.6
-        return WoodsPlan(listOf(Blob(center.x.toDouble(), center.y.toDouble(), radius)), emptyList())
+        fun jitter(span: Double): Double = (random.nextDouble() * 2.0 - 1.0) * span
+        val blobs = listOf(
+            Blob(13.0 + jitter(0.6), 12.0 + jitter(0.6), 7.8 + random.nextDouble() * 0.8),
+            Blob(20.5 + jitter(0.6), 10.5 + jitter(0.6), 5.2 + random.nextDouble() * 0.7),
+            Blob(8.0 + jitter(0.5), 17.5 + jitter(0.5), 4.6 + random.nextDouble() * 0.7),
+            Blob(21.0 + jitter(0.6), 17.5 + jitter(0.6), 4.4 + random.nextDouble() * 0.6),
+        )
+        return WoodsPlan(blobs)
     }
 
     private fun insideAny(blobs: List<Blob>, x: Int, y: Int): Boolean = blobs.any { blob ->
@@ -118,19 +67,97 @@ object WorldGenerator {
         dx * dx + dy * dy <= blob.r * blob.r
     }
 
+    private fun inStartHole(x: Int, y: Int): Boolean = x == HOME_X && y == HOME_Y
+
+    /** Open worn-ground clearing at the mouth of the start hole. */
+    private fun inStartClearing(x: Int, y: Int): Boolean =
+        max(abs(x - HOME_X), abs(y - HOME_Y)) <= 3
+
+    private fun inWoodsGlade(x: Int, y: Int): Boolean = x == 13 && y == 12
+
+    private fun inVantage(x: Int, y: Int): Boolean {
+        val dx = (x - 53.0) / 5.0
+        val dy = (y - 19.0) / 3.6
+        return dx * dx + dy * dy <= 1.0
+    }
+
+    private fun segmentDistance(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
+        val vx = bx - ax
+        val vy = by - ay
+        val wx = px - ax
+        val wy = py - ay
+        val len2 = vx * vx + vy * vy
+        val t = if (len2 <= 0.0) 0.0 else ((wx * vx + wy * vy) / len2).coerceIn(0.0, 1.0)
+        val cx = ax + vx * t
+        val cy = ay + vy * t
+        return sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy))
+    }
+
+    private val PATH_LINES: List<List<Pair<Int, Int>>> = listOf(
+        // Start hole west through the open grass to the sandy west shore.
+        listOf(52 to 32, 49 to 32, 43 to 33, 36 to 34, 29 to 35, 22 to 36, 16 to 37, 10 to 39, 7 to 41),
+        // Branch south through the open grass.
+        listOf(36 to 34, 33 to 39, 32 to 44, 31 to 49),
+        // Branch toward the northwest trees and platform.
+        listOf(43 to 33, 41 to 28, 37 to 24, 32 to 21, 27 to 20, 24 to 21),
+        // Path up through the rocks from the start hole to the upper rocks vantage.
+        listOf(52 to 32, 51 to 31, 50 to 30, 50 to 28, 51 to 25, 52 to 22, 53 to 20),
+    )
+
+    private fun onPath(x: Int, y: Int): Boolean = PATH_LINES.any { line ->
+        for (i in 0 until line.size - 1) {
+            val a = line[i]
+            val b = line[i + 1]
+            if (segmentDistance(x.toDouble(), y.toDouble(), a.first.toDouble(), a.second.toDouble(), b.first.toDouble(), b.second.toDouble()) <= 0.9) {
+                return true
+            }
+        }
+        false
+    }
+
+    private val STREAM_LINES: List<List<Pair<Int, Int>>> = listOf(
+        listOf(20 to 60, 19 to 55, 18 to 51, 16 to 48, 14 to 47),
+    )
+
+    private fun onStream(x: Int, y: Int): Boolean = STREAM_LINES.any { line ->
+        for (i in 0 until line.size - 1) {
+            val a = line[i]
+            val b = line[i + 1]
+            if (segmentDistance(x.toDouble(), y.toDouble(), a.first.toDouble(), a.second.toDouble(), b.first.toDouble(), b.second.toDouble()) <= 1.05) {
+                return true
+            }
+        }
+        false
+    }
+
+    private fun isPlatform(x: Int, y: Int): Boolean =
+        y == PLATFORM_Y && ((x in 5..8) || (x in 11..14))
+
+    private fun isPlatformGap(x: Int, y: Int): Boolean =
+        y == PLATFORM_Y && (x == 9 || x == 10)
+
+    private fun isInlet(x: Int, y: Int): Boolean =
+        (y == INLET_Y && x in 2..15) || isPlatformGap(x, y)
+
     fun terrain(seed: Long): String {
-        val mainPlan = mainWoodsPlan(seed)
-        val farPlan = farWoodsPlan(seed)
+        val woods = woodsPlan(seed)
         val cells = StringBuilder(WORLD_SIZE * WORLD_SIZE)
         for (y in 0 until WORLD_SIZE) {
             for (x in 0 until WORLD_SIZE) {
-                cells.append(tileCode(seed, x, y, mainPlan, farPlan))
+                cells.append(tileCode(seed, x, y, woods))
             }
         }
         return cells.toString()
     }
 
     fun map(seed: Long): WorldMap = WorldMap(terrain(seed))
+
+    /** Effective sight radius: upper rocks vantage sees much farther than ground. */
+    fun sightRadiusAt(state: WorldState, pos: TilePos, map: WorldMap = map(state.seed)): Int =
+        if (map.terrainAt(pos.x, pos.y) == Terrain.VANTAGE) state.body.vantageSightRadius else state.body.sightRadius
+
+    fun sightRadius(state: WorldState, map: WorldMap = map(state.seed)): Int =
+        sightRadiusAt(state, state.resident.pos, map)
 
     private fun hash01(seed: Long, x: Int, y: Int, salt: Int): Double {
         var h = seed * 6364136223846793005L + x * 1442695040888963407L + y * -7046029254386353131L + salt * -4658895280553007687L
@@ -141,38 +168,38 @@ object WorldGenerator {
         return (h ushr 11).toDouble() / (1L shl 53).toDouble()
     }
 
-    private fun tileCode(seed: Long, x: Int, y: Int, mainPlan: WoodsPlan, farPlan: WoodsPlan): Char {
-        // Far side island, unreachable until the bridge is repaired in a later phase.
-        if (x in 55..63 && y in 23..41) {
-            val fx = (x - 59) / 4.4
-            val fy = (y - 32) / 7.6
-            val d = sqrt(fx * fx + fy * fy) + (hash01(seed, x, y, 11) - 0.5) * 0.04
-            return when {
-                d > 1.0 -> Terrain.WATER.code
-                d > 0.68 -> Terrain.SHORE.code
-                insideAny(farPlan.blobs, x, y) && !insideAny(farPlan.clearings, x, y) -> Terrain.WOODS.code
-                else -> Terrain.MEADOW.code
-            }
+    private fun tileCode(seed: Long, x: Int, y: Int, woods: WoodsPlan): Char {
+        // Water inlet and the platform above it, in the northwest near the trees.
+        if (isInlet(x, y)) return Terrain.WATER.code
+        if (isPlatform(x, y)) return Terrain.BROKEN_BRIDGE.code
+
+        // Large island filling most of the map, with a little seeded edge noise.
+        val nx = (x - 31.5) / 30.5
+        val ny = (y - 32.0) / 28.0
+        val d = sqrt(nx * nx + ny * ny) + (hash01(seed, x, y, 1) - 0.5) * 0.025
+        if (d > 1.0) return Terrain.WATER.code
+
+        // Dry start hole in the eastern rocks, its small open clearing, and the upper rocks vantage.
+        if (inStartHole(x, y)) return Terrain.ROCK_HOLE.code
+        if (inStartClearing(x, y)) return Terrain.PATH.code
+        if (inVantage(x, y)) return Terrain.VANTAGE.code
+
+        // Worn ground paths and the stream.
+        if (onPath(x, y)) return Terrain.PATH.code
+        if (onStream(x, y)) return Terrain.STREAM.code
+
+        // Eastern side: sheer large rocks, except the start hole and paths carved above.
+        if (x >= 46) return Terrain.CLIFF.code
+
+        // Northwest dense patch of trees, solid blobs with a small open glade.
+        if (insideAny(woods.blobs, x, y)) {
+            return if (inWoodsGlade(x, y)) Terrain.MEADOW.code else Terrain.WOODS.code
         }
 
-        // Broken bridge across the water gap. Visible, never passable in Phase 1.
-        if (y == HOME_Y && x in 49..54) return Terrain.BROKEN_BRIDGE.code
-
-        // Main island: smooth shore and meadow zones, with solid seeded woods blobs inside.
-        val nx = (x - 26) / 22.0
-        val ny = (y - 32) / 22.0
-        val d = sqrt(nx * nx + ny * ny) + (hash01(seed, x, y, 1) - 0.5) * 0.04
-        if (d > 1.0) return Terrain.WATER.code
+        // Sandy shore along the west and south water edge (and the northern coast).
         if (d > 0.86) return Terrain.SHORE.code
 
-        // Open shelter clearing around home.
-        if (max(abs(x - HOME_X), abs(y - HOME_Y)) <= SHELTER_CLEARANCE_TILES) return Terrain.MEADOW.code
-
-        return if (insideAny(mainPlan.blobs, x, y) && !insideAny(mainPlan.clearings, x, y)) {
-            Terrain.WOODS.code
-        } else {
-            Terrain.MEADOW.code
-        }
+        return Terrain.MEADOW.code
     }
 
     fun create(
@@ -184,7 +211,7 @@ object WorldGenerator {
         residentName: String? = null,
     ): WorldState {
         val map = map(seed)
-        check(map.terrainAt(HOME_X, HOME_Y) == Terrain.MEADOW) { "Home must be on the meadow clearing." }
+        check(map.terrainAt(HOME_X, HOME_Y) == Terrain.ROCK_HOLE) { "Home must be in the dry rock hole." }
 
         val resident = ResidentState(
             name = residentName?.trim() ?: residentNameFor(seed),
@@ -288,14 +315,14 @@ object WorldGenerator {
             NodeKind.STANDING_TREE to 4,
         )
 
-        // The main island only; the far side stays unreachable until the bridge is repaired.
+        // Walkable land outside the start-hole clearing, keeping paths and the vantage clear.
         val candidates = ArrayList<Spot>()
         for (y in 0 until WORLD_SIZE) {
             for (x in 0 until WORLD_SIZE) {
-                if (x >= 55) continue
                 val terrain = map.terrainAt(x, y)
                 if (!terrain.walkable) continue
-                if (max(abs(x - HOME_X), abs(y - HOME_Y)) <= SHELTER_CLEARANCE_TILES) continue
+                if (terrain == Terrain.PATH || terrain == Terrain.ROCK_HOLE || terrain == Terrain.VANTAGE) continue
+                if (max(abs(x - HOME_X), abs(y - HOME_Y)) <= START_CLEARANCE_TILES) continue
                 candidates.add(Spot(x, y, terrain))
             }
         }

@@ -47,7 +47,7 @@ class ContextTrimTest {
     fun perceptionDeltaSendsFullAfterSeedAndWalkThenChangesOnlyAndResultOnlyAfterInfoOrRefusal() {
         val state = base()
         val seed = ResidentPrompts.buildSeedFrame(state, emptyList())
-        assertTrue("Seed sends full perception", seed.text.contains("\n\nPerception\n- You are in a dry shelter in a meadow."))
+        assertTrue("Seed sends full perception", seed.text.contains("\n\nPerception\n- You are in the small hole in the rocks, dry."))
         assertTrue(seed.layerTokens.containsKey("perception"))
 
         val known = WorldRules.ambientPerceptionLines(state)
@@ -75,7 +75,7 @@ class ContextTrimTest {
         assertTrue(changedUpdate.layerTokens.containsKey("perception"))
         assertTrue(changedUpdate.perceptionLines == changedLines)
         assertFalse(changedUpdate.perceptionFull)
-        assertFalse("Unchanged place line is not repeated", changedUpdate.text.contains("You are in a dry shelter"))
+        assertFalse("Unchanged place line is not repeated", changedUpdate.text.contains("You are in the small hole in the rocks, dry"))
         for (line in changedLines) {
             assertTrue("Changed line is sent: $line", changedUpdate.text.contains(line))
         }
@@ -85,7 +85,7 @@ class ContextTrimTest {
         val dirtyUpdate = ResidentPrompts.buildEnvironmentUpdate(dirty)
         assertTrue(dirtyUpdate.perceptionFull)
         assertEquals(known, dirtyUpdate.perceptionLines)
-        assertTrue(dirtyUpdate.text.contains("Perception\n- You are in a dry shelter in a meadow."))
+        assertTrue(dirtyUpdate.text.contains("Perception\n- You are in the small hole in the rocks, dry."))
 
         // A refusal or information round sends the result only, even if the scene changed.
         val resultOnly = changed.copy(resident = changed.resident.copy(resultOnlyNextUpdate = true))
@@ -127,7 +127,7 @@ class ContextTrimTest {
         )
         assertFalse(afterWalk.failed)
         val updateText = fullUpdateSession.lastUpdateText()
-        assertTrue("Update after walk sends full perception", updateText.contains("\n\nPerception\n- You are in a dry shelter in a meadow."))
+        assertTrue("Update after walk sends full perception", updateText.contains("\n\nPerception\n- You are in the small hole in the rocks, dry."))
         assertFalse("Dirty flag clears after full perception is sent", afterWalk.state.resident.perceptionDirty)
 
         val infoState = base().copy(resident = base().resident.copy(conversationSeeded = true))

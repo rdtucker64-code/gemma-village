@@ -35,13 +35,7 @@ data class ThingNames(val overrides: Map<String, String> = emptyMap()) {
             )
             val catalogItems = ItemCatalog.ALL.map { "item.${it.id}" to it.label }
             val nodes = NodeKind.entries.map { "node.${it.idPrefix}" to it.label }
-            val terrains = listOf(
-                "terrain.meadow" to "meadow",
-                "terrain.woods" to "woods",
-                "terrain.shore" to "shore",
-                "terrain.water" to "water",
-                "terrain.broken_bridge" to "broken bridge",
-            )
+            val terrains = com.gemmavillage.core.world.Terrain.entries.map { "terrain.${it.name.lowercase()}" to it.label }
             (legacyItems + catalogItems + nodes + terrains).distinctBy { it.first }
         }
     }

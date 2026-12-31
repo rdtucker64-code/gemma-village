@@ -65,11 +65,16 @@ object ExamineTexts {
     )
 
     private val TERRAIN_DEFAULTS: Map<String, String> = mapOf(
-        terrainKey(Terrain.MEADOW) to "The meadow is green grass and soft earth.",
-        terrainKey(Terrain.WOODS) to "The woods are close trees and dark trunks, with dry leaves underfoot.",
-        terrainKey(Terrain.SHORE) to "The shore is pale sand and small stones.",
+        terrainKey(Terrain.MEADOW) to "The large open grassy area is green grass and soft earth.",
+        terrainKey(Terrain.WOODS) to "The dense patch of trees is close trees and dark trunks, with dry leaves underfoot.",
+        terrainKey(Terrain.SHORE) to "The sandy area near water edge is pale sand and small stones.",
         terrainKey(Terrain.WATER) to "The water is clear and cool, and moves over smooth stones.",
-        terrainKey(Terrain.BROKEN_BRIDGE) to "The broken bridge is old grey timber, split in the middle.",
+        terrainKey(Terrain.STREAM) to "The stream is shallow and clear, moving over smooth stones.",
+        terrainKey(Terrain.PATH) to "The worn ground is packed earth with a few pressed stones.",
+        terrainKey(Terrain.CLIFF) to "The sheer large rocks are tall grey stone with rough faces.",
+        terrainKey(Terrain.VANTAGE) to "The upper rocks are high level stone, open to the sky.",
+        terrainKey(Terrain.ROCK_HOLE) to "The small hole in the rocks, dry is a shallow opening of grey stones and dry earth.",
+        terrainKey(Terrain.BROKEN_BRIDGE) to "The platform above the water, missing middle is old grey timber with a wide gap in its center.",
     )
 
     private val PHENOMENON_DEFAULTS: Map<String, String> = mapOf(
@@ -92,7 +97,7 @@ object ExamineTexts {
         PLACED_FIRE to "Flames move over the dry sticks.",
         PLACED_FIRE_OUT to "The fire has gone out.",
         PLACED_PLATFORM to "The platform is low and level.",
-        PLACED_SHELTER_IMPROVEMENT to "The shelter looks sturdier.",
+        PLACED_SHELTER_IMPROVEMENT to "The small hole in the rocks looks sturdier.",
         PLACED_BURIED_ITEM to "The ground is loose here, with something just under the surface.",
         PLACED_BURROW to "A narrow dark hole runs down under the grass roots, with loose earth at its mouth.",
         PLACED_SNARE to "A loop of long twisted fiber is propped open between dry sticks.",

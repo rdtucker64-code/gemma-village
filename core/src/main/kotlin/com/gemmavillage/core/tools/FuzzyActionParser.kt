@@ -8,6 +8,7 @@ import com.gemmavillage.core.world.NodeKind
 import com.gemmavillage.core.world.PlacedKind
 import com.gemmavillage.core.world.ThingResolver
 import com.gemmavillage.core.world.TurnKind
+import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.findItemId
 import com.gemmavillage.core.world.itemLabel
@@ -462,7 +463,7 @@ object FuzzyActionParser {
         }
         "take" -> {
             val target = action.arguments["target"].orEmpty()
-            if (ThingResolver.find(state, target, maxDistance = state.body.sightRadius) == null) "thing '$target' is not in view" else null
+            if (ThingResolver.find(state, target, maxDistance = WorldGenerator.sightRadius(state)) == null) "thing '$target' is not in view" else null
         }
         "examine" -> {
             val target = action.arguments["target"].orEmpty()
@@ -536,7 +537,7 @@ object FuzzyActionParser {
             return state.placed.any { it.itemId == "twisted_fiber" && it.count > 0 } &&
                 state.effects.any { it.kind == EffectKind.SMOKE && it.roundsLeft > 0 }
         }
-        return ThingResolver.find(state, raw, maxDistance = state.body.sightRadius) != null
+        return ThingResolver.find(state, raw, maxDistance = WorldGenerator.sightRadius(state)) != null
     }
 
     private fun firstVerb(lower: String, allowed: Set<String>): VerbMatch? {

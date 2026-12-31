@@ -659,7 +659,7 @@ object CombineResolver {
             text.contains("fiber plant") || text.contains("fibre plant") -> "The stems bend and spring back."
             text.contains("standing tree") || text.contains("tree") -> "The tree does not give way."
             text.contains("boulder") -> "The boulder does not move."
-            text.contains("shelter") -> "The shelter does not change."
+            text.contains("shelter") -> "The small hole in the rocks does not change."
             text.contains("fire") -> "Nothing happens at the fire."
             else -> "Nothing happens when you put them together."
         }

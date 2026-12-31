@@ -242,3 +242,11 @@ Perception and fallback fix batch (2026-12-30, `0.4.2-perception-fallback`, `ver
 - Regression tests in `PerceptionFallbackTest`; TEST worlds only.
 
 APK builds are not committed to this repository (about 77 MB each). Build with `:app:assembleDebug`.
+
+Island redesign and walk/burrow fix batch (2026-12-31, `0.4.3-island-walk-burrow`, `versionCode = 29`):
+
+- TEST world island enlarged (64x64) from the sketch: sheer large rocks along the east with a dry start hole (`small hole in the rocks, dry`) and worn-ground clearing; a walkable path to the upper rocks vantage (`upper rocks`, larger sight radius 36); dense tree patches in the northwest with a small glade; a broken platform above an inlet hidden by trees until within 8 tiles; large open grassy area center/south; sandy shore west/south; worn ground paths; and a stream. Resource nodes keep 5-tile start clearance and 3-tile spacing.
+- Resident-facing names are exact: `dense patch of trees`, `small hole in the rocks, dry`, `sheer large rocks`, `large open grassy area`, `sandy area near water edge`, `platform above the water, missing middle`, `worn ground`, with no resident-facing `shelter` text.
+- Walk rework: `walk_to` completes any visible/known target in one turn, spends 0 minutes, clears walking activity, and costs `ceil(tiles / 5)` energy clamped to 1..3 with no rain extra. Compass direction walk moves up to the effective sight radius (36 at the vantage). The 11-tile regression arrives in one turn with time unchanged and at most 3 energy spent.
+- Burrow fix: perception phrases like `small burrow in the earth south-west` strip `in the earth` and distance/direction suffixes; aliases `small burrow` and `burrow openings` resolve; direction picks that burrow; far `examine` offers `Would you like to walk to it?` and accepts as a one-turn walk.
+- Regression tests in `IslandWalkBurrowTest` and updated existing suites. Core suite 279/279 passed; app suite 6/6 passed; total 285/285, 0 failures, 0 errors, 0 skipped.

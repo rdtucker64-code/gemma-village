@@ -133,7 +133,7 @@ class ResidentVoiceTest {
         val base = state().withNearbyBush()
         val ambient = "Perception\n" + WorldRules.ambientPerceptionLines(base).joinToString("\n") { "- $it" }
         val voiced = ResidentVoice.toFirstPerson(ambient)
-        assertTrue(voiced.startsWith("Perception\n- I am in a dry shelter in a meadow.\n"))
+        assertTrue(voiced.startsWith("Perception\n- I am in the small hole in the rocks, dry.\n"))
         assertTrue("Ambient node line becomes I see: $voiced", voiced.contains("- I see a bush at my feet."))
         assertFalse("Ambient perception hides internal ids", voiced.contains("berry_bush_1"))
         assertTrue("Ambient perception hides item counts", !voiced.contains("with 8"))

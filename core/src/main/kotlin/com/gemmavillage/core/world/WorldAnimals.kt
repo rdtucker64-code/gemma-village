@@ -42,9 +42,9 @@ object WorldAnimals {
         for (y in 2 until WORLD_SIZE - 2) {
             for (x in 2 until WORLD_SIZE - 2) {
                 val t = map.terrainAt(x, y)
-                if (t == Terrain.MEADOW && outsideClearing(x, y) && x < 48) meadowTiles += TilePos(x, y)
-                if (t == Terrain.WOODS && outsideClearing(x, y) && x < 48) woodsTiles += TilePos(x, y)
-                if (t == Terrain.WATER && x < 54 && adjacentToShore(map, x, y)) fishTiles += TilePos(x, y)
+                if (t == Terrain.MEADOW && outsideClearing(x, y)) meadowTiles += TilePos(x, y)
+                if (t == Terrain.WOODS && outsideClearing(x, y)) woodsTiles += TilePos(x, y)
+                if ((t == Terrain.WATER || t == Terrain.STREAM) && adjacentToShore(map, x, y)) fishTiles += TilePos(x, y)
             }
         }
 
@@ -99,7 +99,7 @@ object WorldAnimals {
     }
 
     fun visibleAnimals(state: WorldState): List<AnimalEntity> {
-        val radius = state.body.sightRadius
+        val radius = WorldGenerator.sightRadius(state)
         return state.animals
             .filter { animal ->
                 animal.alive && !animal.hiding && run {
@@ -289,7 +289,7 @@ object WorldAnimals {
                     if (dx == 0 && dy == 0) continue
                     val nx = curX + dx
                     val ny = curY + dy
-                    if (nx !in 2 until 48 || ny !in 2 until WORLD_SIZE - 2) continue
+                    if (nx !in 2 until WORLD_SIZE - 2 || ny !in 2 until WORLD_SIZE - 2) continue
                     if (map.terrainAt(nx, ny) !in allowed) continue
                     if (max(abs(nx - homeX), abs(ny - homeY)) <= 4) continue
                     val d = (nx - fromX) * (nx - fromX) + (ny - fromY) * (ny - fromY)
@@ -324,7 +324,7 @@ object WorldAnimals {
             val (dx, dy) = dirs[(start + i) % dirs.size]
             val nx = animal.x + dx
             val ny = animal.y + dy
-            if (nx !in 2 until 48 || ny !in 2 until WORLD_SIZE - 2) continue
+            if (nx !in 2 until WORLD_SIZE - 2 || ny !in 2 until WORLD_SIZE - 2) continue
             if (map.terrainAt(nx, ny) !in allowed) continue
             if (max(abs(nx - homeX), abs(ny - homeY)) <= 4) continue
             if (max(abs(nx - animal.homeX), abs(ny - animal.homeY)) > 10) continue
@@ -348,7 +348,7 @@ object WorldAnimals {
             val (dx, dy) = dirs[(start + i) % dirs.size]
             val nx = animal.x + dx
             val ny = animal.y + dy
-            if (nx !in 2 until 54 || ny !in 2 until WORLD_SIZE - 2) continue
+            if (nx !in 2 until WORLD_SIZE - 2 || ny !in 2 until WORLD_SIZE - 2) continue
             if (map.terrainAt(nx, ny) != Terrain.WATER) continue
             if (!adjacentToShore(map, nx, ny)) continue
             return animal.copy(x = nx, y = ny)

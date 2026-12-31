@@ -205,8 +205,8 @@ class RefusalOfferTest {
         val farNode = ResourceNode(
             "berry_bush_far",
             NodeKind.BERRY_BUSH,
-            WorldGenerator.HOME_X + 4,
-            WorldGenerator.HOME_Y,
+            40,
+            32,
             8,
         )
         val farState = base.copy(nodes = listOf(farNode))
@@ -274,8 +274,8 @@ class RefusalOfferTest {
         val base = world(WorldConfig.DEFAULT, BodyRuleConfig(sightRadius = 16))
         val farNode = com.gemmavillage.core.world.PlacedThing(
             "fallen_stick_far",
-            WorldGenerator.HOME_X + 6,
-            WorldGenerator.HOME_Y,
+            40,
+            32,
             PlacedKind.GROUND_ITEM,
             "fallen_stick",
             8,
@@ -286,7 +286,7 @@ class RefusalOfferTest {
         session.enqueue(ActionCall("examine", mapOf("target" to "fallen stick")))
         val offered = run(farState, session)
         assertEquals(TurnPolicy.END_INFO_REFUSED, offered.endReason)
-        assertEquals("The fallen stick is too far away. Would you like to get closer to it?", offered.state.resident.pendingResult)
+        assertEquals("The fallen stick is too far away. Would you like to walk to it?", offered.state.resident.pendingResult)
         assertEquals(RefusalOfferKind.WALK_CLOSER_EXAMINE, offered.state.resident.pendingOffer?.kind)
 
         session.enqueue(textReply("sure"))
@@ -364,8 +364,8 @@ class RefusalOfferTest {
         val farNode = ResourceNode(
             "berry_bush_far",
             NodeKind.BERRY_BUSH,
-            WorldGenerator.HOME_X + 4,
-            WorldGenerator.HOME_Y,
+            40,
+            32,
             8,
         )
         val farState = base.copy(nodes = listOf(farNode))

@@ -824,7 +824,7 @@ private fun WatchSummaryCard(record: WorldRecord, ui: WorldUiState) {
             )
             Text(
                 "${state.resident.name} at (${state.resident.x}, ${state.resident.y})" +
-                    (if (state.isAtHome()) ", at the shelter" else "") +
+                    (if (state.isAtHome()) ", at the small hole in the rocks, dry" else "") +
                     " on ${state.config.generation.terrainLabel(map.terrainAt(state.resident.x, state.resident.y))}.",
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -887,9 +887,14 @@ fun WorldMapCard(state: WorldState) {
                     for (x in 0 until WORLD_SIZE) {
                         val color = when (cells[y * WORLD_SIZE + x]) {
                             'W' -> Color(0xFF5B8FB9)
+                            'R' -> Color(0xFF6FA8C9)
                             'S' -> Color(0xFFD9C79A)
                             'M' -> Color(0xFF9DC183)
                             'O' -> Color(0xFF4E7A51)
+                            'P' -> Color(0xFFC2A878)
+                            'C' -> Color(0xFF8C8C8C)
+                            'V' -> Color(0xFFB5B5B5)
+                            'H' -> Color(0xFFE6D3A3)
                             'B' -> Color(0xFF8B5A2B)
                             else -> Color.Gray
                         }
@@ -943,8 +948,8 @@ fun WorldMapCard(state: WorldState) {
                 drawCircle(Color.Black, radius = cell * 0.2f, center = center)
             }
             Text(
-                "Green meadow · dark green woods · sand shore · blue water · brown broken bridge · " +
-                    "dots: berries, wood, fiber, stone, animals, snares · blue square: shelter · black dot: resident",
+                "Green grass · dark green trees · grey rocks and upper rocks · tan path · sand shore · blue water and stream · brown broken platform · " +
+                    "dots: berries, wood, fiber, stone, animals, snares · blue square: small hole in the rocks, dry · black dot: resident",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

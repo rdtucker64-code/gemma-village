@@ -16,10 +16,15 @@ data class TilePos(val x: Int, val y: Int) {
 /** Terrain kinds on the 64x64 island. The map is stored as one character per tile. */
 enum class Terrain(val code: Char, val label: String, val walkable: Boolean) {
     WATER('W', "water", false),
-    SHORE('S', "shore", true),
-    MEADOW('M', "meadow", true),
-    WOODS('O', "woods", true),
-    BROKEN_BRIDGE('B', "broken bridge", false);
+    STREAM('R', "stream", false),
+    SHORE('S', "sandy area near water edge", true),
+    MEADOW('M', "large open grassy area", true),
+    WOODS('O', "dense patch of trees", true),
+    PATH('P', "worn ground", true),
+    CLIFF('C', "sheer large rocks", false),
+    VANTAGE('V', "upper rocks", true),
+    ROCK_HOLE('H', "small hole in the rocks, dry", true),
+    BROKEN_BRIDGE('B', "platform above the water, missing middle", false);
 
     companion object {
         fun fromCode(code: Char): Terrain = entries.first { it.code == code }

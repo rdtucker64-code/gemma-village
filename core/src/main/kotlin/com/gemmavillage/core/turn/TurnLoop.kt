@@ -568,7 +568,8 @@ class TurnLoop(
                     val physicsRefusal = !res.invalid && !res.applied
                     val refusalCharged = physicsRefusal &&
                         priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
-                    val advanceTime = res.applied || refusalCharged
+                    val walkApplied = res.applied && fallbackCall.tool == "walk_to"
+                    val advanceTime = (res.applied && !walkApplied) || refusalCharged
                     if (advanceTime) {
                         val timeRes = WorldRules.advanceActionTime(state)
                         state = timeRes.state
@@ -836,7 +837,8 @@ class TurnLoop(
                                     val physicsRefusal = !journalTurn && !res.invalid && !res.applied
                                     val refusalCharged = physicsRefusal &&
                                         priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
-                                    val advanceTime = res.applied || journalTurn || refusalCharged
+                                    val walkApplied = res.applied && call.tool == "walk_to"
+                                    val advanceTime = (res.applied && !walkApplied) || journalTurn || refusalCharged
                                     // Sleep and a spent rest start a long rest and resolve in one reply.
                                     val isSleepCall = call.tool == "sleep" || call.tool == "rest"
                                     if (isSleepCall && res.applied && state.resident.asleep) {

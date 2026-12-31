@@ -9,6 +9,9 @@ import kotlin.math.max
  * tile counts, item counts, or internal ids in resident-facing look lines.
  */
 object PlaceText {
+    const val START_NAME = "small hole in the rocks, dry"
+    const val BRIDGE_REVEAL_TREES_DISTANCE = 8
+
     /** Eight-way compass direction from a tile offset. North is -y. */
     fun direction(dx: Int, dy: Int): String {
         if (dx == 0 && dy == 0) return "here"
@@ -89,11 +92,16 @@ object PlaceText {
     }
 
     fun terrainPhrase(terrain: Terrain): String = when (terrain) {
-        Terrain.MEADOW -> "in a meadow"
-        Terrain.WOODS -> "in the woods"
-        Terrain.SHORE -> "on the shore"
+        Terrain.MEADOW -> "in a large open grassy area"
+        Terrain.WOODS -> "in the dense patch of trees"
+        Terrain.SHORE -> "on the sandy area near water edge"
         Terrain.WATER -> "on the water"
-        Terrain.BROKEN_BRIDGE -> "on the broken bridge"
+        Terrain.STREAM -> "in the stream"
+        Terrain.PATH -> "on the worn ground"
+        Terrain.CLIFF -> "on the sheer large rocks"
+        Terrain.VANTAGE -> "on the upper rocks"
+        Terrain.ROCK_HOLE -> "in the small hole in the rocks, dry"
+        Terrain.BROKEN_BRIDGE -> "on the platform above the water, missing middle"
     }
 
     fun terrainPhrase(state: WorldState, terrain: Terrain): String =
@@ -107,11 +115,11 @@ object PlaceText {
         return "${band(distance)} ${directionWord(dx, dy)}"
     }
 
-    fun shelterRelation(state: WorldState): String {
+    fun startRelation(state: WorldState): String {
         val dx = state.resident.x - state.homeX
         val dy = state.resident.y - state.homeY
         val distance = max(abs(dx), abs(dy))
-        if (distance == 0) return "at the shelter"
+        if (distance == 0) return "at the $START_NAME"
         val dir = directionWord(dx, dy)
         val size = when {
             distance <= 2 -> "just"
@@ -120,21 +128,40 @@ object PlaceText {
             distance <= 16 -> "a walk"
             else -> "a long walk"
         }
-        return "$size $dir of the shelter"
+        return "$size $dir of the $START_NAME"
     }
 
-    /** One-line statement of where the resident is: place type, home relation, direction. */
+    /** Legacy internal name kept for callers; text now always names the start hole. */
+    fun shelterRelation(state: WorldState): String = startRelation(state)
+
+    /** True when trees hide the broken platform from this spot. */
+    fun bridgeRevealed(state: WorldState, map: WorldMap): Boolean {
+        val rx = state.resident.x
+        val ry = state.resident.y
+        val limit = BRIDGE_REVEAL_TREES_DISTANCE
+        for (dy in -limit..limit) {
+            for (dx in -limit..limit) {
+                val nx = rx + dx
+                val ny = ry + dy
+                if (nx !in 0 until WORLD_SIZE || ny !in 0 until WORLD_SIZE) continue
+                if (map.terrainAt(nx, ny) == Terrain.WOODS) return true
+            }
+        }
+        return false
+    }
+
+    /** One-line statement of where the resident is: place type, start relation, landmarks. */
     fun whereYouAre(state: WorldState, map: WorldMap): List<String> {
         val resident = state.resident
         val terrain = map.terrainAt(resident.x, resident.y)
         val gen = state.config.generation
         val lines = ArrayList<String>()
         if (state.isAtHome()) {
-            lines += "You are in a dry shelter ${gen.terrainPhrase(terrain)}."
+            lines += "You are in the $START_NAME."
         } else {
-            lines += "You are ${gen.terrainPhrase(terrain)}, ${shelterRelation(state)}."
+            lines += "You are ${gen.terrainPhrase(terrain)}, ${startRelation(state)}."
         }
-        val radius = state.body.sightRadius
+        val radius = WorldGenerator.sightRadius(state, map)
         val nearest = LinkedHashMap<Terrain, Pair<Int, TilePos>>()
         for (dy in -radius..radius) {
             for (dx in -radius..radius) {
@@ -152,11 +179,17 @@ object PlaceText {
         val woodsLabel = gen.terrainLabel(Terrain.WOODS)
         val shoreLabel = gen.terrainLabel(Terrain.SHORE)
         val waterLabel = gen.terrainLabel(Terrain.WATER)
+        val streamLabel = gen.terrainLabel(Terrain.STREAM)
+        val meadowLabel = gen.terrainLabel(Terrain.MEADOW)
+        val pathLabel = gen.terrainLabel(Terrain.PATH)
+        val cliffLabel = gen.terrainLabel(Terrain.CLIFF)
+        val vantageLabel = gen.terrainLabel(Terrain.VANTAGE)
+        val holeLabel = gen.terrainLabel(Terrain.ROCK_HOLE)
         val bridgeLabel = gen.terrainLabel(Terrain.BROKEN_BRIDGE)
         nearest[Terrain.WOODS]?.let { (_, pos) ->
             val where = toward(pos.x - resident.x, pos.y - resident.y)
             if (terrain == Terrain.WOODS) lines += "The $woodsLabel open out $where."
-            else lines += "${woodsLabel.replaceFirstChar { it.uppercase() }} begin $where."
+            else lines += "The $woodsLabel begin $where."
         }
         nearest[Terrain.SHORE]?.let { (_, pos) ->
             if (terrain != Terrain.SHORE) {
@@ -167,12 +200,50 @@ object PlaceText {
         nearest[Terrain.WATER]?.let { (_, pos) ->
             if (terrain != Terrain.SHORE && terrain != Terrain.WATER) {
                 val where = toward(pos.x - resident.x, pos.y - resident.y)
-                lines += "${waterLabel.replaceFirstChar { it.uppercase() }} lies $where."
+                lines += "The $waterLabel lies $where."
+            }
+        }
+        nearest[Terrain.STREAM]?.let { (_, pos) ->
+            if (terrain != Terrain.STREAM) {
+                val where = toward(pos.x - resident.x, pos.y - resident.y)
+                lines += "The $streamLabel flows $where."
+            }
+        }
+        nearest[Terrain.MEADOW]?.let { (_, pos) ->
+            if (terrain != Terrain.MEADOW) {
+                val where = toward(pos.x - resident.x, pos.y - resident.y)
+                lines += "The $meadowLabel lies $where."
+            }
+        }
+        nearest[Terrain.PATH]?.let { (_, pos) ->
+            if (terrain != Terrain.PATH) {
+                val where = toward(pos.x - resident.x, pos.y - resident.y)
+                lines += "The $pathLabel runs $where."
+            }
+        }
+        nearest[Terrain.CLIFF]?.let { (_, pos) ->
+            if (terrain != Terrain.CLIFF && terrain != Terrain.VANTAGE) {
+                val where = toward(pos.x - resident.x, pos.y - resident.y)
+                lines += "The $cliffLabel rise $where."
+            }
+        }
+        nearest[Terrain.VANTAGE]?.let { (_, pos) ->
+            if (terrain != Terrain.VANTAGE) {
+                val where = toward(pos.x - resident.x, pos.y - resident.y)
+                lines += "The $vantageLabel rise $where."
+            }
+        }
+        nearest[Terrain.ROCK_HOLE]?.let { (_, pos) ->
+            if (terrain != Terrain.ROCK_HOLE && !state.isAtHome()) {
+                val where = toward(pos.x - resident.x, pos.y - resident.y)
+                lines += "The $holeLabel lies $where."
             }
         }
         nearest[Terrain.BROKEN_BRIDGE]?.let { (_, pos) ->
-            val where = toward(pos.x - resident.x, pos.y - resident.y)
-            lines += "The $bridgeLabel lies $where."
+            if (bridgeRevealed(state, map)) {
+                val where = toward(pos.x - resident.x, pos.y - resident.y)
+                lines += "The $bridgeLabel lies $where."
+            }
         }
         return lines
     }
@@ -192,13 +263,12 @@ object PlaceText {
     }
 
     /** Plain-words line for a placed thing. */
-
     fun placedName(state: WorldState, placed: PlacedThing): String {
         val gen = state.config.generation
         return when (placed.kind) {
             PlacedKind.FIRE -> "fire"
             PlacedKind.PLATFORM -> "platform"
-            PlacedKind.SHELTER_IMPROVEMENT -> "shelter improvement"
+            PlacedKind.SHELTER_IMPROVEMENT -> "small hole in the rocks"
             PlacedKind.PLANTED_SEEDS -> if (placed.growthStage >= gen.economy.seedGrowthStages - 1) "grown plant" else "planted seeds"
             PlacedKind.BURIED_ITEM -> "buried ${gen.itemLabel(placed.itemId.orEmpty())}"
             PlacedKind.GROUND_ITEM -> gen.itemLabel(placed.itemId.orEmpty())
@@ -216,7 +286,7 @@ object PlaceText {
         val descriptor = when (placed.kind) {
             PlacedKind.FIRE -> if (placed.burnRounds > 0) "A fire burns" else "The remains of a fire lie"
             PlacedKind.PLATFORM -> "A low platform rests"
-            PlacedKind.SHELTER_IMPROVEMENT -> "The shelter looks sturdier"
+            PlacedKind.SHELTER_IMPROVEMENT -> "The small hole in the rocks looks sturdier"
             PlacedKind.PLANTED_SEEDS -> if (placed.growthStage >= gen.economy.seedGrowthStages - 1) {
                 "A full leafy plant with berries grows"
             } else {

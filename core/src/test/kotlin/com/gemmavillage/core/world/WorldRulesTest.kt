@@ -121,15 +121,19 @@ class WorldRulesTest {
     fun lookResultHasShelterPlaceThingsLightAndWeatherWithoutInventoryOrBody() {
         val state = world()
         val text = ambient(state)
-        assertTrue(text.contains("You are in a dry shelter in a meadow."))
+        assertTrue(text.contains("You are in the small hole in the rocks, dry."))
         assertTrue("Perception lists visible things", text.contains("- "))
         assertFalse(
-            "Generated resources keep the shelter clear",
-            text.lines().any { it.startsWith("- ") && it.contains("at your feet") },
+            "Generated resources keep the start hole clear",
+            text.lines().filter { it.startsWith("- ") && it.contains("at your feet") }
+                .any { !it.contains("The worn ground") },
         )
         assertFalse("Ambient perception has no internal ids", text.contains("berry_bush_1"))
         assertFalse("Ambient perception has no node counts", text.contains("with 5"))
-        assertTrue(text.contains("A fallen log"))
+        assertTrue(
+            "Perception lists visible things",
+            text.lines().any { it.startsWith("- A ") && (it.contains("away") || it.contains("at your feet")) },
+        )
         assertTrue(text.contains("The sun is") || text.contains("It is dark."))
         assertFalse(text.contains("You are carrying:"))
         assertFalse(text.contains("Your stomach"))
@@ -161,7 +165,7 @@ class WorldRulesTest {
         val lookClear = ambient(base.copy(slot = noonClear))
         assertTrue(lookRain.contains(lines[noonRain]!!))
         assertTrue(lookClear.contains("The sun is high."))
-        assertTrue(lookRain.contains("Rain falls outside the dry shelter."))
+        assertTrue(lookRain.contains("Rain falls outside the small hole in the rocks, dry."))
         assertTrue(lookClear.contains("The air feels mild on your skin."))
         for (line in lines.values) assertNoClock(line)
     }
@@ -214,7 +218,7 @@ class WorldRulesTest {
     }
 
     @Test
-    fun ongoingWalkingAndRestingContinueAcrossRepliesUntilVerbSwitches() {
+    fun walkArrivesInOneTurnAndRestingContinuesAcrossRepliesUntilVerbSwitches() {
         val start = world(body = BodyRuleConfig(restRefusalAboveEnergy = 100))
         val away = start.copy(resident = start.resident.copy(x = WorldGenerator.HOME_X + 3, y = WorldGenerator.HOME_Y))
         val path = Pathfinder.find(WorldRules.mapOf(away), away.resident.pos, away.home)
@@ -222,19 +226,11 @@ class WorldRulesTest {
         assertTrue((path!!.size - 1) > 2)
         val walk1 = act(away, "walk_to", "target" to "the shelter")
         assertTrue(walk1.applied)
-        assertTrue(walk1.state.resident.activity is Activity.Walking)
-        val stoppedAt = walk1.state.resident.x to walk1.state.resident.y
-        val rest = act(walk1.state, "rest")
-        assertTrue(rest.applied)
-        assertEquals(Activity.Resting, rest.state.resident.activity)
-        assertEquals("Switching verb stops the walk where it is", stoppedAt, rest.state.resident.x to rest.state.resident.y)
-        var state = act(walk1.state, "walk_to", "target" to "the shelter").state
-        var guard = 0
-        while (state.resident.activity is Activity.Walking && guard++ < 10) {
-            state = act(state, "walk_to", "target" to "the shelter").state
-        }
-        assertTrue(state.resident.x == WorldGenerator.HOME_X && state.resident.y == WorldGenerator.HOME_Y)
-        val rest1 = act(state, "rest")
+        assertEquals(away.home, walk1.state.resident.pos)
+        assertFalse("Walking finishes in one turn", walk1.state.resident.activity is Activity.Walking)
+        assertEquals(99, walk1.state.resident.energy)
+        val rest1 = act(walk1.state, "rest")
+        assertTrue(rest1.applied)
         val rest2 = act(rest1.state, "rest")
         assertEquals(Activity.Resting, rest2.state.resident.activity)
         assertTrue(rest2.resultText.contains("keep resting"))
@@ -242,21 +238,26 @@ class WorldRulesTest {
 
     @Test
     fun walkSpeedAndDurationsComeFromConfig() {
-        val body = BodyRuleConfig(walkTilesPerTurn = 1)
+        val body = BodyRuleConfig(walkTilesPerTurn = 1, walkTilesPerEnergyUnit = 5, walkMaxEnergy = 3, vantageSightRadius = 36)
         val world = world(body = body)
         assertEquals(1, world.body.walkTilesPerTurn)
+        assertEquals(5, world.body.walkTilesPerEnergyUnit)
+        assertEquals(3, world.body.walkMaxEnergy)
+        assertEquals(36, world.body.vantageSightRadius)
         assertEquals(1, world.body.takeDurationTurns)
         assertEquals(1, world.body.eatDurationTurns)
         assertEquals(2, world.body.combineDurationTurns)
         assertEquals(1, world.body.placeDurationTurns)
         val away = world.copy(resident = world.resident.copy(x = WorldGenerator.HOME_X + 3, y = WorldGenerator.HOME_Y))
-        val path = Pathfinder.find(WorldRules.mapOf(away), away.resident.pos, away.home)!!
         val walk1 = act(away, "walk_to", "target" to "the shelter")
         assertTrue(walk1.applied)
-        val moved1 = maxOf(kotlin.math.abs(walk1.state.resident.x - away.resident.x), kotlin.math.abs(walk1.state.resident.y - away.resident.y))
-        assertEquals(1, moved1)
-        assertTrue(path.size - 1 > 1)
-        assertTrue(walk1.state.resident.activity is Activity.Walking)
+        assertEquals(away.home, walk1.state.resident.pos)
+        assertEquals(99, walk1.state.resident.energy)
+        assertEquals(0, WorldRules.walkEnergyCost(world, 0))
+        assertEquals(1, WorldRules.walkEnergyCost(world, 1))
+        assertEquals(1, WorldRules.walkEnergyCost(world, 5))
+        assertEquals(2, WorldRules.walkEnergyCost(world, 6))
+        assertEquals(3, WorldRules.walkEnergyCost(world, 11))
     }
 
     @Test
@@ -284,7 +285,7 @@ class WorldRulesTest {
         assertFalse("Collapse wake no longer sets a fixed journal round", state.resident.pendingCompression)
         assertEquals("Collapse wake continues with a normal action round", TurnKind.ACTION, WorldRules.turnKindDue(state))
         val collapseEvent = state.events.first { "collapses from weariness" in it.text }
-        assertTrue("Collapse location says the shelter, not home", collapseEvent.text.contains("at the shelter"))
+        assertTrue("Collapse location names the start hole, not home", collapseEvent.text.contains("small hole in the rocks, dry"))
         assertFalse(collapseEvent.text.contains("home"))
         assertTrue(state.events.any { "woke from collapse after" in it.text && it.text.contains("minutes") })
         assertTrue("Wake is reported as sensation, not clock time", time.resultText.contains("You wake from collapse."))
