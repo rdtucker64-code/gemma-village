@@ -46,34 +46,6 @@ data class FuzzyParseResult(
  */
 object FuzzyActionParser {
     val SYNONYMS: List<Pair<String, String>> = listOf(
-        // check_body
-        "check body" to "check_body",
-        "check my body" to "check_body",
-        "check your body" to "check_body",
-        "checking body" to "check_body",
-        "checking my body" to "check_body",
-        "check how i feel" to "check_body",
-        "how do i feel" to "check_body",
-        "check health" to "check_body",
-        "check energy" to "check_body",
-        "check hunger" to "check_body",
-        "feel my body" to "check_body",
-        "feel body" to "check_body",
-        // check_pack
-        "check pack" to "check_pack",
-        "check my pack" to "check_pack",
-        "check your pack" to "check_pack",
-        "checking pack" to "check_pack",
-        "checking my pack" to "check_pack",
-        "check bag" to "check_pack",
-        "check my bag" to "check_pack",
-        "check inventory" to "check_pack",
-        "check what i carry" to "check_pack",
-        "check what is in my pack" to "check_pack",
-        "look in my pack" to "check_pack",
-        "look in my bag" to "check_pack",
-        "look inside my pack" to "check_pack",
-        "look inside my bag" to "check_pack",
         // examine
         "look at" to "examine",
         "look closely at" to "examine",
@@ -324,7 +296,7 @@ object FuzzyActionParser {
         val verb = verbMatch.verb
         val rest = lower.substring(verbMatch.end)
         return when (verb) {
-            "check_body", "check_pack", "rest", "sleep", "do_nothing" ->
+            "rest", "sleep", "do_nothing" ->
                 FuzzyParseResult(ActionCall(verb, emptyMap()), 1.0, "verb '$verb' matched \"${verbMatch.phrase}\"", verb, verbMatch.phrase)
 
             "write_journal" ->

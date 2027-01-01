@@ -652,7 +652,7 @@ class TurnLoop(
                             contextReplyTokens = ctxReply,
                             windowReplies = ctxReplies,
                             lastPerception = if (perceptionSent) perceptionAtStart else initialPerception,
-                            perceptionDirty = res.applied && fallbackCall.tool in SCENE_CHANGE_TOOLS,
+                            perceptionDirty = if (wakeReason != null) true else res.applied && fallbackCall.tool in SCENE_CHANGE_TOOLS,
                             resultOnlyNextUpdate = !res.applied,
                         ),
                     )
@@ -711,7 +711,7 @@ class TurnLoop(
                             contextReplyTokens = ctxReply,
                             windowReplies = ctxReplies,
                             lastPerception = if (perceptionSent) perceptionAtStart else initialPerception,
-                            perceptionDirty = false,
+                            perceptionDirty = wakeReason != null,
                             resultOnlyNextUpdate = true,
                         ),
                     )
@@ -801,7 +801,7 @@ class TurnLoop(
                                     contextReplyTokens = ctxReply,
                                     windowReplies = ctxReplies,
                                     lastPerception = if (perceptionSent) perceptionAtStart else initialPerception,
-                                    perceptionDirty = false,
+                                    perceptionDirty = wakeReason != null,
                                     resultOnlyNextUpdate = true,
                                 ),
                             )
@@ -931,7 +931,7 @@ class TurnLoop(
                                             contextReplyTokens = ctxReply,
                                             windowReplies = ctxReplies,
                                             lastPerception = if (perceptionSent) perceptionAtStart else initialPerception,
-                                            perceptionDirty = res.applied && call.tool in SCENE_CHANGE_TOOLS,
+                                            perceptionDirty = if (wakeReason != null) true else res.applied && call.tool in SCENE_CHANGE_TOOLS,
                                             resultOnlyNextUpdate = !res.applied,
                                         ),
                                     )

@@ -132,7 +132,7 @@ class ContextTrimTest {
 
         val infoState = base().copy(resident = base().resident.copy(conversationSeeded = true))
         val infoSession = PersistentTestSession()
-        infoSession.enqueue(ActionCall("check_body", emptyMap()), thought = "I check my body.")
+        infoSession.enqueue(ActionCall("examine", mapOf("target" to "bush")), thought = "I examine the berry bush.")
         val info = TurnLoop().run(
             infoState,
             spec(infoState, TurnKind.ACTION, 3),

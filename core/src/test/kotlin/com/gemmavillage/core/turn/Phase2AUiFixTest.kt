@@ -61,7 +61,7 @@ class Phase2AUiFixTest {
     private val journalText = "Today I looked around and picked two berries. The air felt cold."
 
     private fun script(): List<Intent> = listOf(
-        act("I check how I feel.", "check_body"),
+        act("I examine the bush.", "examine", mapOf("target" to "bush")),
         act("I take 2 berries from the berry bush.", "take", mapOf("target" to "berry bush", "count" to "2")),
         act("I do nothing.", "do_nothing"),
         act("I walk to the moon.", "walk_to", mapOf("target" to "moon")),
@@ -69,7 +69,7 @@ class Phase2AUiFixTest {
         act("I rest.", "rest"),
         act("I sleep.", "sleep"),
         act(journalText, "write_journal", mapOf("entry" to journalText)),
-        act("I check how I feel.", "check_body"),
+        act("I examine the bush.", "examine", mapOf("target" to "bush")),
         act("I do nothing.", "do_nothing"),
         act("I rest.", "rest"),
     )

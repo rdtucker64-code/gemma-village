@@ -25,6 +25,7 @@ import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldSnapshot
 import com.gemmavillage.core.world.WorldState
+import com.gemmavillage.core.world.withNearbyBush
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -276,8 +277,8 @@ class Phase2ARoundTest {
                     hour = 6,
                     slot = 0L,
                     kind = TurnKind.ACTION,
-                    action = "check_body",
-                    result = "You check how you feel. You feel fine.",
+                    action = "examine",
+                    result = "The bush has red berries on it.",
                     energy = 100,
                     hunger = 30,
                     health = 90,
@@ -287,7 +288,7 @@ class Phase2ARoundTest {
             ResidentUpdateVoice.SECOND_PERSON,
         )
         val perception = WorldRules.ambientPerceptionLines(base).joinToString("\n")
-        val body = WorldRules.apply(base, TurnKind.ACTION, ActionCall("check_body", emptyMap())).resultText
+        val body = WorldRules.bodyPerceptionLine(base)
         val refuse = WorldRules.apply(
             base.copy(resident = base.resident.copy(energy = 80)),
             TurnKind.ACTION,
@@ -338,7 +339,7 @@ class Phase2ARoundTest {
     @Test
     fun scriptedFirstPersonTestWorldShowsEarlierYouWroteAndRestRefusalAbove50() {
         val journalText = "I rested in the shelter and felt the cold ease."
-        var state = testWorld()
+        var state = testWorld().withNearbyBush()
         val session = ScriptedSession()
         val journals = ArrayList<JournalEntry>()
         var attempted = 0
@@ -416,7 +417,7 @@ class Phase2ARoundTest {
         state = journalOutcome.state
 
         // Round 5: the post-journal seed frame returns the entry marked as past.
-        session.reply = callReply("I check how I feel.", ActionCall("check_body", emptyMap()))
+        session.reply = callReply("I examine the bush.", ActionCall("examine", mapOf("target" to "bush")))
         attempted += 1
         val afterJournal = run(state, session, attempted - 1, journals)
         assertFalse(afterJournal.failed)
@@ -463,7 +464,7 @@ class Phase2ARoundTest {
             appendLine("PHASE 2A FOLLOW-UP ROUND - SCRIPTED FIRST-PERSON TEST WORLD SAMPLE")
             appendLine("World: test_village | kind TEST | seed 11 | resident name Nova | update voice FIRST_PERSON | action format NATIVE_TOOL_CALLS")
             appendLine("Body: default thresholds (tired 50, heavy 28, very heavy 10, spent 0; rest/sleep refused above energy 50)")
-            appendLine("Script: rest (energy 100, refused) -> rest (energy 100, refused, 15 min) -> do_nothing -> journal plain text (compression) -> check_body (post-journal seed) -> rest (energy 40, applied)")
+            appendLine("Script: rest (energy 100, refused) -> rest (energy 100, refused, 15 min) -> do_nothing -> journal plain text (compression) -> examine (post-journal seed) -> rest (energy 40, applied)")
             appendLine("Rounds: attempted $attempted | completed $completed | failed $failed | journal entries ${journals.size}")
             appendLine()
             appendLine("REST REFUSAL ABOVE 50")

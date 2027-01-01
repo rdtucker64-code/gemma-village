@@ -147,11 +147,11 @@ class ResidentVoiceTest {
     fun firstPersonTransformsBodyAlertsFromRealWorldRules() {
         val base = state()
         val hungry = base.copy(resident = base.resident.copy(hunger = 60))
-        val voiceHunger = ResidentVoice.toFirstPerson(WorldRules.apply(hungry, TurnKind.ACTION, ActionCall("check_body", emptyMap())).resultText)
+        val voiceHunger = ResidentVoice.toFirstPerson(WorldRules.bodyPerceptionLine(hungry))
         assertTrue(voiceHunger.contains("My stomach feels empty."))
         assertNoLeftover(voiceHunger)
         val tired = base.copy(resident = base.resident.copy(energy = 50))
-        val voiceEnergy = ResidentVoice.toFirstPerson(WorldRules.apply(tired, TurnKind.ACTION, ActionCall("check_body", emptyMap())).resultText)
+        val voiceEnergy = ResidentVoice.toFirstPerson(WorldRules.bodyPerceptionLine(tired))
         assertTrue(voiceEnergy.contains("I feel a little tired."))
         assertNoLeftover(voiceEnergy)
         val alerts = AlertRules.bodyAlerts(
@@ -252,7 +252,7 @@ class ResidentVoiceTest {
         val fuzzyFirst = ResidentPrompts.buildSeedFrame(base, emptyList(), ResidentActionFormat.FUZZY_TEXT, FIRST_PERSON)
         assertEquals(fuzzySecond.text, fuzzyName.text)
         assertTrue(fuzzyFirst.text.contains("How I act\nI act by writing what I do in plain words at the start of my reply."))
-        assertTrue(fuzzyFirst.text.contains("I can write: check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal, talk to, follow, give, accept talk, decline talk."))
+        assertTrue(fuzzyFirst.text.contains("I can write: examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal, talk to, follow, give, accept talk, decline talk."))
         assertTrue(fuzzyFirst.text.contains("If I write something that cannot be done here, nothing happens."))
         assertEquals("Write my journal entry in plain words in my reply.", ResidentVoice.frameText(ResidentPrompts.FUZZY_JOURNAL_LINE, FIRST_PERSON))
         assertEquals("Write your journal entry in plain words in your reply.", ResidentVoice.frameText(ResidentPrompts.FUZZY_JOURNAL_LINE, NAME_ADDRESSED))

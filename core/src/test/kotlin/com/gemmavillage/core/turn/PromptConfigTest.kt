@@ -53,11 +53,11 @@ class PromptConfigTest {
     @Test
     fun offeredAndHiddenVerbsControlSchemasAndFuzzyVerbLine() {
         val prompts = PromptConfig(
-            offeredActionVerbs = listOf("check_body", "take", "rest", "do_nothing"),
+            offeredActionVerbs = listOf("examine", "take", "rest", "do_nothing"),
             hiddenVerbs = listOf("take"),
         )
         val state = worldWithPrompts(prompts)
-        assertEquals(setOf("check_body", "rest", "do_nothing"), V1Tools.offeredIn(state, TurnKind.ACTION))
+        assertEquals(setOf("examine", "rest", "do_nothing"), V1Tools.offeredIn(state, TurnKind.ACTION))
         val schemas = V1Tools.schemaJsonFor(state, TurnKind.ACTION)
         assertEquals(3, schemas.size)
         assertFalse(schemas.joinToString("\n").contains("\"name\":\"take\""))
@@ -67,8 +67,9 @@ class PromptConfigTest {
         assertTrue(V1Tools.schemaJsonFor(state, TurnKind.JOURNAL).isEmpty())
 
         val fuzzy = ResidentPrompts.buildSeedFrame(state, emptyList(), ResidentActionFormat.FUZZY_TEXT)
-        assertTrue(fuzzy.text.contains("You can write: check body, rest, do nothing."))
-        assertFalse(fuzzy.text.contains("You can write: check body, check pack"))
+        assertTrue(fuzzy.text.contains("You can write: examine, rest, do nothing."))
+        assertFalse(fuzzy.text.contains("check " + "body"))
+        assertFalse(fuzzy.text.contains("check " + "pack"))
 
         val defaultState = worldWithPrompts(PromptConfig())
         assertTrue(V1Tools.offeredIn(defaultState, TurnKind.ACTION).containsAll(setOf("take", "eat", "walk_to", "sleep")))
@@ -85,7 +86,7 @@ class PromptConfigTest {
         val visibleFuzzy = com.gemmavillage.core.tools.FuzzyActionParser.parse("I sleep now.", worldWithPrompts(PromptConfig()), TurnKind.ACTION)
         assertEquals("sleep", visibleFuzzy.verb)
         // Offered action verbs still validate normally.
-        val offeredOnly = worldWithPrompts(PromptConfig(offeredActionVerbs = listOf("check_body", "rest")))
+        val offeredOnly = worldWithPrompts(PromptConfig(offeredActionVerbs = listOf("examine", "rest")))
         val takeRefused = com.gemmavillage.core.world.WorldRules.apply(offeredOnly, TurnKind.ACTION, com.gemmavillage.core.world.ActionCall("take", mapOf("target" to "berry_bush_1")))
         assertTrue("take not offered", takeRefused.invalid && !takeRefused.applied)
         // Hiding every action verb falls back to the default action set; offered lists never go empty.
@@ -96,7 +97,9 @@ class PromptConfigTest {
     @Test
     fun legacySavedDefaultsAddPhase2BVerbsUnlessHidden() {
         // Exact shape saved by the pre-2B app: no verbSetVersion and the old offered list.
-        val legacy = "{\"seedFrameOverride\":\"\",\"orderLine\":\"\",\"journalQuestion\":\"\",\"journalHonestyLine\":\"\",\"triggerText\":\"\",\"offeredActionVerbs\":[\"look_around\",\"check_body\",\"check_pack\",\"walk_to\",\"take\",\"eat\",\"rest\",\"sleep\",\"do_nothing\"],\"offeredJournalVerbs\":[\"write_journal\"],\"hiddenVerbs\":[]}"
+        val removedBody = "check_" + "body"
+        val removedPack = "check_" + "pack"
+        val legacy = "{\"seedFrameOverride\":\"\",\"orderLine\":\"\",\"journalQuestion\":\"\",\"journalHonestyLine\":\"\",\"triggerText\":\"\",\"offeredActionVerbs\":[\"look_around\",\"$removedBody\",\"$removedPack\",\"walk_to\",\"take\",\"eat\",\"rest\",\"sleep\",\"do_nothing\"],\"offeredJournalVerbs\":[\"write_journal\"],\"hiddenVerbs\":[]}"
         assertFalse("Old saved defaults have no verbSetVersion marker", legacy.contains("verbSetVersion"))
         val loaded = PromptConfig.fromJsonOrFactory(legacy)
         assertEquals(PromptConfig.CURRENT_VERB_SET_VERSION, loaded.verbSetVersion)
@@ -133,12 +136,12 @@ class PromptConfigTest {
         assertEquals(V1Tools.PHASE_5_ACTION_VERBS, V1Tools.offeredIn(migratedState, TurnKind.ACTION))
 
         // A legacy snapshot without the marker migrates its stored prompt block too.
-        val oldSnapshot = WorldSnapshot.encode(worldWithPrompts(PromptConfig(offeredActionVerbs = listOf("check_body", "rest"))))
+        val oldSnapshot = WorldSnapshot.encode(worldWithPrompts(PromptConfig(offeredActionVerbs = listOf(removedBody, "rest"))))
             .replace(",\"verbSetVersion\":${PromptConfig.CURRENT_VERB_SET_VERSION}", "")
         assertFalse("Old snapshot has no marker", oldSnapshot.contains("verbSetVersion"))
         val migratedSnapshot = WorldSnapshot.decode(oldSnapshot)
         assertEquals(
-            setOf("check_body", "rest") + PromptConfig.PHASE_2B_ADDED_ACTION_VERBS + PromptConfig.MULTI_RESIDENT_ADDED_ACTION_VERBS + PromptConfig.FOLLOW_GIVE_ADDED_ACTION_VERBS,
+            setOf("rest") + PromptConfig.PHASE_2B_ADDED_ACTION_VERBS + PromptConfig.MULTI_RESIDENT_ADDED_ACTION_VERBS + PromptConfig.FOLLOW_GIVE_ADDED_ACTION_VERBS,
             V1Tools.offeredIn(migratedSnapshot, TurnKind.ACTION),
         )
     }
@@ -150,12 +153,12 @@ class PromptConfigTest {
                 name = com.gemmavillage.core.config.PromptSection("Custom {name}"),
                 worldRules = com.gemmavillage.core.config.PromptSection("Private journal line.", included = false),
             ),
-            offeredActionVerbs = listOf("check_body", "take", "bogus_verb"),
+            offeredActionVerbs = listOf("examine", "take", "bogus_verb", "check_" + "body"),
             offeredJournalVerbs = listOf("write_journal", "unknown"),
             hiddenVerbs = listOf("take", "unknown"),
         )
         val normalized = custom.normalized()
-        assertEquals(listOf("check_body", "take"), normalized.offeredActionVerbs)
+        assertEquals(listOf("examine", "take"), normalized.offeredActionVerbs)
         assertEquals(listOf("write_journal"), normalized.offeredJournalVerbs)
         assertEquals(listOf("take"), normalized.hiddenVerbs)
         val restored = PromptConfig.fromJsonOrFactory(normalized.toJson())

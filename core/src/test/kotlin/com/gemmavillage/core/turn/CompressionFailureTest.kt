@@ -118,7 +118,7 @@ class CompressionFailureTest {
         )
         session.enqueue(
             ModelTurnReply(
-                calls = listOf(ActionCall("check_body", emptyMap())),
+                calls = listOf(ActionCall("eat", mapOf("item" to "berries"))),
                 text = "",
                 finishReason = "STOP",
                 rawText = "",

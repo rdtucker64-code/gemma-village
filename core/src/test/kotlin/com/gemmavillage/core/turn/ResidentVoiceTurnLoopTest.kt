@@ -106,7 +106,7 @@ class ResidentVoiceTurnLoopTest {
             val firstUpdateTexts = HashMap<ResidentUpdateVoice, String>()
             for (voice in ResidentUpdateVoice.entries) {
                 val session = VoiceSession()
-                session.reply = callReply(ActionCall("check_body", emptyMap()), "I check my body.")
+                session.reply = callReply(ActionCall("examine", mapOf("target" to "bush")), "I examine the berry bush.")
                 val firstReply = run(state().withNearbyBush(), TurnKind.ACTION, session, format, voice, 1)
                 assertFalse(firstReply.failed)
                 val trigger = expectedTrigger(voice)
@@ -136,7 +136,7 @@ class ResidentVoiceTurnLoopTest {
                     }
                 }
 
-                // The first reply is an information round (check_body): the next update carries
+                // The first reply is an information round (examine): the next update carries
                 // only the result, with no perception re-appended.
                 assertEquals(true, firstReply.state.resident.conversationSeeded)
                 session.reply = callReply(ActionCall("do_nothing", emptyMap()), "I stay still.")
@@ -146,23 +146,25 @@ class ResidentVoiceTurnLoopTest {
                 firstUpdateTexts[voice] = update
                 when (voice) {
                     SECOND_PERSON -> {
-                        assertTrue(update.startsWith("Result\nYour stomach feels hollow."))
+                        assertTrue(update.startsWith("Result\nThe bush has red berries on it."))
                         assertFalse("Information round sends result only", update.contains("Perception"))
                         assertFalse("Phase 2B perception hides internal ids", update.contains("berry_bush_1"))
                     }
                     NAME_ADDRESSED -> {
-                        assertTrue("Update is name-prefixed: $update", update.startsWith("Result\nCalla — your stomach feels hollow."))
+                        assertTrue("Update is name-prefixed: $update", update.startsWith("Result\nCalla — the bush has red berries on it."))
                         assertFalse("Information round sends result only", update.contains("Perception"))
                         assertFalse("Phase 2B perception hides internal ids", update.contains("berry_bush_1"))
                     }
                     FIRST_PERSON -> {
-                        assertTrue("First-person update: $update", update.startsWith("Result\nMy stomach feels hollow."))
+                        assertTrue("First-person update: $update", update.startsWith("Result\nThe bush has red berries on it."))
                         assertFalse("Information round sends result only", update.contains("Perception"))
                         assertTrue(ResidentVoice.leftoverSecondPerson(update).isEmpty())
                     }
                 }
             }
-            assertEquals("Name-addressed first update keeps second-person wording", firstUpdateTexts[SECOND_PERSON]?.replaceFirst("Result\nYou", "Result\nCalla — you"), firstUpdateTexts[NAME_ADDRESSED])
+            val secondUpdate = firstUpdateTexts[SECOND_PERSON]!!
+            val expectedNameAddressed = "Result\nCalla — " + secondUpdate.removePrefix("Result\n").replaceFirstChar { it.lowercaseChar() }
+            assertEquals("Name-addressed first update prefixes the result", expectedNameAddressed, firstUpdateTexts[NAME_ADDRESSED])
         }
     }
 

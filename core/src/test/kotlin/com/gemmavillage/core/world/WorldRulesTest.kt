@@ -88,8 +88,8 @@ class WorldRulesTest {
         var state = world()
         val texts = ArrayList<String>()
         texts += ambient(state)
-        texts += act(state, "check_body").resultText
-        texts += act(state, "check_pack").resultText
+        texts += WorldRules.bodyPerceptionLine(state)
+        texts += WorldRules.describeInventory(state)
         texts += act(state, "rest").resultText
         texts += act(state, "rest").resultText
         texts += act(state, "do_nothing").resultText
@@ -135,8 +135,8 @@ class WorldRulesTest {
             text.lines().any { it.startsWith("- A ") && (it.contains("away") || it.contains("at your feet")) },
         )
         assertTrue(text.contains("The sun is") || text.contains("It is dark."))
-        assertFalse(text.contains("You are carrying:"))
-        assertFalse(text.contains("Your stomach"))
+        assertTrue("Perception includes the carrying line: $text", text.contains("- You are carrying: nothing."))
+        assertTrue("Perception includes the body line: $text", text.contains("- ${WorldRules.bodyPerceptionLine(state)}"))
         assertFalse(text.contains("home", ignoreCase = true))
         assertNoClock(text)
     }
@@ -172,23 +172,21 @@ class WorldRulesTest {
 
     @Test
     fun infoCallsAlwaysWorkAndOnlyTheFirstInARowIsFreeInTurnLoop() {
-        val start = world(body = BodyRuleConfig(restRefusalAboveEnergy = 100))
+        val start = world(body = BodyRuleConfig(restRefusalAboveEnergy = 100)).withNearbyBush()
         val rest = act(start, "rest")
         assertTrue(rest.applied)
         assertEquals(Activity.Resting, rest.state.resident.activity)
-        val info1 = act(rest.state, "check_pack")
+        val info1 = act(rest.state, "examine", "target" to "bush")
         assertTrue(info1.applied)
         assertEquals(rest.state.slot, info1.state.slot)
         assertEquals(Activity.Resting, info1.state.resident.activity)
-        val info2 = act(info1.state, "check_pack")
+        val info2 = act(info1.state, "examine", "target" to "bush")
         assertTrue("Repeated info calls are allowed; flat time charges them in TurnLoop", info2.applied)
         assertFalse(info2.invalid)
         assertEquals(info1.state.resident.activity, info2.state.resident.activity)
-        val body = act(info2.state, "check_body")
-        assertTrue(body.applied)
-        val pack = act(body.state, "check_pack")
-        assertTrue(pack.applied)
-        assertEquals("Info calls themselves do not advance time", info1.state.slot, pack.state.slot)
+        val info3 = act(info2.state, "examine", "target" to "bush")
+        assertTrue(info3.applied)
+        assertEquals("Info calls themselves do not advance time", info1.state.slot, info3.state.slot)
     }
 
     @Test
@@ -640,8 +638,8 @@ class WorldRulesTest {
             assertNoClock(text)
         }
         val settled = state.copy(resident = state.resident.copy(hunger = 10, energy = 100, health = 90))
-        assertEquals("You feel fine.", act(settled, "check_body").resultText)
-        val hungry = act(state.copy(resident = state.resident.copy(hunger = 30)), "check_body").resultText
+        assertEquals("You feel fine.", WorldRules.bodyPerceptionLine(settled))
+        val hungry = WorldRules.bodyPerceptionLine(state.copy(resident = state.resident.copy(hunger = 30)))
         assertTrue(hungry.contains("Your stomach feels hollow."))
         assertFalse(hungry.any { it.isDigit() })
     }

@@ -19,9 +19,7 @@ class CheckBodyAlertTest {
                 activity = null,
             ),
         )
-        val result = WorldRules.apply(settled, TurnKind.ACTION, ActionCall("check_body", emptyMap()))
-        assertTrue(result.applied)
-        assertEquals("You feel fine.", result.resultText)
+        assertEquals("You feel fine.", WorldRules.bodyPerceptionLine(settled))
     }
 
     @Test

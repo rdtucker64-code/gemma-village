@@ -260,8 +260,6 @@ object WorldRules {
 
         val applied = if (turnKind == TurnKind.ACTION && call.tool in V1Tools.INFO_VERBS) {
             when (call.tool) {
-                "check_body" -> handleCheckBody(state)
-                "check_pack" -> handleCheckPack(state)
                 "examine" -> handleExamine(state, call)
                 else -> refuse(state, "Nothing happens. That act does nothing here.")
             }
@@ -307,16 +305,6 @@ object WorldRules {
             }
             .sortedWith(compareBy({ max(abs(it.x - resident.x), abs(it.y - resident.y)) }, { it.id }))
             .take(max)
-    }
-
-    private fun handleCheckBody(state: WorldState): CallResult {
-        val updated = state.copy(resident = state.resident.copy())
-        return result(state, updated, describeSelf(updated), "${state.resident.name} checked their body.")
-    }
-
-    private fun handleCheckPack(state: WorldState): CallResult {
-        val updated = state.copy(resident = state.resident.copy())
-        return result(state, updated, describeInventory(updated), "${state.resident.name} checked their pack.")
     }
 
     /**
@@ -1946,6 +1934,8 @@ object WorldRules {
         } else {
             lines += seen
         }
+        lines += packPerceptionLine(state)
+        lines += bodyPerceptionLine(state)
         return lines
     }
 
@@ -2012,6 +2002,55 @@ object WorldRules {
         }.trimEnd()
     }
 
+    private val COUNT_WORDS: List<String> = listOf(
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    )
+
+    private fun plainItemCount(state: WorldState, itemId: String, count: Int): String {
+        if (count <= 0) return ""
+        val gen = state.config.generation
+        val singular = gen.itemCount(itemId, 1).removePrefix("1 ")
+        val plural = gen.itemCount(itemId, 2).removePrefix("2 ")
+        val word = COUNT_WORDS.getOrNull(count) ?: "many"
+        return "$word ${if (count == 1) singular else plural}"
+    }
+
+    /** Plain inventory words with no digits, such as "one berry, two pieces of wood". */
+    fun plainInventorySummary(state: WorldState): String {
+        val parts = ArrayList<String>()
+        val seen = HashSet<String>()
+        // Hand item first, then pack stacks, then any leftover legacy inventory.
+        state.resident.hand?.let { stack ->
+            if (stack.count > 0) {
+                val id = ItemCatalog.normalizeId(stack.itemId)
+                parts += plainItemCount(state, id, stack.count)
+                seen += id
+                seen += stack.itemId
+            }
+        }
+        for (stack in CarryRules.packStacks(state.resident)) {
+            if (stack.count <= 0) continue
+            val id = ItemCatalog.normalizeId(stack.itemId)
+            parts += plainItemCount(state, id, stack.count)
+            seen += id
+        }
+        for ((key, count) in state.resident.inventory) {
+            if (count <= 0) continue
+            val norm = ItemCatalog.normalizeId(key)
+            if (key in seen || norm in seen) continue
+            parts += plainItemCount(state, key, count)
+        }
+        if (parts.isEmpty()) return "nothing"
+        return parts.joinToString(", ")
+    }
+
+    /** Plain carrying line for perception text. No digits or raw ids. */
+    fun packPerceptionLine(state: WorldState): String = "You are carrying: ${plainInventorySummary(state)}."
+
+    /** One plain body sensation line. "You feel fine." when nothing feels wrong. */
+    fun bodyPerceptionLine(state: WorldState): String =
+        BodySensations.short(state).ifBlank { "You feel fine." }
+
     /** Plain counted inventory words, such as "2 berries, 1 piece of wood". No raw ids. */
     fun inventorySummary(state: WorldState): String {
         val gen = state.config.generation
@@ -2042,20 +2081,19 @@ object WorldRules {
         return parts.joinToString(", ")
     }
 
-    fun describeInventory(state: WorldState): String = "You are carrying: ${inventorySummary(state)}."
+    fun describeInventory(state: WorldState): String = packPerceptionLine(state)
 
     /** Current perception and body for a compression prompt. No clock numbers. */
     fun perceptionAndBodyLines(state: WorldState, map: WorldMap = mapOf(state)): List<String> {
         val lines = ArrayList<String>()
-        val bodyLines = BodySensations.lines(state)
-        if (bodyLines.isNotEmpty()) {
-            lines += "Body"
-            lines += bodyLines
-        }
+        val packLine = packPerceptionLine(state)
+        val bodyLine = bodyPerceptionLine(state)
+        lines += "Body"
+        lines += bodyLine
         lines += "In your pack"
-        lines += describeInventory(state)
+        lines += packLine
         activityLine(state, map)?.let { lines += it }
-        lines += ambientPerceptionLines(state, map)
+        lines += ambientPerceptionLines(state, map).filterNot { it == packLine || it == bodyLine }
         return lines
     }
 }

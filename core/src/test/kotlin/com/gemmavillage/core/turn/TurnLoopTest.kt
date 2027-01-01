@@ -111,7 +111,7 @@ class TurnLoopTest {
     fun lookFreeReplyAdvancesZeroAndNextActionSeesLookResultAsToolUpdate() {
         val base = world().withNearbyBush()
         val session = PersistentTestSession()
-        session.enqueue(ActionCall("check_body", emptyMap()), thought = "I want to check my body.")
+        session.enqueue(ActionCall("examine", mapOf("target" to "bush")), thought = "I examine the berry bush.")
         val info = run(base, session)
         assertFalse(info.failed)
         assertEquals(TurnPolicy.END_INFO_CALL, info.endReason)
@@ -120,7 +120,7 @@ class TurnLoopTest {
         assertEquals(1, info.state.resident.consecutiveInfoReplies)
         assertFalse("look_around is gone", info.lookedAround)
         assertEquals("seed", info.conversationMode)
-        assertEquals("Your stomach feels hollow.", info.state.resident.pendingResult)
+        assertEquals("The bush has red berries on it.", info.state.resident.pendingResult)
 
         session.enqueue(ActionCall("take", mapOf("target" to "berry bush", "count" to "2")), thought = "I will take berries.")
         val take = run(info.state, session)
@@ -128,7 +128,7 @@ class TurnLoopTest {
         assertEquals(TurnPolicy.END_ACTION_APPLIED, take.endReason)
         assertEquals(1, session.startCount)
         assertEquals(1, session.sendCount)
-        assertTrue(session.updates.single().text.startsWith("Result\nYour stomach feels hollow."))
+        assertTrue(session.updates.single().text.startsWith("Result\nThe bush has red berries on it."))
         assertFalse("Info round sends result only, no perception", session.updates.single().text.contains("Perception"))
         assertEquals(15, take.timeAdvancedMinutes)
         assertEquals(base.slot + 1, take.state.slot)
@@ -142,23 +142,24 @@ class TurnLoopTest {
 
     @Test
     fun onlyOneFreeInfoReplyInARowAndSecondAdvancesFifteenMinutes() {
-        var state = world()
+        var state = world().withNearbyBush()
         val session = PersistentTestSession()
-        session.enqueue(ActionCall("check_pack", emptyMap()))
+        val examineBush = ActionCall("examine", mapOf("target" to "bush"))
+        session.enqueue(examineBush)
         val p1 = run(state, session)
         assertEquals(0, p1.timeAdvancedMinutes)
         assertEquals(0L, p1.state.slot)
         assertEquals(1, p1.state.resident.consecutiveInfoReplies)
         state = p1.state
 
-        session.enqueue(ActionCall("check_pack", emptyMap()))
+        session.enqueue(examineBush)
         val p2 = run(state, session)
         assertEquals("Second consecutive info reply advances 15 minutes", 15, p2.timeAdvancedMinutes)
         assertEquals(1L, p2.state.slot)
         assertEquals(2, p2.state.resident.consecutiveInfoReplies)
         state = p2.state
 
-        session.enqueue(ActionCall("check_pack", emptyMap()))
+        session.enqueue(examineBush)
         val p3 = run(state, session)
         assertEquals("Still in the same info-only row: charged again", 15, p3.timeAdvancedMinutes)
         assertEquals(2L, p3.state.slot)
@@ -170,7 +171,7 @@ class TurnLoopTest {
         assertEquals(0, action.state.resident.consecutiveInfoReplies)
         state = action.state
 
-        session.enqueue(ActionCall("check_pack", emptyMap()))
+        session.enqueue(examineBush)
         val p4 = run(state, session)
         assertEquals("Action resets the free info reply", 0, p4.timeAdvancedMinutes)
         assertEquals(3L, p4.state.slot)
@@ -453,7 +454,7 @@ class TurnLoopTest {
         val session = PersistentTestSession()
         session.enqueue(
             ModelTurnReply(
-                calls = listOf(ActionCall("rest", emptyMap()), ActionCall("check_body", emptyMap())),
+                calls = listOf(ActionCall("rest", emptyMap()), ActionCall("examine", mapOf("target" to "bush"))),
                 text = "two calls",
                 finishReason = "STOP",
             ),
@@ -471,7 +472,7 @@ class TurnLoopTest {
 
     @Test
     fun firstPhysicsRefusalIsFreeSecondConsecutiveRefusalAdvancesFifteenWithNoEffortCost() {
-        val base = world().copy(resident = world().resident.copy(energy = 50))
+        val base = world().withNearbyBush().copy(resident = world().resident.copy(energy = 50))
         val moved = base.copy(resident = base.resident.copy(x = WorldGenerator.HOME_X + 3, y = WorldGenerator.HOME_Y, infoCallsThisTurn = emptyList()))
         val session = PersistentTestSession()
 
@@ -507,7 +508,7 @@ class TurnLoopTest {
         assertEquals(1, afterSecond.resident.awakeTurnsSinceCompression)
 
         // An information-only reply breaks the refusal streak and is itself free.
-        session.enqueue(ActionCall("check_pack", emptyMap()))
+        session.enqueue(ActionCall("examine", mapOf("target" to "bush")))
         val info = run(afterSecond, session)
         assertFalse(info.failed)
         assertEquals(TurnPolicy.END_INFO_CALL, info.endReason)

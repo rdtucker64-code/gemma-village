@@ -99,7 +99,7 @@ class PhilosophyIsolationTest {
         r1 = r1Journal.state
 
         // Resident 2 seeds and takes an action with its own secret thought/result.
-        r2Session.enqueue(ActionCall("check_body", emptyMap()), thought = "RESIDENT_TWO_SECRET_THOUGHT")
+        r2Session.enqueue(ActionCall("do_nothing", emptyMap()), thought = "RESIDENT_TWO_SECRET_THOUGHT")
         val r2Look = run(r2, r2Session)
         assertFalse(r2Look.failed)
         r2 = r2Look.state

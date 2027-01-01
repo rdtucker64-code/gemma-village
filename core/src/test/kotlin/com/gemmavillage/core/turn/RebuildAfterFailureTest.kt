@@ -177,16 +177,16 @@ class RebuildAfterFailureTest {
         val session = RebuildingSession()
         val loop = TurnLoop()
         val calls = listOf(
-            ActionCall("check_body", emptyMap()),
+            ActionCall("examine", mapOf("target" to "bush")),
             ActionCall("take", mapOf("target" to "berry bush", "count" to "2")),
             ActionCall("rest", emptyMap()),
             ActionCall("do_nothing", emptyMap()),
-            ActionCall("check_pack", emptyMap()),
+            ActionCall("examine", mapOf("target" to "bush")),
             ActionCall("eat", mapOf("item" to "berries")),
         )
 
-        // Turn 1 (seed): check_body. Saved reply has empty plain text and one tool call.
-        session.enqueueSuccess(calls[0], thought = "I check how I feel.")
+        // Turn 1 (seed): examine. Saved reply has empty plain text and one tool call.
+        session.enqueueSuccess(calls[0], thought = "I examine the bush.")
         val first = loop.run(state, spec(state), emptyList(), emptyList(), session, settings())
         assertFalse(first.failed)
         assertEquals("seed", first.conversationMode)
@@ -196,7 +196,7 @@ class RebuildAfterFailureTest {
 
         // Turn 2 (mid-window): the first attempt returns an empty STOP with no tool call. The
         // failed update must not be saved; the retry rebuilds from the clean transcript, which
-        // still holds the saved check_body tool call, then the take succeeds.
+        // still holds the saved examine tool call, then the take succeeds.
         session.enqueueEmptyFailure()
         session.enqueueSuccess(calls[1], thought = "I take berries.")
         val second = loop.run(state, spec(state), emptyList(), emptyList(), session, settings())
@@ -272,7 +272,7 @@ class RebuildAfterFailureTest {
         state = fourth.state
 
         // Turns 5 and 6: the run continues normally on the second rebuilt conversation.
-        session.enqueueSuccess(calls[4], thought = "I check my pack.")
+        session.enqueueSuccess(calls[4], thought = "I examine the bush.")
         val fifth = loop.run(state, spec(state), emptyList(), emptyList(), session, settings())
         assertFalse(fifth.failed)
         assertEquals(TurnPolicy.END_INFO_CALL, fifth.endReason)

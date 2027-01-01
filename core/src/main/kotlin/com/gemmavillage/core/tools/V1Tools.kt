@@ -51,16 +51,6 @@ object V1Tools {
     val ALL: List<V1Tool> = listOf(
         // Phase 1
         V1Tool(
-            "check_body",
-            ToolPhase.PHASE_1,
-            "Report what your body feels like. Describes only. Free unless repeated back-to-back.",
-        ),
-        V1Tool(
-            "check_pack",
-            ToolPhase.PHASE_1,
-            "List carried items and their properties. Describes only. Free unless repeated back-to-back.",
-        ),
-        V1Tool(
             "walk_to",
             ToolPhase.PHASE_1,
             "Walk toward a known place by name. Moves a short way each call and costs effort.",
@@ -266,7 +256,7 @@ object V1Tools {
     val BY_NAME: Map<String, V1Tool> = ALL.associateBy { it.name }
 
     /** Information verbs: free unless repeated back-to-back. */
-    val INFO_VERBS: Set<String> = setOf("check_body", "check_pack", "examine")
+    val INFO_VERBS: Set<String> = setOf("examine")
 
     /**
      * Stable action-turn verb set for the current phase. The offered list never depends on
@@ -275,7 +265,7 @@ object V1Tools {
     val TALK_VERBS: Set<String> = setOf("talk_to", "accept", "decline")
 
     val PHASE_5_ACTION_VERBS: Set<String> = setOf(
-        "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
+        "examine", "walk_to", "take", "eat", "combine",
         "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
         "talk_to", "follow", "give", "accept", "decline",
     )
@@ -297,7 +287,7 @@ object V1Tools {
 
     /** Free information verbs and body actions always offered in an action turn. */
     val PHASE_1_ALWAYS_OFFERED_ACTION_VERBS: Set<String> =
-        setOf("check_body", "check_pack", "rest", "sleep", "do_nothing")
+        setOf("rest", "sleep", "do_nothing")
 
     /** Every verb offered in a Phase 1 action turn (stable, situation-free). */
     val PHASE_1_OFFERED_ACTION_VERBS: Set<String> = PHASE_5_ACTION_VERBS
@@ -307,7 +297,7 @@ object V1Tools {
 
     /** Verbs that always work, even at zero energy. */
     val ALWAYS_WORK_VERBS: Set<String> = setOf(
-        "rest", "sleep", "do_nothing", "talk_to", "give", "accept", "decline", "write_journal", "check_body", "check_pack", "examine",
+        "rest", "sleep", "do_nothing", "talk_to", "give", "accept", "decline", "write_journal", "examine",
     )
 
     /** Verbs excluded from v1. Adding any of them back needs a new ruling. */

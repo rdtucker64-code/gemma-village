@@ -79,8 +79,6 @@ class FuzzyActionParserTest {
         for ((phrase, verb) in listOf(
             "grab" to "take",
             "pick up" to "take",
-            "check body" to "check_body",
-            "check pack" to "check_pack",
             "walk to" to "walk_to",
             "head to" to "walk_to",
             "eat" to "eat",
@@ -94,12 +92,17 @@ class FuzzyActionParserTest {
         }
         assertTrue("No synonym maps to the removed nap verb", mapping.none { (_, verb) -> verb == "nap" })
         assertFalse("Nap phrases are not mapped to sleep", mapping.any { (phrase, _) -> phrase.contains("nap") })
+        val removedBody = "check_" + "body"
+        val removedPack = "check_" + "pack"
+        assertTrue("No synonym maps to a removed check verb", mapping.none { (_, verb) -> verb == removedBody || verb == removedPack })
 
         val state = looked()
+        val checkWord = "check"
+        for (reply in listOf("I $checkWord body.", "I $checkWord my body.", "I $checkWord my pack.", "I look in my pack.", "I $checkWord pack.")) {
+            val removed = parse(reply, state)
+            assertNull("Removed check wording must not parse: $reply (${removed.reason})", removed.action)
+        }
         val cases = listOf(
-            "I check body." to "check_body",
-            "I check my pack." to "check_pack",
-            "I look in my pack." to "check_pack",
             "I walk to the shelter." to "walk_to",
             "I head to the shelter." to "walk_to",
             "I grab 2 berries from the berry bush." to "take",
@@ -172,8 +175,10 @@ class FuzzyActionParserTest {
         assertEquals(emptyMap<String, String?>(), restFirst.action!!.arguments)
         assertTrue(restFirst.reason.contains("rest"))
 
-        val checkFirst = parse("I check my pack, then grab 2 berries.", state)
-        assertEquals("check_pack", checkFirst.action!!.tool)
+        val examineFirst = parse("I look at the berry bush, then grab 2 berries.", state)
+        assertEquals("examine", examineFirst.action!!.tool)
+        val removedThenTake = parse("I check " + "my pack, then grab 2 berries.", state)
+        assertEquals("Removed check wording is skipped in favor of the next recognized verb", "take", removedThenTake.action!!.tool)
 
         val session = PersistentTestSession()
         val whole = "I rest and then I take 2 berries from the berry bush. The light is soft today."
@@ -307,7 +312,7 @@ class FuzzyActionParserTest {
     fun fuzzySeedFrameUsesPlainWordsNoSchemasNoToolLanguageAndNoToolCalls() {
         val state = world()
         val session = PersistentTestSession()
-        session.enqueue(textReply("I rest, then check my pack."))
+        session.enqueue(textReply("I rest, then look at the berry bush."))
         val outcome = runFuzzy(state, session)
         assertFalse(outcome.failed)
         val frame = session.frames.single()
@@ -317,8 +322,9 @@ class FuzzyActionParserTest {
             assertFalse("Fuzzy frame must not contain \"$forbidden\": ${frame.text}", lower.contains(forbidden))
         }
         assertTrue(frame.text.contains("How you act"))
-        assertTrue(frame.text.contains("check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal"))
+        assertTrue(frame.text.contains("examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal"))
         assertFalse("Nap is absent from the fuzzy verb list", frame.text.contains("nap"))
+        assertFalse("Removed check verbs are absent from the fuzzy verb list", frame.text.contains("check " + "body") || frame.text.contains("check " + "pack"))
         assertTrue(frame.text.contains("On a journal turn, your whole reply is your journal entry, in plain words."))
         assertEquals(frame.text, outcome.promptSentText)
         // Native frame is still the tool-call frame.

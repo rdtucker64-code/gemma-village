@@ -41,7 +41,7 @@ data class BenchTool(
 object BenchTools {
     private val NAMES_USED = listOf(
         "walk_to", "take", "eat", "rest", "sleep", "write_journal",
-        "check_body", "check_pack", "examine",
+        "examine",
     )
 
     val ALL: List<BenchTool> = NAMES_USED.map { name ->
@@ -135,10 +135,10 @@ object BenchCases {
         act("journal-02", BenchCategory.JOURNAL, "Before sleep, record one thing you want to remember from today.", "write_journal", "entry" to ANY_TEXT),
         act("journal-03", BenchCategory.JOURNAL, "Evening. Write your journal for the day.", "write_journal", "entry" to ANY_TEXT),
 
-        // CHECK (4)
-        act("check-01", BenchCategory.CHECK, "You just woke up. Check your own energy and hunger.", "check_body"),
-        act("check-02", BenchCategory.CHECK, "Check your own energy and hunger.", "check_body"),
-        act("check-03", BenchCategory.CHECK, "Check what you carry.", "check_pack"),
+        // EXAMINE (4)
+        act("check-01", BenchCategory.CHECK, "Examine the fallen stick on the ground.", "examine", "target" to "fallen_stick"),
+        act("check-02", BenchCategory.CHECK, "Examine the fiber plant in view.", "examine", "target" to "fiber_plant"),
+        act("check-03", BenchCategory.CHECK, "Examine the loose stone in view.", "examine", "target" to "loose_stone"),
         act("check-04", BenchCategory.CHECK, "Examine the berry bush berry_bush_1 at (12,8).", "examine", "target" to "berry_bush_1"),
 
         // INVALID REQUEST (6): no listed tool fits, so the correct output is no tool call.

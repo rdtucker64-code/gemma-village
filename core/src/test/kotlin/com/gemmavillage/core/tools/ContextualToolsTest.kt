@@ -15,7 +15,7 @@ import org.junit.Test
 
 class ContextualToolsTest {
     private val stable = setOf(
-        "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
+        "examine", "walk_to", "take", "eat", "combine",
         "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
         "talk_to", "follow", "give", "accept", "decline",
     )
@@ -52,6 +52,28 @@ class ContextualToolsTest {
         assertTrue("rest works only when energy is low", V1Tools.BY_NAME.getValue("rest").description.contains("energy is low"))
         assertTrue("sleep works only when energy is low", V1Tools.BY_NAME.getValue("sleep").description.contains("energy is low"))
         assertEquals(stable, V1Tools.PHASE_5_STABLE_VERBS)
+    }
+
+    @Test
+    fun removedCheckVerbsAreAbsentFromCatalogOfferedDescriptionsAndFuzzyParser() {
+        val removed = listOf("check_" + "body", "check_" + "pack")
+        val removedWords = listOf("check " + "body", "check " + "pack")
+        val state = world()
+        for (verb in removed) {
+            assertFalse("$verb is gone from the tool catalog", verb in V1Tools.NAMES)
+            assertFalse("$verb is gone from offered actions", verb in V1Tools.offeredIn(state, TurnKind.ACTION))
+            assertFalse("$verb is gone from offered tools", V1Tools.offeredTools(state, TurnKind.ACTION).any { it.name == verb })
+            assertFalse("$verb is gone from fuzzy synonyms", FuzzyActionParser.SYNONYMS.any { it.second == verb })
+            assertNull("$verb no longer parses", FuzzyActionParser.parse("I $verb.", state, TurnKind.ACTION).action)
+        }
+        for (tool in V1Tools.ALL) {
+            val text = tool.description + " " + tool.params.joinToString(" ") { it.description }
+            for (word in removedWords + removed) {
+                assertFalse("${tool.name} description does not mention removed $word", text.contains(word, ignoreCase = true))
+            }
+        }
+        assertNull(FuzzyActionParser.parse("I check " + "my body.", state, TurnKind.ACTION).action)
+        assertNull(FuzzyActionParser.parse("I check " + "my pack.", state, TurnKind.ACTION).action)
     }
 
     @Test

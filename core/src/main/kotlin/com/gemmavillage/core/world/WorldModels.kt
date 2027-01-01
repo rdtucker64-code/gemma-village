@@ -399,7 +399,7 @@ data class ResidentState(
     val eventsSeen: Int = 0,
     /** Snapshot from the last look_around; null before the first look. */
     val perception: PerceptionMemory? = null,
-    /** Free information verbs already used in this turn: look_around, check_body, check_pack. */
+    /** Free information verbs already used in this turn: examine. */
     val infoCallsThisTurn: List<String> = emptyList(),
     /** Awake action turns since the last successful compression. */
     val awakeTurnsSinceCompression: Int = 0,
@@ -421,7 +421,7 @@ data class ResidentState(
     val pendingOffer: RefusalOffer? = null,
     /** True when the persistent action conversation has a live seed for this resident. */
     val conversationSeeded: Boolean = false,
-    /** Consecutive information-only replies (look/check_body/check_pack). */
+    /** Consecutive information-only replies (examine). */
     val consecutiveInfoReplies: Int = 0,
     /** Consecutive physics-refused action replies (first is free, second advances time). */
     val consecutiveRefusals: Int = 0,

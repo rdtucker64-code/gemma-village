@@ -224,7 +224,7 @@ class Phase1ExitSimulationTest {
     }
 
     private fun thoughtFor(call: ActionCall, index: Int): String = when (call.tool) {
-        "check_body" -> "I check how I feel."
+        "examine" -> "I examine what is in view."
         "take" -> "I gather berries within reach."
         "eat" -> "I eat what I carry."
         "rest" -> "I rest a little."

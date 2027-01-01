@@ -45,7 +45,7 @@ class UpdateVoiceComparisonTest {
     private fun script(): List<Intent> {
         val journalText = "Today I looked around and picked berries. I felt my stomach grow empty."
         return listOf(
-            act("I check how I feel.", "check_body"),
+            act("I examine the bush.", "examine", mapOf("target" to "bush")),
             act("I take 2 berries from the berry bush.", "take", mapOf("target" to "berry bush", "count" to "2")),
             act("I do nothing.", "do_nothing"),
             act("I walk to the moon.", "walk_to", mapOf("target" to "moon")),

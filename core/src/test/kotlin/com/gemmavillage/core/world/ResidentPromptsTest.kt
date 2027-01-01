@@ -86,6 +86,8 @@ class ResidentPromptsTest {
         )
         assertTrue("Awake seed includes ambient perception", frame.text.contains("Perception\n- You are in the small hole in the rocks, dry."))
         assertTrue("Perception includes light and weather", frame.text.contains("The sun is ") && frame.text.contains("The air feels "))
+        assertTrue("Seed perception includes the carrying line", frame.text.contains("- You are carrying: nothing."))
+        assertTrue("Seed perception includes the body line", frame.text.contains("- ${WorldRules.bodyPerceptionLine(base)}"))
         val visibleLines = WorldRules.ambientPerceptionLines(base)
         assertTrue(
             "Perception includes visible things in distance bands: $visibleLines",
@@ -97,7 +99,7 @@ class ResidentPromptsTest {
         assertTrue(frame.totalTokens > 0)
         assertTrue(frame.budgetOverflows.isEmpty())
         for (forbidden in listOf(
-            "You are carrying:", "You feel strong and rested", "Nothing feels wrong",
+            "You feel strong and rested", "Nothing feels wrong",
             "What do you do?", "there is no user", "home",
         )) {
             assertFalse("Seed must not contain ambient/forbidden text \"$forbidden\": ${frame.text}", frame.text.contains(forbidden, ignoreCase = true))
@@ -113,7 +115,7 @@ class ResidentPromptsTest {
         assertTrue(native.text.endsWith("Choose a tool to use."))
         assertFalse(native.text.contains("How you act"))
         assertTrue(fuzzy.text.contains("How you act"))
-        assertTrue(fuzzy.text.contains("You can write: check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal, talk to, follow, give, accept talk, decline talk."))
+        assertTrue(fuzzy.text.contains("You can write: examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing, write journal, talk to, follow, give, accept talk, decline talk."))
         assertTrue(fuzzy.text.contains("On a journal turn, your whole reply is your journal entry, in plain words."))
         assertTrue(fuzzy.text.contains("If you write something that cannot be done here, nothing happens."))
         assertTrue("Fuzzy action layer is counted in layer tokens", fuzzy.layerTokens.containsKey("action"))
@@ -273,7 +275,7 @@ class ResidentPromptsTest {
         val body = BodyRuleConfig(eventMaxTurns = 2)
         val base = world(body = body).copy(slot = 10L)
         val history = listOf(
-            historyEntry(1L, "check_body", "FIRST_LINE_SHOULD_DROP"),
+            historyEntry(1L, "examine", "FIRST_LINE_SHOULD_DROP"),
             historyEntry(2L, "take", "SECOND_LINE_KEPT"),
             historyEntry(3L, "rest", "THIRD_LINE_KEPT"),
             historyEntry(4L, "eat", "FOURTH_LINE_KEPT"),

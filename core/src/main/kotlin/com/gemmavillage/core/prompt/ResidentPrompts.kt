@@ -112,7 +112,7 @@ object ResidentPrompts {
     const val ACTION_HEADER = "How you act"
     const val FUZZY_JOURNAL_LINE = "Write your journal entry in plain words in your reply."
     const val JOURNAL_RETRY_LINE = "Write your journal entry now."
-    const val FUZZY_VERBS_LINE = "check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing"
+    const val FUZZY_VERBS_LINE = "examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing"
     const val PERCEPTION_HEADER = "Perception"
     const val TALK_HEADER = "Talk"
 
@@ -384,7 +384,7 @@ object ResidentPrompts {
     private fun baseRuleLines(state: WorldState, format: ResidentActionFormat): List<String> {
         val rules = ArrayList<String>()
         rules += "Time passes because you act. Each action takes a while."
-        rules += "Checking your body, checking your pack, or examining something takes no time unless repeated back-to-back."
+        rules += "Examining something takes no time unless repeated back-to-back."
         val rainWord = state.config.phenomena.labelFor(com.gemmavillage.core.config.Phenomenon.RAIN)
             .replaceFirstChar { it.uppercase() }
         rules += "$rainWord makes walking and taking harder."

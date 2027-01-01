@@ -159,10 +159,10 @@ class Phase2BTest {
     }
 
     @Test
-    fun checkBodyAddendumSaysNotTiredAboveThresholdsAndSensationsBelow() {
+    fun bodyPerceptionSaysNotTiredAboveThresholdsAndSensationsBelow() {
         val state = world()
         val settled = state.copy(resident = state.resident.copy(energy = 100, hunger = 10, health = 90))
-        val body = act(settled, "check_body").resultText
+        val body = WorldRules.bodyPerceptionLine(settled)
         assertEquals("You feel fine.", body)
         assertEquals("I feel fine.", ResidentVoice.toFirstPerson(body))
         assertEquals(
@@ -171,7 +171,7 @@ class Phase2BTest {
         )
 
         val hungry = state.copy(resident = state.resident.copy(energy = 100, hunger = 30, health = 90))
-        val hungryBody = act(hungry, "check_body").resultText
+        val hungryBody = WorldRules.bodyPerceptionLine(hungry)
         assertTrue(hungryBody, hungryBody.contains("Your stomach feels hollow."))
         assertFalse(hungryBody.contains("You feel fine."))
         assertFalse("No not-tired addendum below threshold", hungryBody.contains("not tired"))

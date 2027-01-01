@@ -141,7 +141,7 @@ data class PromptConfig(
         const val DEFAULT_AUTONOMY_LINE = "You are autonomous. No one is giving you instructions or waiting for a reply."
 
         val ACTION_VERB_CATALOG: List<String> = listOf(
-            "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
+            "examine", "walk_to", "take", "eat", "combine",
             "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
             "talk_to", "follow", "give", "accept", "decline",
         )
@@ -150,7 +150,7 @@ data class PromptConfig(
         val DEFAULT_ACTION_VERBS: List<String> = ACTION_VERB_CATALOG
         val DEFAULT_JOURNAL_VERBS: List<String> = JOURNAL_VERB_CATALOG
 
-        const val CURRENT_VERB_SET_VERSION = 4
+        const val CURRENT_VERB_SET_VERSION = 5
         const val CURRENT_PROMPT_SECTION_VERSION = 1
 
         /** Action verbs added in Phase 2B; legacy saved defaults get these unless hidden. */
@@ -166,8 +166,6 @@ data class PromptConfig(
 
         /** Friendly words for verbs, used by the fuzzy text action layer. */
         val FUZZY_WORDS: Map<String, String> = mapOf(
-            "check_body" to "check body",
-            "check_pack" to "check pack",
             "examine" to "examine",
             "walk_to" to "walk",
             "take" to "take",

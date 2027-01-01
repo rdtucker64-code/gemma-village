@@ -21,7 +21,7 @@ object ReplayTrim {
     )
     private val RULE_PREFIXES = listOf(
         "your name is", "you are called", "you are named", "you're called", "you're named",
-        "time passes because you", "checking your body", "checking your pack", "effort uses energy",
+        "time passes because you", "examining something", "effort uses energy",
         "rest restores a little", "hunger grows while", "energy does not change here",
         "hunger stays fixed here", "calling the same verb", "writing the same verb",
         "other residents cannot read your journal", "you write in your journal when asked",

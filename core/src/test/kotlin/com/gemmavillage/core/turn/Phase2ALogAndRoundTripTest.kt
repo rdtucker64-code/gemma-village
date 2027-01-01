@@ -136,7 +136,7 @@ class Phase2ALogAndRoundTripTest {
         assertTrue(ResidentPrompts.buildCompressionFrame(state, emptyList()).text.endsWith("\n\nWhat do you keep from today?"))
 
         val script = listOf(
-            act("I check how I feel.", "check_body"),
+            act("I examine the bush.", "examine", mapOf("target" to "bush")),
             act("I take 2 berries.", "take", mapOf("target" to "berry bush", "count" to "2")),
             act("I walk to the moon.", "walk_to", mapOf("target" to "moon")),
             act("I rest.", "rest"),
@@ -324,7 +324,7 @@ class Phase2ALogAndRoundTripTest {
 
         val turnByTurn = log.substring(i3, i4)
         for (needle in listOf(
-            "ROUND 1 |", "action: check_body", "-> applied:", "Your stomach feels hollow.",
+            "ROUND 1 |", "action: examine", "-> applied:", "The bush has red berries on it.",
             "ROUND 2 |", "action: take", "You take from the bush. You add 2 nightberries to your pack.",
             "ROUND 3 |", "action: walk_to", "-> refused/not applied:", "You do not know that place.",
             "ROUND 4 |", "action: rest", "time advanced 30 min",
@@ -336,10 +336,10 @@ class Phase2ALogAndRoundTripTest {
         for (needle in listOf(
             "==== ROUND 1 ====", "Prompt sent (seed system frame):", PromptConfig.DEFAULT_ORDER_LINE,
             "Chain of thought: I see a nightberry bush at my feet.",
-            "Actual output: I check how I feel.",
-            "World-state change / action taken:", "Action taken: check_body", "Duration: ",
+            "Actual output: I examine the bush.",
+            "World-state change / action taken:", "Action taken: examine target=bush", "Duration: ",
             "Trigger sent: Nova, you are awake.",
-            "==== ROUND 2 ====", "Prompt sent (environment update):", "Result\nNova — your stomach feels hollow.",
+            "==== ROUND 2 ====", "Prompt sent (environment update):", "Result\nNova — the bush has red berries on it.",
             "==== ROUND 3 ====", "Result\nNova — you take from the bush. You add 2 nightberries to your pack.",
             "Action taken: rest", "Prompt sent (environment update):\nResult\nNova — you do not know that place.",
         )) assertTrue("verbose missing <<$needle>>\n$verbose", verbose.contains(needle))

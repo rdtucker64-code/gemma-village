@@ -128,10 +128,14 @@ class RefusalOfferTest {
         val otherSession = PersistentTestSession()
         otherSession.enqueue(ActionCall("rest", emptyMap()))
         val otherOffer = run(base, otherSession)
-        otherSession.enqueue(ActionCall("check_body", emptyMap()))
+        otherSession.enqueue(ActionCall("examine", mapOf("target" to "sky")))
         val other = run(otherOffer.state, otherSession)
         assertEquals(TurnPolicy.END_INFO_CALL, other.endReason)
-        assertEquals("Her check_body ran after declining the offer", "Your stomach feels hollow.", other.state.resident.pendingResult)
+        assertEquals(
+            "Her examine ran after declining the offer",
+            com.gemmavillage.core.world.ThingResolver.examineLine(otherOffer.state, "sky"),
+            other.state.resident.pendingResult,
+        )
         assertNull(other.state.resident.pendingOffer)
 
         // Offer expires on the next turn when that turn does not resolve it.
@@ -178,10 +182,14 @@ class RefusalOfferTest {
         val declineSession = PersistentTestSession()
         declineSession.enqueue(ActionCall("eat", mapOf("item" to "berries")))
         val declineOffer = run(base, declineSession)
-        declineSession.enqueue(ActionCall("check_body", emptyMap()))
+        declineSession.enqueue(ActionCall("examine", mapOf("target" to "sky")))
         val declined = run(declineOffer.state, declineSession)
         assertEquals(TurnPolicy.END_INFO_CALL, declined.endReason)
-        assertEquals("Her check_body ran after declining the offer", "Your stomach feels hollow.", declined.state.resident.pendingResult)
+        assertEquals(
+            "Her examine ran after declining the offer",
+            com.gemmavillage.core.world.ThingResolver.examineLine(declineOffer.state, "sky"),
+            declined.state.resident.pendingResult,
+        )
         assertEquals(0, CarryRules.carriedCount(declined.state, "berries"))
         assertNull(declined.state.resident.pendingOffer)
 
@@ -257,12 +265,16 @@ class RefusalOfferTest {
         val declineSession = PersistentTestSession()
         declineSession.enqueue(ActionCall("take", mapOf("target" to "bush")))
         val declineOffer = run(farState, declineSession)
-        declineSession.enqueue(ActionCall("check_pack", emptyMap()))
+        declineSession.enqueue(ActionCall("examine", mapOf("target" to "sky")))
         val declined = run(declineOffer.state, declineSession)
         assertEquals(TurnPolicy.END_INFO_CALL, declined.endReason)
         assertEquals(farState.resident.x, declined.state.resident.x)
         assertEquals(farState.resident.y, declined.state.resident.y)
-        assertEquals("You are carrying: nothing.", declined.state.resident.pendingResult)
+        assertEquals(
+            "Her examine ran after declining the offer",
+            com.gemmavillage.core.world.ThingResolver.examineLine(declineOffer.state, "sky"),
+            declined.state.resident.pendingResult,
+        )
         assertNull(declined.state.resident.pendingOffer)
 
         // Expiry leaves the resident in place.
@@ -312,12 +324,16 @@ class RefusalOfferTest {
         val declineSession = PersistentTestSession()
         declineSession.enqueue(ActionCall("examine", mapOf("target" to "fallen stick")))
         val declineOffer = run(farState, declineSession)
-        declineSession.enqueue(ActionCall("check_pack", emptyMap()))
+        declineSession.enqueue(ActionCall("examine", mapOf("target" to "sky")))
         val declined = run(declineOffer.state, declineSession)
         assertEquals(TurnPolicy.END_INFO_CALL, declined.endReason)
         assertEquals(farState.resident.x, declined.state.resident.x)
         assertEquals(farState.resident.y, declined.state.resident.y)
-        assertEquals("You are carrying: nothing.", declined.state.resident.pendingResult)
+        assertEquals(
+            "Her examine ran after declining the offer",
+            com.gemmavillage.core.world.ThingResolver.examineLine(declineOffer.state, "sky"),
+            declined.state.resident.pendingResult,
+        )
         assertNull(declined.state.resident.pendingOffer)
 
         // Expiry leaves the resident in place.
