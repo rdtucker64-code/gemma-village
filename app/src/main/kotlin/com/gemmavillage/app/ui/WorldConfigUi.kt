@@ -679,7 +679,7 @@ fun AdvancedPromptPanel(
         val nameLabel = if (residentName.isBlank()) {
             "Name · blank (no name line)"
         } else {
-            "Name · from Model parameters: $residentName"
+            "Name · from resident menu: $residentName"
         }
         PromptSectionEditor(
             label = nameLabel,
@@ -1253,6 +1253,7 @@ fun BodyParametersPanel(
     hungerEnabled: Boolean,
     enabled: Boolean,
     defaultsStatus: String?,
+    showSharedToggles: Boolean = true,
     onBodyChange: (BodyRuleConfig) -> Unit,
     onTogglesChange: (BodyRuleToggles) -> Unit,
     onSaveDefaults: () -> Unit,
@@ -1298,16 +1299,25 @@ fun BodyParametersPanel(
             CompactNumberField("Hunger gain per turn while awake", body.hungerPerTurn, enabled) { v -> update(body.copy(hungerPerTurn = v.coerceAtLeast(0))) }
             CompactNumberField("Hunger gain every N awake turns", body.hungerGainEveryTurns, enabled) { v -> update(body.copy(hungerGainEveryTurns = v.coerceAtLeast(1))) }
         }
-        CompactSwitchRow(
-            label = "${body.statName("energy", "Energy")} on",
-            checked = energyEnabled,
-            enabled = enabled,
-        ) { on -> onTogglesChange(BodyRuleToggles(energyEnabled = on, hungerEnabled = hungerEnabled)) }
-        CompactSwitchRow(
-            label = "${body.statName("hunger", "Hunger")} on",
-            checked = hungerEnabled,
-            enabled = enabled,
-        ) { on -> onTogglesChange(BodyRuleToggles(energyEnabled = energyEnabled, hungerEnabled = on)) }
+        if (showSharedToggles) {
+            CompactSwitchRow(
+                label = "${body.statName("energy", "Energy")} on",
+                checked = energyEnabled,
+                enabled = enabled,
+            ) { on -> onTogglesChange(BodyRuleToggles(energyEnabled = on, hungerEnabled = hungerEnabled)) }
+            CompactSwitchRow(
+                label = "${body.statName("hunger", "Hunger")} on",
+                checked = hungerEnabled,
+                enabled = enabled,
+            ) { on -> onTogglesChange(BodyRuleToggles(energyEnabled = energyEnabled, hungerEnabled = on)) }
+        } else {
+            Text(
+                "Shared world switches (${body.statName("energy", "Energy")} and ${body.statName("hunger", "Hunger")}): " +
+                    "${if (energyEnabled) "on" else "off"} / ${if (hungerEnabled) "on" else "off"}. Set once at world creation.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text("Effort costs per verb", style = MaterialTheme.typography.labelLarge)
         CompactFlow {
             CompactNumberField("Walk tiles per 1 energy", body.walkTilesPerEnergyUnit, enabled) { v -> update(body.copy(walkTilesPerEnergyUnit = v.coerceAtLeast(1))) }

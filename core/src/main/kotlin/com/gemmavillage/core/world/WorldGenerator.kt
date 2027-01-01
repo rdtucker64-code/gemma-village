@@ -441,4 +441,82 @@ object WorldGenerator {
 
         return nodes.sortedWith(compareBy({ it.kind.ordinal }, { it.id })) to placed
     }
+
+    /** Next free resident id, for example resident_3 after the two starting residents. */
+    fun nextResidentId(state: WorldState): String {
+        val used = state.allResidents().map { it.id }.toSet()
+        var n = 2
+        while ("resident_${n}" in used) n++
+        return "resident_$n"
+    }
+
+    /** Deterministic distinct name for a new resident when no name is given. */
+    fun nextResidentName(state: WorldState): String {
+        val used = state.allResidents().map { it.name.trim().lowercase() }.toSet()
+        val start = Random(state.seed xor 0x41444452L xor state.allResidents().size.toLong()).nextInt(RESIDENT_NAMES.size)
+        val ordered = RESIDENT_NAMES.drop(start) + RESIDENT_NAMES.take(start)
+        return ordered.firstOrNull { it.lowercase() !in used } ?: "Resident ${state.allResidents().size + 1}"
+    }
+
+    /** Nearest free walkable tile to the world home, so a new resident does not overlap others. */
+    private fun freeSpawnTile(state: WorldState): TilePos {
+        val map = map(state.seed)
+        val occupied = state.allResidents().map { it.pos }.toSet()
+        val start = state.home
+        val seen = HashSet<TilePos>()
+        val queue = ArrayDeque<TilePos>()
+        if (start.inBounds() && map.isWalkable(start.x, start.y)) {
+            seen += start
+            queue.add(start)
+        }
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            if (cur !in occupied) return cur
+            for ((dx, dy) in listOf(0 to 1, 1 to 0, -1 to 0, 0 to -1)) {
+                val nx = cur.x + dx
+                val ny = cur.y + dy
+                val next = TilePos(nx, ny)
+                if (!next.inBounds() || next in seen) continue
+                if (!map.isWalkable(nx, ny)) continue
+                seen += next
+                queue.add(next)
+            }
+        }
+        return start
+    }
+
+    /**
+     * Adds one resident with its own name, body, prompt sections, and preset. The resident is
+     * placed on a free walkable tile near the world home, with its own known tiles and fresh
+     * event pointer. The primary resident and shared world configuration stay unchanged.
+     */
+    fun addResident(
+        state: WorldState,
+        name: String? = null,
+        body: BodyRuleConfig = BodyRuleConfig(),
+        prompts: PromptConfig = PromptConfig(),
+        promptPresetId: String = "default",
+    ): WorldState {
+        val id = nextResidentId(state)
+        val spawn = freeSpawnTile(state)
+        val resolvedName = name?.trim().takeUnless { it.isNullOrEmpty() } ?: nextResidentName(state)
+        val cleanPrompts = prompts.normalized()
+        val resident = ResidentState(
+            id = id,
+            name = resolvedName,
+            x = spawn.x,
+            y = spawn.y,
+            energy = body.startEnergy.coerceIn(0, 100),
+            hunger = body.startHunger.coerceIn(0, 100),
+            health = body.startHealth.coerceIn(body.healthFloor, 100),
+            known = revealKnown(spawn.x, spawn.y, body.sightRadius, emptyList()),
+            eventsSeen = state.events.size,
+            body = body,
+            prompts = cleanPrompts,
+            promptPresetId = promptPresetId.ifBlank { "default" },
+            homeX = -1,
+            homeY = -1,
+        )
+        return state.copy(residents = state.residents + resident)
+    }
 }

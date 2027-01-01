@@ -1,6 +1,5 @@
 package com.gemmavillage.app.shelf
 
-import com.gemmavillage.core.bench.BenchRunResult
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -19,11 +18,10 @@ data class InstalledRecord(
 @Serializable
 data class ShelfPersisted(
     val installed: Map<String, InstalledRecord> = emptyMap(),
-    val benchRuns: List<BenchRunResult> = emptyList(),
     val wifiOnly: Boolean = true,
 )
 
-/** Small local JSON store for shelf records and bench results. No network, no upload. */
+/** Small local JSON store for shelf records. No network, no upload. */
 class ShelfStore(private val file: File) {
     private val json = Json {
         ignoreUnknownKeys = true

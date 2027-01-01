@@ -30,7 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
@@ -57,8 +56,6 @@ import com.gemmavillage.app.shelf.EntryStatus
 import com.gemmavillage.app.shelf.ShelfEntryUi
 import com.gemmavillage.app.shelf.ShelfRepository
 import com.gemmavillage.app.shelf.ShelfUiState
-import com.gemmavillage.core.bench.ActionFormat
-import com.gemmavillage.core.bench.BenchRunResult
 import com.gemmavillage.core.model.ModelCatalog
 import com.gemmavillage.core.model.ModelEntry
 import com.gemmavillage.core.model.ModelVariant
@@ -88,8 +85,6 @@ fun GemmaVillageTheme(content: @Composable () -> Unit) {
 fun GemmaVillageRoot(container: AppContainer) {
     val shelfState by container.shelf.state.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var testMode by rememberSaveable { mutableStateOf(false) }
-    val effectiveTestMode = testMode && container.testWorld != null
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -100,7 +95,7 @@ fun GemmaVillageRoot(container: AppContainer) {
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "Model shelf · bench · Phase 1 slice",
+                    "Model shelf · sandbox world",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -110,15 +105,13 @@ fun GemmaVillageRoot(container: AppContainer) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 TabButton("Shelf", tab == 0, { tab = 0 }, Modifier.weight(1f))
-                TabButton("Bench", tab == 1, { tab = 1 }, Modifier.weight(1f))
-                TabButton("World", tab == 2, { tab = 2 }, Modifier.weight(1f))
-                TabButton("Observer", tab == 3, { tab = 3 }, Modifier.weight(1f))
+                TabButton("World", tab == 1, { tab = 1 }, Modifier.weight(1f))
+                TabButton("Observer", tab == 2, { tab = 2 }, Modifier.weight(1f))
             }
             when (tab) {
                 0 -> ShelfScreen(container, shelfState)
-                1 -> BenchScreen(container, shelfState)
-                2 -> WorldScreen(container, container.coordinatorFor(effectiveTestMode), effectiveTestMode) { testMode = it }
-                else -> ObserverScreen(container, container.coordinatorFor(effectiveTestMode), effectiveTestMode) { testMode = it }
+                1 -> WorldScreen(container, container.sandboxWorld)
+                else -> ObserverScreen(container, container.sandboxWorld)
             }
         }
     }
@@ -140,21 +133,6 @@ private fun TabButton(label: String, selected: Boolean, onClick: () -> Unit, mod
         Button(onClick = onClick, modifier = modifier, contentPadding = padding) { text() }
     } else {
         OutlinedButton(onClick = onClick, modifier = modifier, contentPadding = padding) { text() }
-    }
-}
-
-@Composable
-private fun FormatButton(
-    label: String,
-    value: String,
-    selected: String,
-    enabled: Boolean,
-    onSelect: (String) -> Unit,
-) {
-    if (selected == value) {
-        Button(onClick = { onSelect(value) }, enabled = enabled) { Text(label) }
-    } else {
-        OutlinedButton(onClick = { onSelect(value) }, enabled = enabled) { Text(label) }
     }
 }
 
@@ -215,8 +193,8 @@ private fun ShelfScreen(container: AppContainer, state: ShelfUiState) {
         }
         item {
             Text(
-                "The 64×64 playable slice is on the World tab. Download the baseline model " +
-                    "(Gemma 4 E2B IT — Abliterated) first; downloads, hashes, and the bench stay on this phone.",
+                "The 64×64 sandbox slice is on the World tab. Download the baseline model " +
+                    "(Gemma 4 E2B IT — Abliterated) first; downloads and hashes stay on this phone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -339,258 +317,6 @@ private fun variantColor(variant: ModelVariant): Color = when (variant) {
     ModelVariant.OFFICIAL -> Color(0xFF2E6B4F)
     ModelVariant.ABLITERATED -> Color(0xFF6A3D9A)
     ModelVariant.OTHER -> Color(0xFF2B5C8A)
-}
-
-// ---------------------------------------------------------------------------------------------
-// Bench
-// ---------------------------------------------------------------------------------------------
-
-@Composable
-private fun BenchScreen(container: AppContainer, state: ShelfUiState) {
-    val installed = state.entries.filter { it.status == EntryStatus.INSTALLED }
-    var demo by rememberSaveable { mutableStateOf(false) }
-    val demoActive = BuildConfig.DEBUG && demo
-    val candidates: List<ModelEntry> = if (demoActive) {
-        state.entries.map { it.entry }
-    } else {
-        installed.map { it.entry }
-    }
-
-    var selectedId by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(candidates) {
-        if (candidates.none { it.id == selectedId }) selectedId = candidates.firstOrNull()?.id ?: ""
-    }
-    val selected = candidates.firstOrNull { it.id == selectedId }
-
-    var backendName by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(selected?.id) {
-        if (selected != null && selected.backends.none { it.name == backendName }) {
-            backendName = selected.backends.first().name
-        }
-    }
-    val backend = selected?.backends?.firstOrNull { it.name == backendName } ?: selected?.backends?.firstOrNull()
-
-    var formatChoice by rememberSaveable { mutableStateOf("BOTH") }
-    var showPicker by remember { mutableStateOf(false) }
-    var running by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Action-format bench", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "42 fixed cases. Native runs with manual tool execution; text runs use one \"verb key=value\" line. " +
-                            "Each case starts a fresh conversation. Results stay on this phone.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    if (BuildConfig.DEBUG) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(checked = demo, onCheckedChange = { demo = it; error = null }, enabled = !running)
-                            Text("  Demo with fake model (debug only)", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    if (candidates.isEmpty()) {
-                        Text(
-                            "No model is installed. Download one on the Model Shelf tab" +
-                                (if (BuildConfig.DEBUG) ", or turn on the debug demo." else "."),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { showPicker = true },
-                        enabled = candidates.isNotEmpty() && !running,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Model: ${selected?.displayName ?: "none selected"}")
-                    }
-                    if (selected != null && backend != null) {
-                        Text("Backend", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (option in selected.backends) {
-                                if (option == backend) {
-                                    Button(onClick = { backendName = option.name }, enabled = !running) { Text(option.label) }
-                                } else {
-                                    OutlinedButton(onClick = { backendName = option.name }, enabled = !running) { Text(option.label) }
-                                }
-                            }
-                        }
-                        Text("Action format", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FormatButton("Both", "BOTH", formatChoice, !running) { formatChoice = it }
-                            FormatButton("Native", "NATIVE", formatChoice, !running) { formatChoice = it }
-                            FormatButton("Text", "TEXT", formatChoice, !running) { formatChoice = it }
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            val model = selected ?: return@Button
-                            val chosenBackend = backend ?: return@Button
-                            running = true
-                            error = null
-                            progress = "Starting…"
-                            val formats = when (formatChoice) {
-                                "NATIVE" -> listOf(ActionFormat.NATIVE_TOOL_CALLS)
-                                "TEXT" -> listOf(ActionFormat.TEXT_LINES)
-                                else -> listOf(ActionFormat.NATIVE_TOOL_CALLS, ActionFormat.TEXT_LINES)
-                            }
-                            val file = if (demoActive) null else container.shelf.installedFile(model.id)
-                            scope.launch {
-                                try {
-                                    val results = withContext(Dispatchers.IO) {
-                                        container.bench.run(model, chosenBackend, formats, demoActive, file) { message ->
-                                            mainHandler.post { progress = message }
-                                        }
-                                    }
-                                    progress = "Done. ${results.size} result(s) saved on this phone."
-                                } catch (t: Throwable) {
-                                    error = "Bench failed: ${t.message ?: t.javaClass.simpleName}"
-                                    progress = ""
-                                } finally {
-                                    running = false
-                                }
-                            }
-                        },
-                        enabled = !running && selected != null && backend != null,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(if (running) "Running…" else "Run bench")
-                    }
-                    if (progress.isNotBlank()) {
-                        if (running) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text(progress, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    error?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-                    if (demoActive) {
-                        Text(
-                            "Demo uses the fake model. Memory, battery temperature, and thermal status still come from this phone, " +
-                                "but they do not reflect real model work.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        val shown = state.benchRuns
-        if (shown.isNotEmpty()) {
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Bench results (${shown.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { container.shelf.clearBenchRuns() }, enabled = !running) { Text("Clear") }
-                }
-            }
-            items(shown) { result -> BenchResultCard(result) }
-        } else {
-            item {
-                Text(
-                    "No bench results yet. Download and install a model, or use the debug demo.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-
-    if (showPicker) {
-        AlertDialog(
-            onDismissRequest = { showPicker = false },
-            title = { Text("Choose model") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    for (candidate in candidates) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    selectedId = candidate.id
-                                    showPicker = false
-                                }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = candidate.id == selectedId,
-                                onClick = {
-                                    selectedId = candidate.id
-                                    showPicker = false
-                                },
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(candidate.displayName, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    "${candidate.family.label} · ${candidate.variant.label} · ${formatBytes(candidate.sizeBytes)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showPicker = false }) { Text("Close") } },
-        )
-    }
-}
-
-@Composable
-private fun BenchResultCard(result: BenchRunResult) {
-    val entry = ModelCatalog.byId(result.modelId)
-    val formatLabel = ActionFormat.entries.firstOrNull { it.name == result.format }?.label ?: result.format
-    val percent = String.format(Locale.US, "%.1f%%", result.validRate * 100.0)
-    val tokenText = result.decodeTokensPerSecondAvg?.let { String.format(Locale.US, " · Decode %.1f tok/s", it) } ?: ""
-    val loadText = result.loadTimeMs?.let { " · Load $it ms" } ?: ""
-    val memory = result.peakMemoryKb?.let { formatBytes(it.toLong() * 1024L) } ?: "n/a"
-    val battery = result.batteryTempC?.let { String.format(Locale.US, "%.1f°C", it) } ?: "n/a"
-
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(entry?.displayName ?: result.modelId, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                "${result.family} · ${result.variant} · $formatLabel · backend ${result.backend}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "Valid first actions: ${result.firstTryValid} / ${result.total} ($percent)",
-                fontWeight = FontWeight.Medium,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                "Wrong tool ${result.wrongTool} · Wrong args/target ${result.wrongArgument} · Parse failures ${result.parseFailures} · " +
-                    "No action ${result.noAction} · Invalid calls ${result.invalidCalls} · Model errors ${result.modelErrors}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                "Avg turn ${result.averageTurnMs} ms · p95 ${result.p95TurnMs} ms$loadText$tokenText",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                "Peak memory $memory · Battery $battery · Thermal ${result.thermalStatus ?: "n/a"}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (result.notes.isNotBlank()) {
-                Text(result.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------------------------

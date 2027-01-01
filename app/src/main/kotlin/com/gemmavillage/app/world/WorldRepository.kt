@@ -35,13 +35,12 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * One repository serves one database file and one world kind. The living world repository and
- * the debug test world repository use different files and cannot write each other's rows.
- * The fast clock is refused here for living worlds, on top of the core clock guard.
+ * One repository serves the single sandbox world database. Every app world is a sandbox world
+ * with the fast clock; there is no living-world database path.
  */
 class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
     private val helper = WorldDb(context, fileName)
-    val worldId: String = if (kind == WorldKind.LIVING) "village" else "test_village"
+    val worldId: String = "test_village"
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -51,10 +50,7 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         }
     }
 
-    /**
-     * Creates this repository's world. The living world is created once and never overwritten;
-     * only the test world can be recreated. The fast clock is refused for living worlds.
-     */
+    /** Creates the sandbox world. World parameters are set once through the coordinator. */
     fun createWorld(
         seed: Long,
         model: ModelEntry,
@@ -73,10 +69,6 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
         promptPresetId: String = "default",
         secondPromptPresetId: String = "default",
     ): WorldRecord {
-        if (kind == WorldKind.LIVING) {
-            require(speed == WorldSpeed.NORMAL) { "Living worlds use the normal 15-minute turn clock." }
-            check(!exists()) { "The living world already exists and cannot be overwritten." }
-        }
         require(WorldClock.isValidReplyDelayMs(replyDelayMs)) {
             "Reply delay must be ${WorldClock.MIN_REPLY_DELAY_MS}-${WorldClock.MAX_REPLY_DELAY_MS} ms in ${WorldClock.REPLY_DELAY_STEP_MS} ms steps."
         }
@@ -185,9 +177,6 @@ class WorldRepository(context: Context, val kind: WorldKind, fileName: String) {
     }
 
     fun setSpeed(speed: WorldSpeed) {
-        if (kind == WorldKind.LIVING) {
-            require(speed == WorldSpeed.NORMAL) { "The fast clock is only allowed in test worlds." }
-        }
         helper.writableDatabase.update("world_meta", ContentValues().apply { put("speed", speed.name) }, "id = ?", arrayOf(worldId))
     }
 

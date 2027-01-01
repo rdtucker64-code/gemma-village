@@ -5,7 +5,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.StatFs
-import com.gemmavillage.core.bench.BenchRunResult
 import com.gemmavillage.core.download.DownloadControl
 import com.gemmavillage.core.download.DownloadOutcome
 import com.gemmavillage.core.download.ModelDownloader
@@ -49,11 +48,10 @@ data class ShelfUiState(
     val entries: List<ShelfEntryUi> = emptyList(),
     val freeBytes: Long = 0L,
     val wifiOnly: Boolean = true,
-    val benchRuns: List<BenchRunResult> = emptyList(),
 )
 
 /**
- * Owns the on-disk shelf: downloads, resume, import, delete, verify, and local bench records.
+ * Owns the on-disk shelf: downloads, resume, import, delete, and verify.
  * Every catalog entry, official, abliterated, or non-Gemma, goes through the same code here.
  */
 class ShelfRepository(
@@ -69,7 +67,6 @@ class ShelfRepository(
     private val lastPublishedBytes = ConcurrentHashMap<String, Long>()
     private val entryStates = ConcurrentHashMap<String, ShelfEntryUi>()
     private val installedRecords = ConcurrentHashMap<String, InstalledRecord>()
-    private val benchRuns = CopyOnWriteArrayList<BenchRunResult>()
 
     @Volatile
     private var wifiOnly: Boolean = true
@@ -81,7 +78,6 @@ class ShelfRepository(
         if (!modelsDir.exists()) modelsDir.mkdirs()
         val saved = store.load()
         installedRecords.putAll(saved.installed)
-        benchRuns.addAll(saved.benchRuns)
         wifiOnly = saved.wifiOnly
         scanDisk()
         publish()
@@ -386,19 +382,6 @@ class ShelfRepository(
         publish()
     }
 
-    fun recordBenchRuns(runs: List<BenchRunResult>) {
-        if (runs.isEmpty()) return
-        benchRuns.addAll(0, runs)
-        persist()
-        publish()
-    }
-
-    fun clearBenchRuns() {
-        benchRuns.clear()
-        persist()
-        publish()
-    }
-
     private fun defaultState(entry: ModelEntry): ShelfEntryUi = if (entry.importOnly) {
         ShelfEntryUi(
             entry = entry,
@@ -453,7 +436,6 @@ class ShelfRepository(
             },
             freeBytes = freeBytes(),
             wifiOnly = wifiOnly,
-            benchRuns = benchRuns.sortedByDescending { it.startedAtEpochMs },
         )
     }
 
@@ -461,7 +443,6 @@ class ShelfRepository(
         store.save(
             ShelfPersisted(
                 installed = installedRecords.toMap(),
-                benchRuns = benchRuns.toList(),
                 wifiOnly = wifiOnly,
             ),
         )

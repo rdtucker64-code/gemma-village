@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -21,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,7 +55,6 @@ import com.gemmavillage.app.world.TurnRecord
 import com.gemmavillage.app.world.WorldCoordinator
 import com.gemmavillage.app.world.WorldUiState
 import com.gemmavillage.core.config.BodyRuleConfig
-import com.gemmavillage.core.config.BodyRuleToggles
 import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.PromptPreset
 import com.gemmavillage.core.config.PromptPresets
@@ -111,8 +110,6 @@ private data class PromptPreviewData(
 fun WorldScreen(
     container: AppContainer,
     coordinator: WorldCoordinator,
-    testMode: Boolean,
-    onTestModeChange: (Boolean) -> Unit,
 ) {
     val ui by coordinator.ui.collectAsState()
     val shelfState by container.shelf.state.collectAsState()
@@ -124,10 +121,7 @@ fun WorldScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (container.testWorld != null) {
-            item { TestWorldSwitch(testMode, onTestModeChange) }
-        }
-        item { WorldSetupCard(coordinator, ui, testMode, installedModels) }
+        item { WorldSetupCard(coordinator, ui, installedModels) }
         ui.error?.let { message -> item { MessageCard(message, isError = true) } }
         ui.notice?.let { message -> item { MessageCard(message, isError = false) } }
         val rec = ui.record
@@ -145,31 +139,9 @@ fun WorldScreen(
 }
 
 @Composable
-private fun TestWorldSwitch(testMode: Boolean, onChange: (Boolean) -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Debug: test world", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Separate database (village_test.db). Uses the reply pacing slider (default 5 s). It cannot touch the living world.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(checked = testMode, onCheckedChange = onChange)
-        }
-    }
-}
-
-@Composable
 private fun WorldSetupCard(
     coordinator: WorldCoordinator,
     ui: WorldUiState,
-    testMode: Boolean,
     installed: List<ModelEntry>,
 ) {
     var seedText by rememberSaveable { mutableStateOf("1") }
@@ -223,17 +195,10 @@ private fun WorldSetupCard(
     var primaryPresetId by rememberSaveable { mutableStateOf("default") }
     var secondPresetId by rememberSaveable { mutableStateOf("default") }
     var editingResidentId by rememberSaveable { mutableStateOf("resident_1") }
-    var nameMode by rememberSaveable { mutableStateOf("RANDOM") }
-    var customName by rememberSaveable { mutableStateOf("") }
     var modelExpanded by rememberSaveable { mutableStateOf(true) }
     var promptExpanded by rememberSaveable { mutableStateOf(false) }
     var worldExpanded by rememberSaveable { mutableStateOf(false) }
     var bodyExpanded by rememberSaveable { mutableStateOf(false) }
-    val resolvedResidentName: String? = when (nameMode) {
-        "BLANK" -> ""
-        "CUSTOM" -> customName.trim()
-        else -> null
-    }
 
     val modelContext = selected?.contextTokens ?: ModelRunSettings.DEFAULT_CONTEXT_TOKENS
     val minContext = ModelRunSettings.MIN_CONTEXT_TOKENS
@@ -274,7 +239,7 @@ private fun WorldSetupCard(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                if (testMode) "Debug test world" else "Living world",
+                "Sandbox world",
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleMedium,
             )
@@ -283,7 +248,7 @@ private fun WorldSetupCard(
                     "Reply pacing: ${replyDelayNow} s delay after each reply ends (real time only; advances no in-world time).",
                 style = MaterialTheme.typography.bodySmall,
             )
-            val canCreate = (!ui.hasWorld || testMode) && installed.isNotEmpty()
+            val canCreate = !ui.hasWorld && installed.isNotEmpty()
             Text("Action format (locked at world creation)", style = MaterialTheme.typography.labelLarge)
             OptionButtons(
                 options = ResidentActionFormat.entries.map { it.name to it.label },
@@ -328,7 +293,7 @@ private fun WorldSetupCard(
             }
             CreationSection(
                 title = "Model parameters",
-                subtitle = "Sampler, context, thinking budget, output budgets, reply pacing, seed, resident name",
+                subtitle = "Sampler, context, thinking budget, output budgets, reply pacing, seed",
                 expanded = modelExpanded,
                 enabled = canCreate,
                 onToggle = { modelExpanded = !modelExpanded },
@@ -434,7 +399,7 @@ private fun WorldSetupCard(
             ) { raw -> replyDelaySeconds = raw.roundToInt().coerceIn(minReplyDelay, maxReplyDelay) }
             Text(
                 "The next prompt waits this many real seconds after Gemma finishes a reply. It advances no in-world time. " +
-                    "The value locks when the world is created. Applies to living and test worlds.",
+                    "The value locks when the sandbox world is created.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -446,28 +411,8 @@ private fun WorldSetupCard(
                 enabled = canCreate,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text("Resident name (locked at world creation)", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((mode, label) in listOf("RANDOM" to "Random", "CUSTOM" to "User-filled", "BLANK" to "Blank")) {
-                    if (nameMode == mode) {
-                        Button(onClick = { nameMode = mode }, enabled = canCreate) { Text(label) }
-                    } else {
-                        OutlinedButton(onClick = { nameMode = mode }, enabled = canCreate) { Text(label) }
-                    }
-                }
-            }
-            if (nameMode == "CUSTOM") {
-                OutlinedTextField(
-                    value = customName,
-                    onValueChange = { customName = it.take(40) },
-                    label = { Text("Resident name") },
-                    singleLine = true,
-                    enabled = canCreate,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
             Text(
-                "Random uses the seed name. Blank stores no recorded name; the Name-addressed voice then falls back to second person.",
+                "Resident names are edited in the resident menu on the Observer tab.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -482,10 +427,8 @@ private fun WorldSetupCard(
                     journalOutput = TurnPolicy.MAX_OUTPUT_TOKENS_JOURNAL
                     replyDelaySeconds = (WorldClock.DEFAULT_REPLY_DELAY_MS / WorldClock.REPLY_DELAY_STEP_MS).toInt()
                     seedText = "1"
-                    nameMode = "RANDOM"
-                    customName = ""
                 },
-                enabled = true,
+                enabled = canCreate,
             ) { Text("Reset model parameters to defaults") }
             }
             }
@@ -493,13 +436,14 @@ private fun WorldSetupCard(
                 title = "Prompt builder",
                 subtitle = "Editable prompt text, tools visible/hidden, offered verbs, save as new default",
                 expanded = promptExpanded,
+                enabled = canCreate,
                 onToggle = { promptExpanded = !promptExpanded },
             ) {
                 // Live preview = exact runtime assembled seed prompt for the current creation values.
                 val primaryPromptsSelected = editingResidentId == "resident_1"
                 val promptPreview = remember(
                     seedText, worldConfig, bodyConfig, secondPromptConfig, secondBodyConfig,
-                    resolvedResidentName, actionFormat, updateVoice, promptConfig,
+                    actionFormat, updateVoice, promptConfig,
                     primaryPresetId, secondPresetId, editingResidentId,
                 ) {
                     runCatching {
@@ -510,7 +454,7 @@ private fun WorldSetupCard(
                             seed,
                             worldConfig.withPrompts(promptConfig),
                             bodyConfig,
-                            resolvedResidentName,
+                            residentName = null,
                             secondPrompts = secondPromptConfig,
                             secondBody = secondBodyConfig,
                             promptPresetId = primaryPresetId,
@@ -530,7 +474,7 @@ private fun WorldSetupCard(
                     }.getOrNull()
                 }
                 val promptData = promptPreview ?: PromptPreviewData(
-                    residentName = resolvedResidentName.orEmpty().trim(),
+                    residentName = "",
                     sectionDefaults = PromptSectionDefaults("", "", "", "", "", ""),
                     assembledPrompt = "",
                 )
@@ -643,6 +587,7 @@ private fun WorldSetupCard(
                 title = "Body parameters",
                 subtitle = "Stat names, starting values, rates, costs, thresholds, sensation/refusal text, recovery, save as my defaults",
                 expanded = bodyExpanded,
+                enabled = canCreate,
                 onToggle = { bodyExpanded = !bodyExpanded },
             ) {
                 val primaryBodySelected = editingResidentId == "resident_1"
@@ -702,7 +647,7 @@ private fun WorldSetupCard(
                                     updateVoice,
                                     worldConfig.withPrompts(promptConfig),
                                     bodyConfig,
-                                    resolvedResidentName,
+                                    residentName = null,
                                     secondPrompts = secondPromptConfig,
                                     secondBody = secondBodyConfig,
                                     promptPresetId = primaryPresetId,
@@ -715,13 +660,7 @@ private fun WorldSetupCard(
                 enabled = canCreate && selected != null && backend != null && seedText.toLongOrNull() != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    when {
-                        testMode && ui.hasWorld -> "Recreate test world (test database only)"
-                        testMode -> "Create test world"
-                        else -> "Create living world"
-                    },
-                )
+                Text(if (ui.hasWorld) "World params are set once" else "Create sandbox world")
             }
             val rec = ui.record
             if (rec != null) {
@@ -1071,12 +1010,14 @@ private enum class ObserverAction(val label: String) {
     RESUME("Resume"),
 }
 
+/** Chronological observer turn list: new turns append below, never prepend above the reader. */
+internal fun observerVisibleTurns(turns: List<TurnRecord>, selectedResidentId: String?): List<TurnRecord> =
+    selectedResidentId?.let { id -> turns.filter { it.residentId == id } } ?: turns
+
 @Composable
 fun ObserverScreen(
     container: AppContainer,
     coordinator: WorldCoordinator,
-    testMode: Boolean,
-    onTestModeChange: (Boolean) -> Unit,
 ) {
     val ui by coordinator.ui.collectAsState()
     val context = LocalContext.current
@@ -1085,15 +1026,17 @@ fun ObserverScreen(
     var reason by remember { mutableStateOf("") }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var backupMessage by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val visibleTurns = remember(ui.turns, ui.selectedResidentId) {
+        observerVisibleTurns(ui.turns, ui.selectedResidentId)
+    }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (container.testWorld != null) {
-            item { TestWorldSwitch(testMode, onTestModeChange) }
-        }
         item { ObserverControlsCard(ui) { action -> pending = action; reason = "" } }
         item {
             OutlinedButton(
@@ -1212,10 +1155,12 @@ fun ObserverScreen(
                     actionFormat = ResidentActionFormat.fromStored(rec.meta.actionFormat),
                     updateVoice = ResidentUpdateVoice.fromStored(rec.meta.updateVoice),
                     activeTurn = ui.activeTurnId != null,
-                    onSave = { id, prompts, presetId, body ->
-                        coordinator.updateResidentConfig(id, prompts, presetId, body)
+                    onSave = { id, name, prompts, presetId, body ->
+                        coordinator.updateResidentConfig(id, prompts, presetId, body, name = name)
                     },
-                    onToggleChange = { toggles -> coordinator.updateBodyToggles(toggles) },
+                    onAddResident = { name, prompts, presetId, body ->
+                        coordinator.addResident(name, prompts, presetId, body)
+                    },
                 )
             }
             item { WatchSummaryCard(rec, ui) }
@@ -1224,16 +1169,18 @@ fun ObserverScreen(
             item { DialogCard(rec.state.dialogue, rec.state) }
             item {
                 Text(
-                    "Turn records (observer only): chain of thought, tool call, and world result per round.",
+                    "Turn records (observer only): chain of thought, tool call, and world result per round. " +
+                        "New turns append below; reading position stays.",
                     fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
-            val visibleTurns = ui.selectedResidentId?.let { id -> ui.turns.filter { it.residentId == id } } ?: ui.turns
             if (visibleTurns.isEmpty()) {
                 item { SectionCard("Turns", listOf("(none yet)")) }
             } else {
-                items(visibleTurns.reversed()) { turn -> TurnCard(turn, rec.state) }
+                // Chronological append below with stable keys keeps existing items in place, so a new
+                // turn never shifts or jumps the observer's reading position.
+                items(visibleTurns, key = { it.turnId }) { turn -> TurnCard(turn, rec.state) }
             }
             item { InterventionsCard(ui.interventions) }
             item {
@@ -1356,8 +1303,8 @@ private fun ResidentEditSelector(
             }
         }
         Text(
-            "Each resident has its own prompt sections, section toggles, prompt preset, and body parameters. " +
-                "World settings and the Energy/Hunger on/off switches are shared.",
+            "Each resident has its own name, prompt sections, section toggles, prompt preset, and body parameters. " +
+                "Shared world parameters and the Energy/Hunger on/off switches are set once at world creation.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1371,11 +1318,12 @@ private fun ResidentSettingsCard(
     actionFormat: ResidentActionFormat,
     updateVoice: ResidentUpdateVoice,
     activeTurn: Boolean,
-    onSave: (String, PromptConfig, String, BodyRuleConfig) -> Unit,
-    onToggleChange: (BodyRuleToggles) -> Unit,
+    onSave: (String, String, PromptConfig, String, BodyRuleConfig) -> Unit,
+    onAddResident: (String, PromptConfig, String, BodyRuleConfig) -> Unit,
 ) {
     val context = LocalContext.current
     var expanded by rememberSaveable(state.worldId) { mutableStateOf(false) }
+    var adding by rememberSaveable(state.worldId) { mutableStateOf(false) }
     var editingId by rememberSaveable(state.worldId) {
         mutableStateOf(selectedResidentId ?: state.resident.id)
     }
@@ -1383,6 +1331,7 @@ private fun ResidentSettingsCard(
         if (selectedResidentId != null && state.residentById(selectedResidentId) != null) editingId = selectedResidentId
     }
     val resident = state.residentById(editingId) ?: state.resident
+    var residentName by remember(resident.id, resident.name) { mutableStateOf(resident.name) }
     var prompts by remember(resident.id, resident.prompts) { mutableStateOf(resident.prompts.normalized()) }
     var presetId by remember(resident.id, resident.promptPresetId) {
         mutableStateOf(resident.promptPresetId.ifBlank { "default" })
@@ -1390,7 +1339,8 @@ private fun ResidentSettingsCard(
     var body by remember(resident.id, resident.body) { mutableStateOf(resident.body) }
     var promptStatus by remember { mutableStateOf<String?>(null) }
     var bodyStatus by remember { mutableStateOf<String?>(null) }
-    val dirty = prompts.normalized() != resident.prompts.normalized() ||
+    val dirty = residentName.trim() != resident.name.trim() ||
+        prompts.normalized() != resident.prompts.normalized() ||
         presetId != resident.promptPresetId ||
         body != resident.body
     val presetSummary = state.allResidents().joinToString(" · ") { r ->
@@ -1405,17 +1355,45 @@ private fun ResidentSettingsCard(
     ) {
         ResidentEditSelector(
             selectedId = resident.id,
-            labels = state.allResidents().map { it.id to "${it.name} (${it.id})" },
+            labels = state.allResidents().map { it.id to "${it.name.ifBlank { it.id }} (${it.id})" },
             onSelect = {
                 editingId = it
                 promptStatus = null
                 bodyStatus = null
             },
         )
+        OutlinedTextField(
+            value = residentName,
+            onValueChange = { residentName = it.take(40) },
+            label = { Text("Resident name") },
+            singleLine = true,
+            enabled = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "Each resident has its own name, body, and prompt builder. Shared world parameters are set once at world creation.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = { adding = !adding },
+            enabled = true,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (adding) "Close add resident" else "+ Add resident") }
+        if (adding) {
+            AddResidentBuilder(
+                state = state,
+                actionFormat = actionFormat,
+                updateVoice = updateVoice,
+                activeTurn = activeTurn,
+                onAddResident = onAddResident,
+            )
+        }
+        val displayName = residentName.trim().ifBlank { resident.id }
         Button(
             onClick = {
-                onSave(resident.id, prompts.normalized(), presetId, body)
-                promptStatus = "Saved ${resident.name}'s prompt and body settings."
+                onSave(resident.id, residentName.trim(), prompts.normalized(), presetId, body)
+                promptStatus = "Saved $displayName's name, prompt, and body settings."
                 bodyStatus = null
             },
             enabled = dirty && !activeTurn,
@@ -1423,9 +1401,9 @@ private fun ResidentSettingsCard(
         ) {
             Text(
                 when {
-                    !dirty -> "All ${resident.name} settings saved"
-                    activeTurn -> "Wait for the current round to save ${resident.name}'s settings"
-                    else -> "Save ${resident.name}'s prompt and body settings"
+                    !dirty -> "All $displayName settings saved"
+                    activeTurn -> "Wait for the current round to save $displayName's settings"
+                    else -> "Save $displayName's name, prompt, and body settings"
                 },
             )
         }
@@ -1434,16 +1412,17 @@ private fun ResidentSettingsCard(
                 if (activeTurn) {
                     "A round is running. Your edits stay on screen. Save them after the round ends so the turn does not overwrite them."
                 } else {
-                    "Unsaved changes for ${resident.name}. Changes stay in this draft until you press save."
+                    "Unsaved changes for $displayName. Changes stay in this draft until you press save."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (activeTurn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
         }
-        val draftState = remember(state, resident.id, prompts, presetId, body) {
+        val draftState = remember(state, resident.id, residentName, prompts, presetId, body) {
             val base = state.perspective(resident.id)
             base.copy(
                 resident = base.resident.copy(
+                    name = residentName.trim(),
                     prompts = prompts.normalized(),
                     promptPresetId = presetId,
                     body = body,
@@ -1461,7 +1440,7 @@ private fun ResidentSettingsCard(
                 )
             }.getOrNull()
         } ?: PromptPreviewData(
-            residentName = resident.name.trim(),
+            residentName = residentName.trim(),
             sectionDefaults = PromptSectionDefaults("", "", "", "", "", ""),
             assembledPrompt = "",
         )
@@ -1481,7 +1460,7 @@ private fun ResidentSettingsCard(
             onApplyPreset = { preset: PromptPreset ->
                 prompts = prompts.withPreset(preset).normalized()
                 presetId = preset.id
-                promptStatus = "Applied preset ${preset.label} to ${resident.name}. Press save to apply it."
+                promptStatus = "Applied preset ${preset.label} to $displayName. Press save to apply it."
             },
             onSaveDefault = {
                 PromptDefaultsStore.save(context, prompts)
@@ -1490,7 +1469,7 @@ private fun ResidentSettingsCard(
             onResetFactory = {
                 prompts = PromptConfig()
                 presetId = "default"
-                promptStatus = "Reset ${resident.name}'s prompt fields to factory defaults. Press save to apply."
+                promptStatus = "Reset $displayName's prompt fields to factory defaults. Press save to apply."
             },
         )
         BodyParametersPanel(
@@ -1499,24 +1478,151 @@ private fun ResidentSettingsCard(
             hungerEnabled = state.config.body.hungerEnabled,
             enabled = true,
             defaultsStatus = bodyStatus,
+            showSharedToggles = false,
             onBodyChange = {
                 body = it
                 bodyStatus = null
             },
-            onTogglesChange = onToggleChange,
+            onTogglesChange = {},
             onSaveDefaults = {
                 BodyDefaultsStore.save(context, body)
-                bodyStatus = "Saved ${resident.name}'s body parameters as a default for new worlds."
+                bodyStatus = "Saved $displayName's body parameters as a default for new residents."
             },
             onResetDefaults = {
                 body = BodyDefaultsStore.load(context)
-                bodyStatus = "Loaded saved body defaults for ${resident.name}. Press save to apply."
+                bodyStatus = "Loaded saved body defaults for $displayName. Press save to apply."
             },
             onReset = {
                 body = BodyRuleConfig()
-                bodyStatus = "Reset ${resident.name}'s body parameters to factory defaults. Press save to apply."
+                bodyStatus = "Reset $displayName's body parameters to factory defaults. Press save to apply."
             },
         )
+    }
+}
+
+/** Body and prompt builder for one new resident. Saved from the resident menu. */
+@Composable
+private fun AddResidentBuilder(
+    state: WorldState,
+    actionFormat: ResidentActionFormat,
+    updateVoice: ResidentUpdateVoice,
+    activeTurn: Boolean,
+    onAddResident: (String, PromptConfig, String, BodyRuleConfig) -> Unit,
+) {
+    val context = LocalContext.current
+    var newName by remember { mutableStateOf("") }
+    var newPrompts by remember { mutableStateOf(PromptDefaultsStore.load(context).normalized()) }
+    var newPresetId by remember { mutableStateOf("default") }
+    var newBody by remember { mutableStateOf(BodyDefaultsStore.load(context)) }
+    var addStatus by remember { mutableStateOf<String?>(null) }
+    val cleanPrompts = newPrompts.normalized()
+    val previewState = remember(state, newName, cleanPrompts, newPresetId, newBody) {
+        state.copy(
+            resident = state.resident.copy(
+                name = newName.trim(),
+                body = newBody,
+                prompts = cleanPrompts,
+                promptPresetId = newPresetId,
+            ),
+            body = newBody,
+            config = state.config.copy(prompts = cleanPrompts),
+        )
+    }
+    val promptData = remember(previewState, actionFormat, updateVoice) {
+        runCatching {
+            PromptPreviewData(
+                residentName = previewState.resident.name.trim(),
+                sectionDefaults = ResidentPrompts.promptSectionDefaults(previewState, actionFormat, updateVoice),
+                assembledPrompt = ResidentPrompts.buildSeedFrame(previewState, emptyList(), actionFormat, updateVoice).text,
+            )
+        }.getOrNull()
+    } ?: PromptPreviewData(
+        residentName = newName.trim(),
+        sectionDefaults = PromptSectionDefaults("", "", "", "", "", ""),
+        assembledPrompt = "",
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Add resident: body and prompt builder for this resident", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = newName,
+            onValueChange = { newName = it.take(40) },
+            label = { Text("Name") },
+            singleLine = true,
+            enabled = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "Leave the name blank to use a generated name. Each resident keeps its own name, body, and prompt builder.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        AdvancedPromptPanel(
+            prompts = newPrompts,
+            presetId = newPresetId,
+            voice = updateVoice,
+            residentName = promptData.residentName,
+            sectionDefaults = promptData.sectionDefaults,
+            assembledPrompt = promptData.assembledPrompt,
+            enabled = true,
+            status = addStatus,
+            onChange = {
+                newPrompts = it.normalized()
+                addStatus = null
+            },
+            onApplyPreset = { preset: PromptPreset ->
+                newPrompts = newPrompts.withPreset(preset).normalized()
+                newPresetId = preset.id
+                addStatus = "Applied preset ${preset.label} to the new resident."
+            },
+            onSaveDefault = {
+                PromptDefaultsStore.save(context, newPrompts)
+                addStatus = "Saved this prompt set as a default for new residents."
+            },
+            onResetFactory = {
+                newPrompts = PromptConfig()
+                newPresetId = "default"
+                addStatus = "Reset the new resident's prompt fields to factory defaults."
+            },
+        )
+        BodyParametersPanel(
+            body = newBody,
+            energyEnabled = state.config.body.energyEnabled,
+            hungerEnabled = state.config.body.hungerEnabled,
+            enabled = true,
+            defaultsStatus = null,
+            showSharedToggles = false,
+            onBodyChange = {
+                newBody = it
+                addStatus = null
+            },
+            onTogglesChange = {},
+            onSaveDefaults = {
+                BodyDefaultsStore.save(context, newBody)
+                addStatus = "Saved this body setup as a default for new residents."
+            },
+            onResetDefaults = {
+                newBody = BodyDefaultsStore.load(context)
+                addStatus = "Loaded saved body defaults for the new resident."
+            },
+            onReset = {
+                newBody = BodyRuleConfig()
+                addStatus = "Reset the new resident's body parameters to factory defaults."
+            },
+        )
+        Button(
+            onClick = {
+                onAddResident(newName.trim(), newPrompts.normalized(), newPresetId, newBody)
+                newName = ""
+                addStatus = "Resident added. Edit the name, body, or prompt builder above at any time."
+            },
+            enabled = !activeTurn,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (activeTurn) "Wait for the current round to add a resident" else "Add this resident")
+        }
+        addStatus?.takeIf { it.isNotBlank() }?.let { status ->
+            Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 

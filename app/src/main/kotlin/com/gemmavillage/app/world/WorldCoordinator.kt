@@ -35,6 +35,7 @@ import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.ResidentUpdateVoice
 import com.gemmavillage.core.world.TurnKind as CoreTurnKind
 import com.gemmavillage.core.world.WorldClock
+import com.gemmavillage.core.world.WorldGenerator
 import com.gemmavillage.core.world.WorldKind
 import com.gemmavillage.core.world.WorldRecord
 import com.gemmavillage.core.world.WorldRules
@@ -77,17 +78,16 @@ data class WorldUiState(
 }
 
 /**
- * Runs one world's clock for one repository (living or debug test).
+ * Runs the sandbox world's clock for the app repository.
  *
  * Every hourly slot runs one fresh layered prompt. A round with no valid tool call is a FAILED
  * turn: it does not advance the clock or consume the slot, it is retried with less or no thinking
  * inside the turn runner, and after the last retry the world pauses at that slot with the failure
  * logged. The journal turn is retried the same way and a night is never left without its journal.
  *
- * Living world clock: missed slot starts are skipped, logged, and not replayed. Test world fast
- * clock: the next slot starts a short delay after the previous round ends, so no in-world hour is
- * skipped when generation runs long. Pause, stop turn, stop simulation, resume, clock gaps, slot
- * overruns, and failed turns are recorded with a reason.
+ * Sandbox fast clock: the next slot starts a short delay after the previous round ends, so no
+ * in-world hour is skipped when generation runs long. Pause, stop turn, stop simulation, resume,
+ * clock gaps, slot overruns, and failed turns are recorded with a reason.
  */
 class WorldCoordinator(
     private val context: Context,
@@ -175,7 +175,7 @@ class WorldCoordinator(
                     if (recovered > 0) {
                         setNotice("Recovered from an interrupted turn at the last saved action. That slot was not replayed.")
                     }
-                }.onFailure { setError("Could not open the ${repo.kind.name.lowercase(Locale.US)} world: ${it.message ?: it.javaClass.simpleName}") }
+                }.onFailure { setError("Could not open the sandbox world: ${it.message ?: it.javaClass.simpleName}") }
             } finally {
                 initialized.complete(Unit)
             }
@@ -191,7 +191,7 @@ class WorldCoordinator(
                 refresh()
                 if (rec != null && !rec.meta.stopped && !rec.meta.paused) ensureLoop(startService = false)
             }.onFailure {
-                setError("Could not restore the ${repo.kind.name.lowercase(Locale.US)} world clock: ${it.message ?: it.javaClass.simpleName}")
+                setError("Could not restore the sandbox world clock: ${it.message ?: it.javaClass.simpleName}")
             }
         }
     }
@@ -235,12 +235,13 @@ class WorldCoordinator(
         }
     }
 
-    /** Observer: save one resident's own prompt sections, preset, and body parameters. */
+    /** Observer: save one resident's own name, prompt sections, preset, and body parameters. */
     fun updateResidentConfig(
         residentId: String,
         prompts: PromptConfig,
         promptPresetId: String,
         body: BodyRuleConfig,
+        name: String? = null,
     ) {
         scope.launch {
             runCatching {
@@ -251,8 +252,10 @@ class WorldCoordinator(
                 val rec = repo.record() ?: run { setError("No world exists."); return@launch }
                 val resident = rec.state.residentById(residentId) ?: run { setError("Unknown resident: $residentId"); return@launch }
                 val cleanPrompts = prompts.normalized()
+                val cleanName = name?.trim() ?: resident.name
                 val updated = rec.state.updateResident(residentId) {
                     it.copy(
+                        name = cleanName,
                         prompts = cleanPrompts,
                         promptPresetId = promptPresetId.ifBlank { "default" },
                         body = body,
@@ -264,9 +267,40 @@ class WorldCoordinator(
                     config = updated.config.withPrompts(primary.prompts),
                 )
                 repo.saveState(synced, System.currentTimeMillis())
-                setNotice("Saved prompt and body settings for ${resident.name}. Other residents keep their own settings.")
+                val displayName = cleanName.ifBlank { residentId }
+                setNotice("Saved name, prompt, and body settings for $displayName. Other residents keep their own settings.")
                 refresh()
             }.onFailure { setError("Could not save resident settings: ${it.message ?: it.javaClass.simpleName}") }
+        }
+    }
+
+    /** Observer: add one resident with its own name, body, and prompt builder settings. */
+    fun addResident(
+        name: String,
+        prompts: PromptConfig,
+        promptPresetId: String,
+        body: BodyRuleConfig,
+    ) {
+        scope.launch {
+            runCatching {
+                if (activeTurnId != null) {
+                    setError("A turn is running. Wait for the round to end before adding a resident.")
+                    return@launch
+                }
+                val rec = repo.record() ?: run { setError("No world exists."); return@launch }
+                val updated = WorldGenerator.addResident(
+                    state = rec.state,
+                    name = name,
+                    body = body,
+                    prompts = prompts.normalized(),
+                    promptPresetId = promptPresetId.ifBlank { "default" },
+                )
+                val id = WorldGenerator.nextResidentId(rec.state)
+                val added = updated.residentById(id)
+                repo.saveState(updated, System.currentTimeMillis())
+                setNotice("Added ${added?.name ?: id} ($id). Name, body, and prompt settings stay with this resident.")
+                refresh()
+            }.onFailure { setError("Could not add resident: ${it.message ?: it.javaClass.simpleName}") }
         }
     }
 
@@ -320,7 +354,7 @@ class WorldCoordinator(
         )
     }
 
-    /** Creates this repository's world. The living world can be created once; test worlds can be reset. */
+    /** Creates the sandbox world once. World parameters are set once and stay fixed. */
     fun createWorld(
         seed: Long,
         modelId: String,
@@ -339,8 +373,8 @@ class WorldCoordinator(
     ) {
         scope.launch {
             runCatching {
-                if (repo.kind == WorldKind.LIVING && repo.exists()) {
-                    setError("The living world already exists. It cannot be reset from here.")
+                if (repo.exists()) {
+                    setError("The sandbox world already exists. World parameters are set once.")
                     return@launch
                 }
                 val entry = ModelCatalog.byId(modelId)
@@ -364,7 +398,7 @@ class WorldCoordinator(
                     refresh()
                     return@launch
                 }
-                val speed = if (repo.kind == WorldKind.TEST) WorldSpeed.FAST else WorldSpeed.NORMAL
+                val speed = WorldSpeed.FAST
                 repo.createWorld(
                     seed, entry, chosenBackend, actionFormat, speed, System.currentTimeMillis(), effective, replyDelayMs,
                     updateVoice, worldConfig, bodyConfig, residentName,
@@ -378,11 +412,7 @@ class WorldCoordinator(
                 failureTracker.reset()
                 val delayText = WorldClock.replyDelayLabel(replyDelayMs)
                 setNotice(
-                    if (repo.kind == WorldKind.TEST) {
-                        "Test world created with ${entry.displayName} · action format ${actionFormat.label} (locked) · update voice ${updateVoice.label} (locked). Flat time: each action reply advances $actionMinutes in-world minutes; information-only replies are free once in a row; the first physics refusal is free and the second in a row advances $actionMinutes minutes with no effort energy cost; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
-                    } else {
-                        "Living world created with ${entry.displayName} · action format ${actionFormat.label} (locked) · update voice ${updateVoice.label} (locked). Press Start simulation to begin. Flat time: each action reply advances $actionMinutes in-world minutes. Reply delay: $delayText after each reply ends (real time only; advances no in-world time)."
-                    },
+                    "Sandbox world created with ${entry.displayName} · action format ${actionFormat.label} (locked) · update voice ${updateVoice.label} (locked). Flat time: each action reply advances $actionMinutes in-world minutes; information-only replies are free once in a row; the first physics refusal is free and the second in a row advances $actionMinutes minutes with no effort energy cost; sleep resolves to wake in one reply. Reply delay: $delayText after each reply ends (real time only; advances no in-world time).",
                 )
                 refresh()
             }.onFailure { setError("Could not create the world: ${it.message ?: it.javaClass.simpleName}"); refresh() }
