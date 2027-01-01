@@ -3,6 +3,7 @@ package com.gemmavillage.core.turn
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.PromptHistoryEntry
 import com.gemmavillage.core.prompt.ResidentPrompts
+import com.gemmavillage.core.world.Activity
 import com.gemmavillage.core.world.JournalEntry
 import com.gemmavillage.core.world.ResidentActionFormat
 import com.gemmavillage.core.world.ResidentUpdateVoice
@@ -113,6 +114,9 @@ class MultiResidentRoundRunner(
             }
             if (run.outcome.roundTimeDue) roundTimeDue = true
         }
+        if (!failed && !observerStop) {
+            canonical = advanceFollowers(canonical, primaryId, worldBody, worldConfig)
+        }
         var timeAdvanced = 0
         var worldTicked = false
         if (roundTimeDue && !failed && !observerStop) {
@@ -139,5 +143,24 @@ class MultiResidentRoundRunner(
 
     fun clearLoopFlags() {
         turnRunner.clearLoopFlags()
+    }
+
+    /** Move every resident with a Following activity near their moving target once per round. */
+    private fun advanceFollowers(
+        state: WorldState,
+        primaryId: String,
+        worldBody: com.gemmavillage.core.config.BodyRuleConfig,
+        worldConfig: com.gemmavillage.core.config.WorldConfig,
+    ): WorldState {
+        var s = state
+        for (rid in s.allResidents().map { it.id }) {
+            val resident = s.residentById(rid) ?: continue
+            if (resident.paused || resident.asleep) continue
+            if (resident.activity !is Activity.Following) continue
+            val perspective = s.perspective(rid)
+            val advanced = WorldRules.advanceFollowing(perspective)
+            s = advanced.restorePrimary(primaryId, worldBody, worldConfig)
+        }
+        return s
     }
 }

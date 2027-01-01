@@ -4,8 +4,8 @@ import com.gemmavillage.core.config.PromptPreset
 
 /**
  * Talk rules shared by every resident. Spoken attempts cost no time or energy. The other
- * resident accepts or declines in their own turn. Each exchange is about one minute; while
- * the accumulated exchange time stays under seven minutes no 15-minute turn is lost.
+ * resident accepts or declines in their own turn. Each pair gets three free exchanges; after
+ * three exchanges without a world action, talk costs a turn until a non-talk action resets it.
  *
  * Dialog uses one separate channel per participant set. Two residents use
  * "dialog:resident_1+resident_2"; the same sorted-participant key extends to 3+ residents
@@ -13,6 +13,7 @@ import com.gemmavillage.core.config.PromptPreset
  */
 object TalkRules {
     const val MINUTES_PER_EXCHANGE = 1
+    const val FREE_EXCHANGES_PER_PAIR = 3
     const val TURN_LOSS_THRESHOLD_MINUTES = 7
 
     /** Stable channel id for a participant set (sorted ids; works for groups of any size). */

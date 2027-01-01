@@ -101,8 +101,8 @@ object V1Tools {
         V1Tool(
             "write_journal",
             ToolPhase.PHASE_1,
-            "Write one journal entry when asked what happened and what you want to remember. Other residents cannot read your journal. Someone outside this place can.",
-            listOf(ToolParam("entry", "string", "The journal text.")),
+            "Write one journal entry: what happened, what you noticed, what you want to do next. Other residents cannot read your journal. Someone outside this place can.",
+            listOf(ToolParam("entry", "string", "The journal text: what happened, what you noticed, what you want to do next.")),
         ),
         // Phase 4
         V1Tool(
@@ -174,6 +174,12 @@ object V1Tools {
             ),
         ),
         V1Tool(
+            "follow",
+            ToolPhase.PHASE_6,
+            "Follow another resident. Each round you walk to stay near them until you stop or do another action.",
+            listOf(ToolParam("target", "string", "Resident id, known name, or other resident.")),
+        ),
+        V1Tool(
             "accept",
             ToolPhase.PHASE_6,
             "Accept a pending talk request from another resident in your own turn.",
@@ -194,11 +200,11 @@ object V1Tools {
         V1Tool(
             "give",
             ToolPhase.PHASE_6,
-            "Offer a carried item to a resident. It is a request until accepted.",
+            "Hand a carried item to another resident nearby. They receive it at once and notice it.",
             listOf(
-                ToolParam("item", "string", "Carried item name."),
-                ToolParam("to", "string", "Resident id."),
-                ToolParam("count", "integer", "How many. Default 1.", required = false),
+                ToolParam("item", "string", "Carried item name from your pack or hand."),
+                ToolParam("to", "string", "Resident id, known name, or other resident."),
+                ToolParam("count", "integer", "How many. Default one.", required = false),
             ),
         ),
         V1Tool(
@@ -271,7 +277,7 @@ object V1Tools {
     val PHASE_5_ACTION_VERBS: Set<String> = setOf(
         "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
         "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
-        "talk_to", "accept", "decline",
+        "talk_to", "follow", "give", "accept", "decline",
     )
 
     /** Journal/compression turns are plain text and offer no tools. */
@@ -297,11 +303,11 @@ object V1Tools {
     val PHASE_1_OFFERED_ACTION_VERBS: Set<String> = PHASE_5_ACTION_VERBS
 
     /** Verbs that fail at zero energy: the body will not do the work. */
-    val EFFORT_VERBS: Set<String> = setOf("take", "combine", "place", "put_in_ground", "walk_to", "eat")
+    val EFFORT_VERBS: Set<String> = setOf("take", "combine", "place", "put_in_ground", "walk_to", "follow", "eat")
 
     /** Verbs that always work, even at zero energy. */
     val ALWAYS_WORK_VERBS: Set<String> = setOf(
-        "rest", "sleep", "do_nothing", "talk_to", "accept", "decline", "write_journal", "check_body", "check_pack", "examine",
+        "rest", "sleep", "do_nothing", "talk_to", "give", "accept", "decline", "write_journal", "check_body", "check_pack", "examine",
     )
 
     /** Verbs excluded from v1. Adding any of them back needs a new ruling. */

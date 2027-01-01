@@ -251,8 +251,8 @@ class UpdateVoiceComparisonTest {
         val compNamed = named.session.starts.first { it.kind == FrameKind.COMPRESSION }
         val compFirst = first.session.starts.first { it.kind == FrameKind.COMPRESSION }
         assertEquals("Name-addressed compression frame is unchanged", compSecond.text, compNamed.text)
-        assertTrue(compSecond.text.endsWith("\n\nwrite something"))
-        assertTrue(compFirst.text.endsWith("\n\nwrite something"))
+        assertTrue(compSecond.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
+        assertTrue(compFirst.text.endsWith("\n\nWrite what happened, what I noticed, and what I want to do next."))
         assertFalse(compFirst.text.contains("What happened, and what do you want to remember?"))
         assertTrue(compFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         assertTrue(compFirst.text.contains("I wrote down (other residents cannot read this)"))

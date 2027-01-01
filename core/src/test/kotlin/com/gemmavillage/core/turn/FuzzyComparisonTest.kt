@@ -324,8 +324,8 @@ class FuzzyComparisonTest {
             emptyList(),
             ResidentActionFormat.FUZZY_TEXT,
         )
-        assertTrue("Native compression is plain text", compressionNative.text.endsWith("\n\nwrite something"))
-        assertTrue("Fuzzy compression is plain text", compressionFuzzy.text.endsWith("\n\nwrite something"))
+        assertTrue("Native compression is plain text", compressionNative.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
+        assertTrue("Fuzzy compression is plain text", compressionFuzzy.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
         assertEquals(
             "Both formats use the same compression frame except the verb word",
             compressionNative.text.replace("Calling the same verb", "Writing the same verb"),
@@ -394,7 +394,7 @@ class FuzzyComparisonTest {
         appendLine("Native tail: <<<$nativeTail>>>")
         appendLine("Fuzzy tail: <<<$fuzzyTail>>>")
         appendLine()
-        appendLine("COMPRESSION FRAME (identical in both formats; plain text, final line write something)")
+        appendLine("COMPRESSION FRAME (identical in both formats; plain text, final line is the journal shape)")
         appendLine("Native final line: <<<${nativeCompression.text.substringAfterLast("\n")}>>>")
         appendLine("Fuzzy final line: <<<${fuzzyCompression.text.substringAfterLast("\n")}>>>")
         appendLine()

@@ -282,7 +282,12 @@ class ResidentVoiceTurnLoopTest {
                 assertEquals(expectedTrigger(voice), compOutcome.triggerText)
                 assertTrue(comp.text.contains("- I remember you at the water."))
                 assertTrue(comp.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
-                assertTrue("Plain text journal turn ends with write something", comp.text.endsWith("\n\nwrite something"))
+                val expectedShape = if (voice == FIRST_PERSON) {
+                    "Write what happened, what I noticed, and what I want to do next."
+                } else {
+                    "Write what happened, what you noticed, and what you want to do next."
+                }
+                assertTrue("Plain text journal turn ends with the journal shape", comp.text.endsWith("\n\n$expectedShape"))
                 assertFalse(comp.text.contains("What happened, and what do you"))
                 assertFalse(comp.text.contains("What happened, and what do I"))
                 assertFalse("Compression has no ambient perception", comp.text.contains("\n\nPerception\n"))
@@ -313,7 +318,7 @@ class ResidentVoiceTurnLoopTest {
         )
         assertTrue(frame.text.startsWith("My name is Calla."))
         assertTrue(frame.text.contains("How things work\nTime passes because I act."))
-        assertTrue(frame.text.endsWith("\n\nwrite something"))
+        assertTrue(frame.text.endsWith("\n\nWrite what happened, what I noticed, and what I want to do next."))
         assertFalse(frame.text.contains("What happened, and what do I want to remember?"))
         assertTrue(frame.text.contains("- You told me about your shelter."))
         assertFalse("Compression has no perception", frame.text.contains("Perception"))

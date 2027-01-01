@@ -16,6 +16,8 @@ enum class RefusalOfferKind {
     WALK_TO_TAKE,
     /** Examine a thing out of range: offer getting closer to it. */
     WALK_CLOSER_EXAMINE,
+    /** Give an item to a resident out of hand reach: offer walking closer. */
+    WALK_TO_GIVE,
 }
 
 /**
@@ -60,14 +62,14 @@ object RefusalOffers {
     fun expectedTool(offer: RefusalOffer): String = when (offer.kind) {
         RefusalOfferKind.DO_NOTHING -> "do_nothing"
         RefusalOfferKind.TAKE_TO_EAT -> "take"
-        RefusalOfferKind.WALK_TO_TAKE, RefusalOfferKind.WALK_CLOSER_EXAMINE -> "walk_to"
+        RefusalOfferKind.WALK_TO_TAKE, RefusalOfferKind.WALK_CLOSER_EXAMINE, RefusalOfferKind.WALK_TO_GIVE -> "walk_to"
     }
 
     fun fallbackCall(offer: RefusalOffer): ActionCall = when (offer.kind) {
         RefusalOfferKind.DO_NOTHING -> ActionCall("do_nothing", emptyMap())
         RefusalOfferKind.TAKE_TO_EAT ->
             ActionCall("take", mapOf("target" to offer.target.ifBlank { offer.targetId }))
-        RefusalOfferKind.WALK_TO_TAKE, RefusalOfferKind.WALK_CLOSER_EXAMINE ->
+        RefusalOfferKind.WALK_TO_TAKE, RefusalOfferKind.WALK_CLOSER_EXAMINE, RefusalOfferKind.WALK_TO_GIVE ->
             ActionCall("walk_to", mapOf("target" to offer.target.ifBlank { offer.targetId }))
     }
 
@@ -85,7 +87,7 @@ object RefusalOffers {
                 Regex("\\b(do nothing|stay still|sit still|remain still|wait)\\b").containsMatchIn(lower)
             RefusalOfferKind.TAKE_TO_EAT ->
                 Regex("\\b(take|grab|pick|pluck|collect)\\b").containsMatchIn(lower)
-            RefusalOfferKind.WALK_TO_TAKE, RefusalOfferKind.WALK_CLOSER_EXAMINE ->
+            RefusalOfferKind.WALK_TO_TAKE, RefusalOfferKind.WALK_CLOSER_EXAMINE, RefusalOfferKind.WALK_TO_GIVE ->
                 Regex("\\b(walk|go|move|head|approach|get closer|walk closer|come closer)\\b").containsMatchIn(lower)
         }
     }
@@ -125,9 +127,23 @@ object RefusalOffers {
             val given = raw.lowercase(Locale.US)
             return offered.isNotEmpty() && (given == offered || given == offer.target.trim().lowercase(Locale.US))
         }
+        if (offer.kind == RefusalOfferKind.WALK_TO_GIVE) {
+            val offeredId = resolveOfferResidentId(state, offer) ?: return false
+            val givenId = WorldRules.resolveOtherResident(state, raw)?.id ?: return false
+            return offeredId == givenId
+        }
         val offeredId = resolveOfferTargetId(state, offer) ?: return false
         val givenId = resolveTargetId(state, raw) ?: return false
         return offeredId == givenId
+    }
+
+    private fun resolveOfferResidentId(state: WorldState, offer: RefusalOffer): String? {
+        if (offer.targetId.isNotBlank()) {
+            val resident = state.residentById(offer.targetId)
+            if (resident != null) return resident.id
+        }
+        if (offer.target.isNotBlank()) return WorldRules.resolveOtherResident(state, offer.target)?.id
+        return null
     }
 
     private fun resolveOfferTargetId(state: WorldState, offer: RefusalOffer): String? {
@@ -163,6 +179,7 @@ object RefusalOffers {
                 RefusalOfferKind.TAKE_TO_EAT -> takeConfirmation(base, res.state, offer.itemId) ?: res.resultText
                 RefusalOfferKind.WALK_TO_TAKE -> walkConfirmation(res.state, offer, "take from it", res.resultText)
                 RefusalOfferKind.WALK_CLOSER_EXAMINE -> walkConfirmation(res.state, offer, "examine it", res.resultText)
+                RefusalOfferKind.WALK_TO_GIVE -> walkConfirmation(res.state, offer, "give it", res.resultText)
             }
         }
         val finalState = res.state.copy(resident = res.state.resident.copy(pendingOffer = null))
@@ -187,6 +204,12 @@ object RefusalOffers {
     }
 
     private fun targetDistance(state: WorldState, offer: RefusalOffer): Int? {
+        if (offer.kind == RefusalOfferKind.WALK_TO_GIVE) {
+            val resident = (if (offer.targetId.isNotBlank()) state.residentById(offer.targetId) else null)
+                ?: (if (offer.target.isNotBlank()) WorldRules.resolveOtherResident(state, offer.target) else null)
+            if (resident == null) return null
+            return max(abs(resident.x - state.resident.x), abs(resident.y - state.resident.y))
+        }
         val ref = (if (offer.targetId.isNotBlank()) targetById(state, offer.targetId) else null)
             ?: (if (offer.target.isNotBlank()) ThingResolver.find(state, offer.target) else null)
         if (ref == null) return null
@@ -200,8 +223,8 @@ object RefusalOffers {
         baseText: String,
     ): String {
         val distance = targetDistance(state, offer) ?: return baseText
-        val threshold = if (offer.kind == RefusalOfferKind.WALK_TO_TAKE) {
-            state.body.takeReachTiles
+        val threshold = if (offer.kind == RefusalOfferKind.WALK_TO_TAKE || offer.kind == RefusalOfferKind.WALK_TO_GIVE) {
+            max(1, state.body.takeReachTiles)
         } else {
             ThingResolver.EXAMINE_RANGE
         }

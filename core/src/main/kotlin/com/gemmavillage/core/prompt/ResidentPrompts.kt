@@ -302,7 +302,7 @@ object ResidentPrompts {
         )
     }
 
-    /** Compression frame: fresh system frame with detail since last compression and bare plain-text prompt. */
+    /** Compression frame: fresh system frame with detail since last compression and the editable journal-prompt section. */
     fun buildCompressionFrame(
         state: WorldState,
         ownJournal: List<JournalEntry>,
@@ -328,12 +328,7 @@ object ResidentPrompts {
         layers["events"] = events
         layers["state"] = stateText
         layers["alerts"] = alerts
-        val journalSection = sections.journalPrompt
-        val question = if (!journalSection.included) {
-            ""
-        } else {
-            journalSection.text.trim().ifEmpty { PromptConfig.DEFAULT_JOURNAL_TEXT }
-        }
+        val question = renderSection(state, sections.journalPrompt, defaults.journalPrompt, voice).orEmpty()
         val text = buildString {
             append(compose(layers, callLine = false))
             if (question.isNotEmpty()) {

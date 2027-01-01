@@ -283,7 +283,7 @@ class FuzzyActionParserTest {
         assertEquals(15, outcome.timeAdvancedMinutes)
         val frame = session.frames.single()
         assertEquals(FrameKind.COMPRESSION, frame.kind)
-        assertTrue(frame.text.endsWith("write something"))
+        assertTrue(frame.text.endsWith("Write what happened, what you noticed, and what you want to do next."))
         assertFalse("No tool language in fuzzy journal frame", frame.text.lowercase().contains("tool"))
         assertTrue(outcome.attempts.single().fuzzyParse.isBlank())
 

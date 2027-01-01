@@ -203,6 +203,9 @@ class JournalSeedRegressionTest {
                         seedText.contains("${ResidentPrompts.EARLIER_WROTE_MARKER}\n- $entryText"),
                     )
                     assertFalse("$tag seed frame still says (none)", seedText.contains("(none)"))
+                    if (format == ResidentActionFormat.NATIVE_TOOL_CALLS) {
+                        assertTrue("$tag seed frame ends with the tool choice", seedText.endsWith("Choose a tool to use."))
+                    }
                     if (override.template != null) {
                         assertTrue("$tag custom name section kept", seedText.contains("Custom seed frame for ${state.resident.name}."))
                         if (override.label == "append") {

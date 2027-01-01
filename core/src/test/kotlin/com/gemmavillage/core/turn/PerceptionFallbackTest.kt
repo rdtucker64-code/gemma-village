@@ -236,7 +236,7 @@ class PerceptionFallbackTest {
         val text = postSeed.text
         assertTrue("Post-compression seed carries the new entry", text.contains(entryText))
         assertTrue("Post-compression seed ends with the tool-choice line:\n$text", text.endsWith("Choose a tool to use."))
-        assertFalse("Post-compression seed does not end as a journal frame:\n$text", text.endsWith("write something"))
+        assertFalse("Post-compression seed does not end as a journal frame:\n$text", text.endsWith("Write what happened, what you noticed, and what you want to do next."))
         assertFalse(text.contains("What happened, and what do you want to remember?"))
         assertFalse(text.contains("Since you last remembered"))
     }

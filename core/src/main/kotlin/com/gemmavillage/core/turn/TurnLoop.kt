@@ -580,7 +580,7 @@ class TurnLoop(
                     val physicsRefusal = !res.invalid && !res.applied
                     val refusalCharged = physicsRefusal &&
                         priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
-                    val walkApplied = res.applied && fallbackCall.tool == "walk_to"
+                    val walkApplied = res.applied && fallbackCall.tool in setOf("walk_to", "follow")
                     val talkFree = fallbackCall.tool in V1Tools.TALK_VERBS && !res.forceTurn
                     val advanceTime = ((res.applied && !walkApplied && !talkFree) || (refusalCharged && fallbackCall.tool !in V1Tools.TALK_VERBS)) || res.forceTurn
                     if (advanceTime) {
@@ -850,7 +850,7 @@ class TurnLoop(
                                     val physicsRefusal = !journalTurn && !res.invalid && !res.applied
                                     val refusalCharged = physicsRefusal &&
                                         priorRefusals >= initialState.body.maxConsecutiveFreeRefusals
-                                    val walkApplied = res.applied && call.tool == "walk_to"
+                                    val walkApplied = res.applied && call.tool in setOf("walk_to", "follow")
                                     val talkAttempt = call.tool in V1Tools.TALK_VERBS
                                     val talkFree = talkAttempt && !res.forceTurn
                                     val advanceTime = ((res.applied && !walkApplied && !talkFree) || journalTurn || (refusalCharged && !talkAttempt)) || res.forceTurn
@@ -1053,6 +1053,6 @@ class TurnLoop(
         const val FUZZY_NOTHING_HAPPENS = "Nothing happens."
 
         /** Actions that change the visible scene: the next update sends full perception. */
-        val SCENE_CHANGE_TOOLS = setOf("walk_to", "place", "put_in_ground")
+        val SCENE_CHANGE_TOOLS = setOf("walk_to", "follow", "give", "place", "put_in_ground")
     }
 }

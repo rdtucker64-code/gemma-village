@@ -72,7 +72,7 @@ data class PromptConfig(
         val source = if (verbSetVersion < CURRENT_VERB_SET_VERSION) {
             val hiddenNow = hiddenVerbs.toSet()
             copy(
-                offeredActionVerbs = (offeredActionVerbs + PHASE_2B_ADDED_ACTION_VERBS + MULTI_RESIDENT_ADDED_ACTION_VERBS)
+                offeredActionVerbs = (offeredActionVerbs + PHASE_2B_ADDED_ACTION_VERBS + MULTI_RESIDENT_ADDED_ACTION_VERBS + FOLLOW_GIVE_ADDED_ACTION_VERBS)
                     .filter { it !in hiddenNow }.distinct(),
                 offeredJournalVerbs = (offeredJournalVerbs + JOURNAL_VERB_CATALOG.filter { it !in hiddenNow }).distinct(),
                 verbSetVersion = CURRENT_VERB_SET_VERSION,
@@ -135,21 +135,21 @@ data class PromptConfig(
         const val DEFAULT_ORDER_LINE = "Choose a tool to use."
         const val DEFAULT_HONESTY_LINE = "Other residents cannot read your journal. Someone outside this place can."
         const val DEFAULT_NAME_LINE = "Your name is {name}."
-        const val DEFAULT_JOURNAL_PROMPT = "You write in your journal when asked."
-        const val DEFAULT_JOURNAL_TEXT = "write something"
+        const val DEFAULT_JOURNAL_PROMPT = "Write what happened, what you noticed, and what you want to do next."
+        const val DEFAULT_JOURNAL_TEXT = DEFAULT_JOURNAL_PROMPT
         const val DEFAULT_AUTONOMY_LINE = "You are autonomous. No one is giving you instructions or waiting for a reply."
 
         val ACTION_VERB_CATALOG: List<String> = listOf(
             "check_body", "check_pack", "examine", "walk_to", "take", "eat", "combine",
             "place", "put_in_ground", "rest", "sleep", "do_nothing", "write_journal",
-            "talk_to", "accept", "decline",
+            "talk_to", "follow", "give", "accept", "decline",
         )
         val JOURNAL_VERB_CATALOG: List<String> = listOf("write_journal")
         val ALL_OFFERABLE: List<String> = (ACTION_VERB_CATALOG + JOURNAL_VERB_CATALOG).distinct()
         val DEFAULT_ACTION_VERBS: List<String> = ACTION_VERB_CATALOG
         val DEFAULT_JOURNAL_VERBS: List<String> = JOURNAL_VERB_CATALOG
 
-        const val CURRENT_VERB_SET_VERSION = 3
+        const val CURRENT_VERB_SET_VERSION = 4
         const val CURRENT_PROMPT_SECTION_VERSION = 1
 
         /** Action verbs added in Phase 2B; legacy saved defaults get these unless hidden. */
@@ -159,6 +159,9 @@ data class PromptConfig(
 
         /** Talk verbs added for two residents; legacy saved defaults get these unless hidden. */
         val MULTI_RESIDENT_ADDED_ACTION_VERBS: List<String> = listOf("talk_to", "accept", "decline")
+
+        /** Follow and give verbs; legacy saved defaults get these unless hidden. */
+        val FOLLOW_GIVE_ADDED_ACTION_VERBS: List<String> = listOf("follow", "give")
 
         /** Friendly words for verbs, used by the fuzzy text action layer. */
         val FUZZY_WORDS: Map<String, String> = mapOf(
@@ -176,6 +179,8 @@ data class PromptConfig(
             "do_nothing" to "do nothing",
             "write_journal" to "write journal",
             "talk_to" to "talk to",
+            "follow" to "follow",
+            "give" to "give",
             "accept" to "accept talk",
             "decline" to "decline talk",
         )

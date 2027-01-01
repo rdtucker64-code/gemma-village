@@ -87,7 +87,7 @@ class JournalPlainTextTest {
 
         val frame = session.frames.single()
         assertEquals(FrameKind.COMPRESSION, frame.kind)
-        assertTrue("Final line is exactly write something", frame.text.endsWith("\n\nwrite something"))
+        assertTrue("Final line is the default journal shape", frame.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
         assertFalse("Compression has no ambient perception", frame.text.contains("\nPerception\n"))
         assertTrue("Compression offers no tools", frame.options.offeredTools.isEmpty())
         assertEquals(0, session.sendCount)

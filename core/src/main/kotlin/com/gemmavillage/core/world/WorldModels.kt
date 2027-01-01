@@ -360,6 +360,13 @@ sealed interface Activity {
         val turnsRemaining: Int,
         val startedSlot: Long = -1L,
     ) : Activity
+
+    @Serializable
+    @SerialName("following")
+    data class Following(
+        val residentId: String,
+        val targetName: String = "",
+    ) : Activity
 }
 
 @Serializable
@@ -477,8 +484,10 @@ data class WorldState(
     val body: BodyRuleConfig = BodyRuleConfig(),
     /** Shared dialogue channel entries, separate from journals and turn history. */
     val dialogue: List<DialogEntry> = emptyList(),
-    /** Accumulated talk exchange minutes; under the threshold a talk costs no turn time. */
+    /** Accumulated talk exchange minutes shown in observer details. */
     val talkMinutes: Int = 0,
+    /** Completed talk exchanges per dialog channel since the last non-talk world action. */
+    val dialogExchanges: Map<String, Int> = emptyMap(),
     /** Plain observer note written by an explicit migration; blank on new worlds. */
     val migrationNote: String = "",
 ) {

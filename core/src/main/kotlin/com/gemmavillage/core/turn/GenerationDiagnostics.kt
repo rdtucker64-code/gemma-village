@@ -17,6 +17,7 @@ object ReplayTrim {
         "how things work", "how you act", "perception", "right now", "alerts", "result",
         "sensation", "earlier you wrote", "since you last remembered", "choose a tool to use",
         "you are awake", "write something",
+        "write what happened, what you noticed, and what you want to do next",
     )
     private val RULE_PREFIXES = listOf(
         "your name is", "you are called", "you are named", "you're called", "you're named",
@@ -24,7 +25,7 @@ object ReplayTrim {
         "rest restores a little", "hunger grows while", "energy does not change here",
         "hunger stays fixed here", "calling the same verb", "writing the same verb",
         "other residents cannot read your journal", "you write in your journal when asked",
-        "you are autonomous",
+        "write what happened, what you noticed", "you are autonomous",
     )
     private val IDENTITY_LINE = Regex("""^you(?:'re| are)\s+[A-Z][\w'-]+\b""")
     private val IDENTITY_ANY = Regex("""\b(?:You are|You're|Your name is)\s+[A-Z][\w'-]+\b\.?""")

@@ -162,7 +162,7 @@ object WorldRules {
         if (state.resident.energy > 0) return null
         if (tool !in V1Tools.EFFORT_VERBS) return null
         return when (tool) {
-            "walk_to" -> "Your legs will not carry you. You have no energy to walk."
+            "walk_to", "follow" -> "Your legs will not carry you. You have no energy to walk."
             "eat" -> "Your arms will not lift the food to your mouth."
             else -> "Your arms will not lift. You have no energy for that."
         }
@@ -258,34 +258,42 @@ object WorldRules {
 
         if (state.resident.asleep) return refuse(state, "You are asleep.")
 
-        if (turnKind == TurnKind.ACTION && call.tool in V1Tools.INFO_VERBS) {
-            return when (call.tool) {
+        val applied = if (turnKind == TurnKind.ACTION && call.tool in V1Tools.INFO_VERBS) {
+            when (call.tool) {
                 "check_body" -> handleCheckBody(state)
                 "check_pack" -> handleCheckPack(state)
                 "examine" -> handleExamine(state, call)
                 else -> refuse(state, "Nothing happens. That act does nothing here.")
             }
+        } else {
+            zeroEnergyRefusal(state, call.tool)?.let { return refuse(state, it) }
+            when (call.tool) {
+                "walk_to" -> handleWalkTo(state, call)
+                "take" -> handleTake(state, call)
+                "eat" -> handleEat(state, call)
+                "examine" -> handleExamine(state, call)
+                "combine" -> handleCombine(state, call)
+                "place" -> handlePlace(state, call)
+                "put_in_ground" -> handlePutInGround(state, call)
+                "rest" -> restRefusal(state) ?: if (spentEnergy(state)) handleSleep(state) else handleRest(state)
+                "do_nothing" -> handleDoNothing(state)
+                "sleep" -> restRefusal(state) ?: handleSleep(state)
+                "write_journal" -> handleWriteJournal(state, call, nowEpochMs, turnKind)
+                "talk_to" -> handleTalkTo(state, call)
+                "follow" -> handleFollow(state, call)
+                "give" -> handleGive(state, call)
+                "accept" -> handleTalkAnswer(state, call, accept = true)
+                "decline" -> handleTalkAnswer(state, call, accept = false)
+                else -> refuse(state, "Nothing happens. That act does nothing here.")
+            }
         }
-
-        zeroEnergyRefusal(state, call.tool)?.let { return refuse(state, it) }
-
-        return when (call.tool) {
-            "walk_to" -> handleWalkTo(state, call)
-            "take" -> handleTake(state, call)
-            "eat" -> handleEat(state, call)
-            "examine" -> handleExamine(state, call)
-            "combine" -> handleCombine(state, call)
-            "place" -> handlePlace(state, call)
-            "put_in_ground" -> handlePutInGround(state, call)
-            "rest" -> restRefusal(state) ?: if (spentEnergy(state)) handleSleep(state) else handleRest(state)
-            "do_nothing" -> handleDoNothing(state)
-            "sleep" -> restRefusal(state) ?: handleSleep(state)
-            "write_journal" -> handleWriteJournal(state, call, nowEpochMs, turnKind)
-            "talk_to" -> handleTalkTo(state, call)
-            "accept" -> handleTalkAnswer(state, call, accept = true)
-            "decline" -> handleTalkAnswer(state, call, accept = false)
-            else -> refuse(state, "Nothing happens. That act does nothing here.")
+        if (!applied.applied || turnKind != TurnKind.ACTION || call.tool in V1Tools.TALK_VERBS) return applied
+        var nextState = applied.state
+        if (nextState.dialogExchanges.isNotEmpty()) nextState = nextState.copy(dialogExchanges = emptyMap())
+        if (call.tool != "follow" && nextState.resident.activity is Activity.Following) {
+            nextState = nextState.copy(resident = nextState.resident.copy(activity = null))
         }
+        return if (nextState == applied.state) applied else applied.copy(state = nextState)
     }
 
     private fun visibleNodes(state: WorldState, max: Int = 24): List<ResourceNode> {
@@ -968,6 +976,16 @@ object WorldRules {
                     walkToTarget(state, target)
                 }
             }
+            RefusalOfferKind.WALK_TO_GIVE -> {
+                zeroEnergyRefusal(state, "walk_to")?.let { return refuse(state, it) }
+                val resident = (if (offer.targetId.isNotBlank()) state.residentById(offer.targetId) else null)
+                    ?: resolveOtherResident(state, offer.target)
+                if (resident == null) {
+                    refuse(state, "You do not know that place.")
+                } else {
+                    walkNearResident(state, resident)
+                }
+            }
         }
     }
 
@@ -1009,16 +1027,47 @@ object WorldRules {
         )
     }
 
-    private fun otherResidentFor(state: WorldState, raw: String): ResidentState? {
+    private val OTHER_RESIDENT_ALIASES: Set<String> = setOf(
+        "other resident", "another resident", "the other resident", "resident", "the resident",
+        "other", "the other", "another", "someone", "someone else", "other person", "the other person",
+    )
+
+    /** Resolve another resident by id, recorded/known name, or the plain perception name. */
+    fun resolveOtherResident(state: WorldState, raw: String): ResidentState? {
         val clean = raw.trim().lowercase(Locale.US)
+        val normalized = clean.removePrefix("the ").trim()
         val others = state.residents
         if (raw.isBlank()) return others.singleOrNull()
-        return others.firstOrNull { other ->
-            other.id.equals(raw.trim(), ignoreCase = true) ||
-                other.name.equals(raw.trim(), ignoreCase = true) ||
-                (other.id in state.resident.knownResidents && other.name.equals(raw.trim(), ignoreCase = true)) ||
-                clean in setOf("other resident", "another resident", "resident", "someone", "villager", "other") && others.size == 1
+        others.firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) }?.let { return it }
+        others.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }?.let { return it }
+        if ((clean in OTHER_RESIDENT_ALIASES || normalized in OTHER_RESIDENT_ALIASES) && others.size == 1) {
+            return others.single()
         }
+        return null
+    }
+
+    private fun pendingTalkFor(state: WorldState, rawFrom: String): TalkRequest? {
+        val pending = state.resident.pendingTalks
+        if (pending.isEmpty()) return null
+        val raw = rawFrom.trim()
+        if (raw.isEmpty()) return pending.firstOrNull()
+        val clean = raw.lowercase(Locale.US)
+        val normalized = clean.removePrefix("the ").trim()
+        pending.firstOrNull { request ->
+            val requester = state.residentById(request.fromId)
+            request.fromId.equals(raw, ignoreCase = true) ||
+                requester?.name?.equals(raw, ignoreCase = true) == true
+        }?.let { return it }
+        val alias = clean in OTHER_RESIDENT_ALIASES || normalized in OTHER_RESIDENT_ALIASES
+        if (alias && pending.size == 1) return pending.single()
+        if (alias) {
+            return pending.firstOrNull { request ->
+                val requester = state.residentById(request.fromId)
+                requester != null && requester.id != state.resident.id &&
+                    state.residents.count { it.id != state.resident.id } == 1
+            }
+        }
+        return null
     }
 
     /**
@@ -1030,7 +1079,7 @@ object WorldRules {
         val rawTarget = call.arguments["target"]?.trim().orEmpty()
         val text = call.arguments["text"]?.trim().orEmpty()
         if (text.isEmpty()) return refuse(state, "Say something to talk.", noTimeCost = true)
-        val other = otherResidentFor(state, rawTarget)
+        val other = resolveOtherResident(state, rawTarget)
             ?: return refuse(state, "There is no one else here to talk to.", noTimeCost = true)
         if (other.paused) return refuse(state, "${TalkRules.labelFor(state.resident, other).replaceFirstChar { it.uppercase() }} is not listening now.", noTimeCost = true)
         val channel = TalkRules.channelId(listOf(state.resident.id, other.id))
@@ -1070,12 +1119,9 @@ object WorldRules {
     /** Receiver accepts or declines one pending talk request in their own turn. */
     private fun handleTalkAnswer(state: WorldState, call: ActionCall, accept: Boolean): CallResult {
         val rawFrom = call.arguments["from"]?.trim().orEmpty()
-        val pending = state.resident.pendingTalks.firstOrNull { request ->
-            rawFrom.isEmpty() || request.fromId.equals(rawFrom, ignoreCase = true) ||
-                state.residents.firstOrNull { it.id == request.fromId }?.name?.equals(rawFrom, ignoreCase = true) == true
-        } ?: return refuse(
+        val pending = pendingTalkFor(state, rawFrom) ?: return refuse(
             state,
-            if (accept) "There is no one waiting to talk to you." else "There is no one waiting to talk to you.",
+            "There is no one waiting to talk to you.",
             noTimeCost = true,
         )
         val responder = state.resident
@@ -1102,13 +1148,14 @@ object WorldRules {
             knownResidents = requesterKnown,
             pendingAlerts = requester.pendingAlerts + (if (accept) "$responderLabelForRequesterCap agreed to talk." else finalAlert),
         )
-        val exchanges = state.talkMinutes + TalkRules.MINUTES_PER_EXCHANGE
-        val forceTurn = exchanges >= TalkRules.TURN_LOSS_THRESHOLD_MINUTES
-        val nextTalkMinutes = if (forceTurn) 0 else exchanges
+        val priorExchanges = state.dialogExchanges[channel] ?: 0
+        val exchanges = priorExchanges + 1
+        val forceTurn = exchanges > TalkRules.FREE_EXCHANGES_PER_PAIR
         val seq = state.dialogue.size + 1
         var updated = state.copy(
             resident = updatedResponder,
-            talkMinutes = nextTalkMinutes,
+            talkMinutes = state.talkMinutes + TalkRules.MINUTES_PER_EXCHANGE,
+            dialogExchanges = state.dialogExchanges + (channel to exchanges),
             dialogue = state.dialogue + DialogEntry(
                 id = "talk_response_${state.worldId}_${responder.id}_${state.slot}_$seq",
                 channel = channel,
@@ -1131,9 +1178,191 @@ object WorldRules {
             updated,
             responseText,
             "${responder.name} ${if (accept) "agreed to talk with" else "declined to talk with"} ${requester.name}.",
-            observerDetail = "talk=${if (accept) "accept" else "decline"} from=${requester.id} channel=$channel minutes=$exchanges",
+            observerDetail = "talk=${if (accept) "accept" else "decline"} from=${requester.id} channel=$channel exchanges=$exchanges minutes=${exchanges * TalkRules.MINUTES_PER_EXCHANGE}",
             noTimeCost = !forceTurn,
             forceTurn = forceTurn,
+        )
+    }
+
+    private fun residentDistance(a: ResidentState, b: ResidentState): Int =
+        max(abs(a.x - b.x), abs(a.y - b.y))
+
+    /** Walk to the target resident's tile; returns the new perspective state and tiles moved. */
+    private fun moveNearResident(state: WorldState, target: ResidentState): Pair<WorldState, Int>? {
+        val resident = state.resident
+        if (resident.x == target.x && resident.y == target.y) return state to 0
+        val map = mapOf(state)
+        val path = Pathfinder.find(map, resident.pos, target.pos) ?: return null
+        val steps = path.size - 1
+        if (steps <= 0) return state to 0
+        val destination = path.last()
+        val energy = if (state.config.body.energyEnabled) {
+            (resident.energy - walkEnergyCost(state, steps)).coerceAtLeast(0)
+        } else {
+            resident.energy
+        }
+        val destSight = WorldGenerator.sightRadiusAt(state, destination, map)
+        val moved = resident.copy(
+            x = destination.x,
+            y = destination.y,
+            energy = energy,
+            known = WorldGenerator.revealKnown(destination.x, destination.y, destSight, resident.known),
+        )
+        return state.copy(resident = moved) to steps
+    }
+
+    private fun walkNearResident(state: WorldState, target: ResidentState): CallResult {
+        val label = TalkRules.labelFor(state.resident, target)
+        val moved = moveNearResident(state, target)
+            ?: return refuse(state, "There is no path to $label.")
+        val updated = moved.first.copy(resident = clearActivity(moved.first.resident))
+        val text = if (moved.second == 0) "You are already near $label." else "You walk to $label."
+        return result(
+            state,
+            updated,
+            text,
+            if (moved.second == 0) null else "${state.resident.name} walked to ${target.name}.",
+        )
+    }
+
+    /**
+     * Follow another resident. The call walks near the target and sets a persistent Following
+     * activity. Each later round moves the follower near the target again until another action
+     * stops it. Both the plain perception name and the known name resolve.
+     */
+    private fun handleFollow(state: WorldState, call: ActionCall): CallResult {
+        val raw = call.arguments["target"]?.trim().orEmpty()
+        val target = resolveOtherResident(state, raw)
+            ?: return refuse(state, "There is no one else here to follow.")
+        val label = TalkRules.labelFor(state.resident, target)
+        val moved = moveNearResident(state, target)
+            ?: return refuse(state, "There is no path to $label.")
+        val wasFollowing = (state.resident.activity as? Activity.Following)?.residentId == target.id
+        val updatedResident = moved.first.resident.copy(
+            activity = Activity.Following(target.id, target.name),
+        )
+        val updated = moved.first.copy(resident = updatedResident)
+        val text = when {
+            moved.second == 0 && wasFollowing -> "You stay near $label."
+            moved.second == 0 -> "You follow $label."
+            else -> "You follow $label. You walk to them."
+        }
+        val event = if (wasFollowing) null else "${state.resident.name} started following ${target.name}."
+        return result(
+            state,
+            updated,
+            text,
+            event,
+            observerDetail = "follow=${target.id} moved=${moved.second}",
+        )
+    }
+
+    /** Automatic follow movement for one round. Stops only when another action clears the activity. */
+    fun advanceFollowing(state: WorldState): WorldState {
+        val activity = state.resident.activity as? Activity.Following ?: return state
+        if (state.resident.asleep) return state
+        val target = state.residentById(activity.residentId)
+        if (target == null) {
+            return state.copy(
+                resident = state.resident.copy(
+                    activity = null,
+                    pendingResult = "The resident you followed is gone.",
+                ),
+            )
+        }
+        if (state.config.body.energyEnabled && state.resident.energy <= 0) {
+            return state.copy(
+                resident = state.resident.copy(
+                    activity = null,
+                    pendingResult = "Your legs will not carry you. You have no energy to walk.",
+                ),
+            )
+        }
+        val moved = moveNearResident(state, target) ?: return state
+        if (moved.second == 0) return state
+        val label = TalkRules.labelFor(state.resident, target)
+        val updatedResident = moved.first.resident.copy(
+            activity = Activity.Following(target.id, target.name),
+            pendingResult = "You follow $label.",
+        )
+        val updated = moved.first.copy(resident = updatedResident)
+        return result(state, updated, "You follow $label.", null).state
+    }
+
+    /**
+     * Hand a carried item from pack or hand to another resident nearby. Transfer is immediate,
+     * the receiver gets a perception note, and the exact item and count move without duplication.
+     */
+    private fun handleGive(state: WorldState, call: ActionCall): CallResult {
+        val rawItem = call.arguments["item"]?.trim().orEmpty()
+        val rawTo = call.arguments["to"]?.trim().orEmpty()
+        val count = call.arguments["count"]?.trim()?.toInt() ?: 1
+        if (count < 1) return refuse(state, "The count must be at least 1.")
+        val gen = state.config.generation
+        val target = resolveOtherResident(state, rawTo)
+            ?: return refuse(state, "There is no one else here to give that to.")
+        val found = carriedRaw(state, rawItem)
+            ?: return refuse(state, "You do not carry anything like that.")
+        val itemId = ItemCatalog.normalizeId(found.first)
+        val label = gen.itemLabel(itemId)
+        val available = CarryRules.carriedCount(state, itemId)
+        if (available < count) return refuse(state, "You do not carry that many $label.")
+        val targetLabel = TalkRules.labelFor(state.resident, target)
+        val targetLabelCap = targetLabel.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+        val reach = max(1, state.body.takeReachTiles)
+        if (residentDistance(state.resident, target) > reach) {
+            val prompt = "$targetLabelCap is too far away. Would you like to walk to them?"
+            return refuse(
+                state,
+                prompt,
+                offer = RefusalOffer(
+                    kind = RefusalOfferKind.WALK_TO_GIVE,
+                    prompt = prompt,
+                    target = targetLabel,
+                    targetId = target.id,
+                ),
+            )
+        }
+        val size = CarryRules.effectiveSize(state, itemId)
+        if (size == ItemSize.MEDIUM && count != 1) return refuse(state, "You can hand over only one $label at a time.")
+        if (size != ItemSize.SMALL && size != ItemSize.MEDIUM) {
+            return refuse(state, "${gen.itemCount(itemId, count)} cannot be handed over.")
+        }
+        val receiverView = state.perspective(target.id)
+        if (size == ItemSize.SMALL && !CarryRules.canAddToPack(receiverView, itemId, count)) {
+            return refuse(state, "$targetLabelCap cannot carry that right now.")
+        }
+        if (size == ItemSize.MEDIUM && !CarryRules.handFree(receiverView.resident)) {
+            return refuse(state, "${targetLabelCap}'s hands are full.")
+        }
+        val senderId = state.resident.id
+        val senderBody = state.body
+        val senderConfig = state.config
+        val (afterRemove, removed) = CarryRules.removeCarried(state, itemId, count)
+        if (removed != count) return refuse(state, "You do not carry that many $label.")
+        val receiverAfter = afterRemove.perspective(target.id)
+        val receiverAdded = if (size == ItemSize.SMALL) {
+            CarryRules.addToPack(receiverAfter, itemId, count)
+        } else {
+            CarryRules.addToHand(receiverAfter, itemId)
+        }
+        var updated = receiverAdded.restorePrimary(senderId, senderBody, senderConfig)
+        val receiver = updated.residentById(target.id)
+            ?: return refuse(state, "There is no one else here to give that to.")
+        val giverLabel = TalkRules.labelFor(receiver, state.resident)
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+        val itemCountWords = gen.itemCount(itemId, count)
+        updated = updated.updateResident(target.id) {
+            it.copy(pendingAlerts = it.pendingAlerts + "$giverLabel handed you $itemCountWords.")
+        }
+        updated = updated.copy(resident = clearActivity(updated.resident))
+        val text = "You give the $label to $targetLabel. ${noLongerInPack(label)}"
+        return result(
+            state,
+            updated,
+            text,
+            "${state.resident.name} gave $itemCountWords to ${target.name}.",
+            observerDetail = "give item=$itemId count=$count to=${target.id}",
         )
     }
 
@@ -1649,6 +1878,12 @@ object WorldRules {
         is Activity.Sleeping -> when (activity.kind) {
             SleepKind.NAP, SleepKind.LONG_REST -> "You are sleeping."
             SleepKind.COLLAPSE -> "You are collapsed in sleep."
+        }
+        is Activity.Following -> {
+            val target = state.residentById(activity.residentId)
+            val label = target?.let { TalkRules.labelFor(state.resident, it) }
+                ?: activity.targetName.ifBlank { "the other resident" }
+            "You are following $label. Any other action stops the follow."
         }
         null -> null
     }

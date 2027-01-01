@@ -714,7 +714,7 @@ fun AdvancedPromptPanel(
             section = sections.journalPrompt,
             defaultText = sectionDefaults.journalPrompt,
             enabled = enabled,
-            supporting = "Journal turns are plain text. Default compression line is exactly: ${PromptConfig.DEFAULT_JOURNAL_TEXT}.",
+            supporting = "Journal turns are plain text. This section is the compression prompt and the seed journal line. Default: ${PromptConfig.DEFAULT_JOURNAL_TEXT}",
         ) { next -> updateSection { it.copy(journalPrompt = next) } }
         PromptSectionEditor(
             label = "Autonomy / no-user line · default off",
@@ -775,7 +775,7 @@ fun AdvancedPromptPanel(
             }
         }
         Text(
-            "write_journal is toggleable like other action verbs. Journal turns are plain text, offer no tools, and ask: write something.",
+            "write_journal is toggleable like other action verbs. Journal turns are plain text, offer no tools, and use the journal prompt section.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

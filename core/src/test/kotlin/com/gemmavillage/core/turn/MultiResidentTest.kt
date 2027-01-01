@@ -269,14 +269,15 @@ class MultiResidentTest {
         assertFalse("Declined talk keeps names unknown both ways", "resident_2" in decline.state.residentById("resident_1")!!.knownResidents)
         assertTrue(decline.state.residentById("resident_1")!!.pendingAlerts.any { it.contains("declined to talk") })
 
-        // Seven accumulated minutes reach the turn-loss threshold and reset.
-        val nearThreshold = aState.copy(talkMinutes = 6)
-        val thresholdTalk = act(nearThreshold, "talk_to", "target" to "resident_2", "text" to "Long chat.")
+        // After three free exchanges for the same pair, the next exchange costs a turn.
+        val channel = TalkRules.channelId("resident_1", "resident_2")
+        val atLimit = aState.copy(dialogExchanges = mapOf(channel to TalkRules.FREE_EXCHANGES_PER_PAIR))
+        val thresholdTalk = act(atLimit, "talk_to", "target" to "resident_2", "text" to "Long chat.")
         val thresholdAccept = act(thresholdTalk.state.perspective("resident_2"), "accept")
         assertTrue(thresholdAccept.applied)
-        assertTrue("Seven exchange minutes consume a turn", thresholdAccept.forceTurn)
+        assertTrue("Fourth exchange for the pair consumes a turn", thresholdAccept.forceTurn)
         assertFalse(thresholdAccept.noTimeCost)
-        assertEquals(0, thresholdAccept.state.talkMinutes)
+        assertEquals(4, thresholdAccept.state.dialogExchanges[channel])
 
         // Group channel id supports 3+ participants.
         assertEquals("dialog:a+b+c", TalkRules.channelId("c", "a", "b"))

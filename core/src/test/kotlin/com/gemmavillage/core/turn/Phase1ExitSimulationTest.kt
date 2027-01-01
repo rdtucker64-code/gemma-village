@@ -390,7 +390,7 @@ class Phase1ExitSimulationTest {
         assertFalse(added.contains("How things work"))
         assertFalse(added.contains("You wrote down"))
         assertTrue(compressionPrompt.contains("Since you last remembered"))
-        assertTrue(compressionPrompt.endsWith("write something"))
+        assertTrue(compressionPrompt.endsWith("Write what happened, what you noticed, and what you want to do next."))
         assertFalse(compressionPrompt.contains("Call exactly one tool now."))
         assertFalse("Compression has no ambient perception", compressionPrompt.contains("Perception\n"))
         assertFalse(compressionPrompt.contains("shelter is dry", ignoreCase = true))
@@ -570,7 +570,7 @@ class Phase1ExitSimulationTest {
         assertTrue(File(outDir, "run-log.txt").length() > 5_000L)
         assertTrue(File(outDir, "prompt-seed.txt").readText().isNotBlank())
         assertTrue(File(outDir, "prompt-mid-window.txt").readText().contains("ADDED ROLE.TOOL"))
-        assertTrue(File(outDir, "prompt-compression.txt").readText().endsWith("write something"))
+        assertTrue(File(outDir, "prompt-compression.txt").readText().endsWith("Write what happened, what you noticed, and what you want to do next."))
         assertTrue(File(outDir, "prompt-trigger.txt").readText().contains("You are awake."))
         assertTrue(File(outDir, "reply-record-round1.txt").readText().contains("Prompt sent (seed system frame):"))
     }

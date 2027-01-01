@@ -410,7 +410,7 @@ class Phase2ARoundTest {
         val compression = session.startsByTurn.last().second
         assertEquals(FrameKind.COMPRESSION, compression.kind)
         assertEquals("I am awake.", compression.triggerText)
-        assertTrue(compression.text.endsWith("\n\nwrite something"))
+        assertTrue(compression.text.endsWith("\n\nWrite what happened, what I noticed, and what I want to do next."))
         assertFalse(compression.text.contains("What happened, and what do you want to remember?"))
         assertTrue(compression.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         state = journalOutcome.state

@@ -10,6 +10,7 @@ import com.gemmavillage.core.world.ThingResolver
 import com.gemmavillage.core.world.Terrain
 import com.gemmavillage.core.world.TurnKind
 import com.gemmavillage.core.world.WorldGenerator
+import com.gemmavillage.core.world.WorldRules
 import com.gemmavillage.core.world.WorldState
 import com.gemmavillage.core.world.findItemId
 import com.gemmavillage.core.world.itemLabel
@@ -190,6 +191,14 @@ object FuzzyActionParser {
         "sit still" to "do_nothing",
         "wait" to "do_nothing",
         "waiting" to "do_nothing",
+        // follow
+        "follow" to "follow",
+        "following" to "follow",
+        // give
+        "give" to "give",
+        "giving" to "give",
+        "hand over" to "give",
+        "hand" to "give",
         // write_journal
         "write journal" to "write_journal",
         "write in journal" to "write_journal",
@@ -354,6 +363,40 @@ object FuzzyActionParser {
                 )
             }
 
+            "follow" -> {
+                val resident = findResidentPhrase(rest, state)
+                    ?: return FuzzyParseResult(null, 0.35, "verb 'follow' matched \"${verbMatch.phrase}\" but no resident is named", verb, verbMatch.phrase)
+                strictGate(
+                    FuzzyParseResult(
+                        ActionCall("follow", mapOf("target" to resident.target)), 1.0,
+                        "verb 'follow' matched \"${verbMatch.phrase}\"; target '${resident.target}' matched \"${resident.label}\"",
+                        verb, verbMatch.phrase, target = resident.target,
+                    ),
+                    rest.substring(0, resident.start),
+                )
+            }
+
+            "give" -> {
+                val item = findItemPhrase(rest, state)
+                val resident = findResidentPhrase(rest, state)
+                if (item == null || resident == null) {
+                    return FuzzyParseResult(null, 0.35, "verb 'give' matched \"${verbMatch.phrase}\" but no carried item or resident is named", verb, verbMatch.phrase)
+                }
+                val count = extractCount(rest.substring(0, resident.start))
+                val args = LinkedHashMap<String, String?>()
+                args["item"] = item.target
+                args["to"] = resident.target
+                if (count != null) args["count"] = count.toString()
+                strictGate(
+                    FuzzyParseResult(
+                        ActionCall("give", args), 1.0,
+                        "verb 'give' matched \"${verbMatch.phrase}\"; item '${item.target}' to '${resident.target}'",
+                        verb, verbMatch.phrase, target = item.target, count = count,
+                    ),
+                    rest.substring(0, item.start),
+                )
+            }
+
             "take" -> {
                 val node = findThingPhrase(rest, state, strictTargets)
                     ?: return FuzzyParseResult(null, 0.35, "verb 'take' matched \"${verbMatch.phrase}\" but no thing is named", verb, verbMatch.phrase)
@@ -476,6 +519,19 @@ object FuzzyActionParser {
         "place", "put_in_ground" -> {
             val item = action.arguments["item"].orEmpty()
             if (!isCarriedItem(state, item)) "item '$item' is not carried" else null
+        }
+        "follow" -> {
+            val target = action.arguments["target"].orEmpty()
+            if (WorldRules.resolveOtherResident(state, target) == null) "resident '$target' is not here" else null
+        }
+        "give" -> {
+            val item = action.arguments["item"].orEmpty()
+            val target = action.arguments["to"].orEmpty()
+            when {
+                !isCarriedItem(state, item) -> "item '$item' is not carried"
+                WorldRules.resolveOtherResident(state, target) == null -> "resident '$target' is not here"
+                else -> null
+            }
         }
         "combine" -> {
             val a = action.arguments["a"].orEmpty()
@@ -641,6 +697,33 @@ object FuzzyActionParser {
             (NODE_ALIASES[kind].orEmpty() + state.config.generation.nodeLabel(kind)).map { it.lowercase(Locale.US) }
         }
         return nodeLabels.none { it == match.label.lowercase(Locale.US) || match.label.lowercase(Locale.US).contains(it) }
+    }
+
+    private fun findResidentPhrase(lower: String, state: WorldState): PhraseMatch? {
+        val candidates = ArrayList<PhraseMatch>()
+        val aliases = listOf(
+            "the other resident", "other resident", "another resident", "someone else",
+            "the other person", "other person", "the other", "other", "someone",
+        )
+        for (alias in aliases) {
+            wordRegex(alias).find(lower)?.let { m ->
+                candidates += PhraseMatch(m.range.first, m.range.last + 1, alias, alias)
+            }
+        }
+        for (resident in state.residents) {
+            if (resident.name.isNotBlank()) {
+                wordRegex(resident.name).find(lower)?.let { m ->
+                    candidates += PhraseMatch(m.range.first, m.range.last + 1, resident.name, resident.name)
+                }
+            }
+            if (resident.id.isNotBlank() && '_' in resident.id) {
+                Regex("(?<![a-z0-9_])${Regex.escape(resident.id.lowercase(Locale.US))}(?![a-z0-9_])")
+                    .find(lower)?.let { m ->
+                        candidates += PhraseMatch(m.range.first, m.range.last + 1, resident.id, resident.id)
+                    }
+            }
+        }
+        return candidates.minWithOrNull(compareBy<PhraseMatch> { it.start }.thenByDescending { it.end - it.start })
     }
 
     private fun findItemPhrase(lower: String, state: WorldState): PhraseMatch? {

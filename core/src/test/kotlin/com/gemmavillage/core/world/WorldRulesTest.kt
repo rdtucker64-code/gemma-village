@@ -634,7 +634,7 @@ class WorldRulesTest {
             if (text == seed) {
                 assertTrue("Softened seed order line is used", text.endsWith("Choose a tool to use."))
             } else {
-                assertTrue("Compression ends with the bare plain-text prompt", text.endsWith("write something"))
+                assertTrue("Compression ends with the journal shape prompt", text.endsWith("Write what happened, what you noticed, and what you want to do next."))
             }
             assertFalse("Old order line is gone", text.contains("Call exactly one tool now"))
             assertNoClock(text)

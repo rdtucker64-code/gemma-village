@@ -47,7 +47,7 @@ class PromptConfigTest {
         val firstSeed = ResidentPrompts.buildSeedFrame(state, emptyList(), ResidentActionFormat.NATIVE_TOOL_CALLS, ResidentUpdateVoice.FIRST_PERSON)
         assertEquals("I am awake.", firstSeed.triggerText)
         val firstCompression = ResidentPrompts.buildCompressionFrame(state, emptyList(), format = ResidentActionFormat.NATIVE_TOOL_CALLS, voice = ResidentUpdateVoice.FIRST_PERSON)
-        assertTrue(firstCompression.text.endsWith("\n\nWhat stays with you?"))
+        assertTrue(firstCompression.text.endsWith("\n\nWhat stays with me?"))
     }
 
     @Test
@@ -106,7 +106,7 @@ class PromptConfigTest {
         val offered = V1Tools.offeredIn(state, TurnKind.ACTION)
         assertEquals(V1Tools.PHASE_5_ACTION_VERBS, offered)
         assertEquals(V1Tools.JOURNAL_VERBS, V1Tools.offeredIn(state, TurnKind.JOURNAL))
-        for (verb in listOf("examine", "combine", "place", "put_in_ground", "write_journal")) {
+        for (verb in listOf("examine", "combine", "place", "put_in_ground", "write_journal", "follow", "give")) {
             assertTrue("New world from old saved defaults offers $verb", offered.contains(verb))
         }
 
@@ -138,7 +138,7 @@ class PromptConfigTest {
         assertFalse("Old snapshot has no marker", oldSnapshot.contains("verbSetVersion"))
         val migratedSnapshot = WorldSnapshot.decode(oldSnapshot)
         assertEquals(
-            setOf("check_body", "rest") + PromptConfig.PHASE_2B_ADDED_ACTION_VERBS + PromptConfig.MULTI_RESIDENT_ADDED_ACTION_VERBS,
+            setOf("check_body", "rest") + PromptConfig.PHASE_2B_ADDED_ACTION_VERBS + PromptConfig.MULTI_RESIDENT_ADDED_ACTION_VERBS + PromptConfig.FOLLOW_GIVE_ADDED_ACTION_VERBS,
             V1Tools.offeredIn(migratedSnapshot, TurnKind.ACTION),
         )
     }
