@@ -11,9 +11,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
       - name: Fetch and apply patch
         run: |
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
           curl -fsSL https://envs.sh/I47hyrOb.patch -o /tmp/follow-give.patch
           git am --3way /tmp/follow-give.patch
       - name: Push main
