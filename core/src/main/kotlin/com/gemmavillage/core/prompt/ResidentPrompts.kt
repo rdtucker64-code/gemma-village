@@ -145,17 +145,18 @@ object ResidentPrompts {
         voice: ResidentUpdateVoice = ResidentUpdateVoice.SECOND_PERSON,
     ): PromptSectionDefaults {
         val protected = setOf(PromptConfig.DEFAULT_HONESTY_LINE)
-        val rules = ResidentVoice.frameRules(baseRuleLines(state, format), voice, protected).joinToString("\n")
+        val rules = ResidentVoice.frameRules(listOf(RULES_HEADER) + baseRuleLines(state, format), voice, protected).joinToString("\n")
         val energy = ResidentVoice.frameRules(energyRuleLines(state), voice, protected).joinToString("\n")
         val hunger = ResidentVoice.frameRules(hungerRuleLines(state), voice, protected).joinToString("\n")
         val recName = recordedName(state)
         val nameDefault = if (recName.isEmpty()) "" else ResidentVoice.frameText("Your name is $recName.", voice)
+        val journalDefault = ResidentVoice.frameRules(PromptConfig.DEFAULT_JOURNAL_SECTION.lines(), voice, protected).joinToString("\n")
         return PromptSectionDefaults(
             name = nameDefault,
             worldRules = rules,
             energy = energy,
             hunger = hunger,
-            journalPrompt = ResidentVoice.frameText(PromptConfig.DEFAULT_JOURNAL_PROMPT, voice),
+            journalPrompt = journalDefault,
             autonomy = ResidentVoice.frameText(PromptConfig.DEFAULT_AUTONOMY_LINE, voice),
         )
     }
@@ -192,7 +193,7 @@ object ResidentPrompts {
         val sections = prompts.sections.normalized()
         renderSection(state, sections.name, defaults.name, voice, isName = true)?.let { layers["identity"] = it }
         renderSection(state, sections.worldRules, defaults.worldRules, voice)?.let { value ->
-            layers["rules"] = mandatoryLayer(RULES_HEADER, value.lines(), PromptBudget.RULES_TOKENS, "rules", overflows)
+            layers["rules"] = mandatoryLayer(null, value.lines(), PromptBudget.RULES_TOKENS, "rules", overflows)
         }
         renderSection(state, sections.energy, defaults.energy, voice)?.let { layers["energy"] = it }
         renderSection(state, sections.hunger, defaults.hunger, voice)?.let { layers["hunger"] = it }
@@ -217,27 +218,35 @@ object ResidentPrompts {
         val prompts = state.config.prompts.normalized()
         val trigger = triggerText(state, voice)
         val defaults = promptSectionDefaults(state, format, voice)
-        val journal = selectJournalLayer(state, ownJournal, overflows, voice)
-        val stateText = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
-        val alerts = alertsLayer(state, voice)
         val layers = LinkedHashMap<String, String>()
         appendSectionLayers(layers, state, prompts, defaults, voice, overflows)
         val sections = prompts.sections.normalized()
         renderSection(state, sections.journalPrompt, defaults.journalPrompt, voice)?.let { layers["journal_prompt"] = it }
         renderSection(state, sections.autonomy, defaults.autonomy, voice)?.let { layers["autonomy"] = it }
-        layers["journal"] = journal
-        layers["state"] = stateText
-        if (!state.resident.asleep) layers["perception"] = perceptionLayer(state, voice)
-        layers["alerts"] = alerts
-        val talkLines = pendingTalkLines(state, voice)
-        if (talkLines.isNotEmpty()) layers["talk"] = talkLines.joinToString("\n")
-        // (perception is always full in a seed frame)
-        if (format == ResidentActionFormat.FUZZY_TEXT) {
-            layers["action"] = ResidentVoice.frameText(fuzzyActionLayer(prompts.effectiveActionVerbs()), voice)
+        // Only included sections contribute lines. A lone section renders alone; runtime context
+        // joins when at least two sections are active. All sections off gives an empty seed.
+        val sectionCount = layers.size
+        val journalOn = sections.journalPrompt.included
+        val worldOn = sections.worldRules.included
+        if (sectionCount >= 2) {
+            if (journalOn) {
+                layers["journal"] = selectJournalLayer(state, ownJournal, overflows, voice)
+            }
+            if (worldOn) {
+                layers["state"] = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
+                if (!state.resident.asleep) layers["perception"] = perceptionLayer(state, voice)
+                layers["alerts"] = alertsLayer(state, voice)
+                val talkLines = pendingTalkLines(state, voice)
+                if (talkLines.isNotEmpty()) layers["talk"] = talkLines.joinToString("\n")
+                // (perception is always full in a seed frame)
+                if (format == ResidentActionFormat.FUZZY_TEXT) {
+                    layers["action"] = ResidentVoice.frameText(fuzzyActionLayer(prompts.effectiveActionVerbs()), voice)
+                }
+            }
         }
         val text = compose(
             layers,
-            callLine = format == ResidentActionFormat.NATIVE_TOOL_CALLS,
+            callLine = sectionCount >= 2 && format == ResidentActionFormat.NATIVE_TOOL_CALLS,
             orderLine = CALL_TOOL_LINE,
         )
         return ConversationFrame(
@@ -313,29 +322,34 @@ object ResidentPrompts {
         val overflows = ArrayList<String>()
         val prompts = state.config.prompts.normalized()
         val defaults = promptSectionDefaults(state, format, voice)
-        val journal = selectJournalLayer(state, ownJournal, overflows, voice)
-        val eventLines = eventsLines(state, history, voice)
-        val eventsHeader = ResidentVoice.frameText(EVENTS_HEADER, voice)
-        val keptEvents = fitOptionalLines(eventsHeader, eventLines, PromptBudget.EVENTS_TOKENS)
-        val events = if (keptEvents.isEmpty()) "" else (listOf(eventsHeader) + keptEvents).joinToString("\n")
-        val stateText = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
-        val alerts = alertsLayer(state, voice)
         val layers = LinkedHashMap<String, String>()
         appendSectionLayers(layers, state, prompts, defaults, voice, overflows)
         val sections = prompts.sections.normalized()
         renderSection(state, sections.autonomy, defaults.autonomy, voice)?.let { layers["autonomy"] = it }
-        layers["journal"] = journal
-        layers["events"] = events
-        layers["state"] = stateText
-        layers["alerts"] = alerts
         val question = renderSection(state, sections.journalPrompt, defaults.journalPrompt, voice).orEmpty()
-        val text = buildString {
-            append(compose(layers, callLine = false))
-            if (question.isNotEmpty()) {
-                appendLine()
-                appendLine()
-                append(question)
+        val activeSections = layers.size + if (question.isNotEmpty()) 1 else 0
+        val journalOn = sections.journalPrompt.included
+        val worldOn = sections.worldRules.included
+        if (activeSections >= 2) {
+            if (journalOn) {
+                val journal = selectJournalLayer(state, ownJournal, overflows, voice)
+                val eventLines = eventsLines(state, history, voice)
+                val eventsHeader = ResidentVoice.frameText(EVENTS_HEADER, voice)
+                val keptEvents = fitOptionalLines(eventsHeader, eventLines, PromptBudget.EVENTS_TOKENS)
+                val events = if (keptEvents.isEmpty()) "" else (listOf(eventsHeader) + keptEvents).joinToString("\n")
+                layers["journal"] = journal
+                layers["events"] = events
             }
+            if (worldOn) {
+                layers["state"] = mandatoryLayer(NOW_HEADER, nowLines(state, voice), PromptBudget.STATE_TOKENS, "state", overflows)
+                layers["alerts"] = alertsLayer(state, voice)
+            }
+        }
+        val body = compose(layers, callLine = false)
+        val text = when {
+            body.isEmpty() -> question
+            question.isEmpty() -> body
+            else -> "$body\n\n$question"
         }
         return ConversationFrame(
             kind = FrameKind.COMPRESSION,
@@ -379,7 +393,6 @@ object ResidentPrompts {
             "Calling the same verb again continues an activity. Any other action ends it."
         }
         rules += "Talking to another resident takes no time or energy. They accept or decline in their own turn."
-        rules += PromptConfig.DEFAULT_HONESTY_LINE
         return rules
     }
 

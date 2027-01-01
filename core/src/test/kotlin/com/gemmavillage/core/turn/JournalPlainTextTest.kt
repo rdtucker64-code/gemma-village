@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.FrameKind
 import com.gemmavillage.core.world.JournalEntry
@@ -87,7 +88,7 @@ class JournalPlainTextTest {
 
         val frame = session.frames.single()
         assertEquals(FrameKind.COMPRESSION, frame.kind)
-        assertTrue("Final line is the default journal shape", frame.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
+        assertTrue("Final line is the default journal shape", frame.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
         assertFalse("Compression has no ambient perception", frame.text.contains("\nPerception\n"))
         assertTrue("Compression offers no tools", frame.options.offeredTools.isEmpty())
         assertEquals(0, session.sendCount)

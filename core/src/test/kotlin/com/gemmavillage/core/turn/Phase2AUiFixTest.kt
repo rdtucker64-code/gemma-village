@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.ConversationFrame
@@ -194,7 +195,7 @@ class Phase2AUiFixTest {
         // The compression frame inside the run asks the first-person question.
         val compression = session.starts.firstOrNull { it.kind == FrameKind.COMPRESSION }
         assertTrue("Scripted run includes a compression frame", compression != null)
-        assertTrue(compression!!.text.endsWith("\n\nWrite what happened, what I noticed, and what I want to do next."))
+        assertTrue(compression!!.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\nWrite what happened, what I noticed, and what I want to do next."))
         assertFalse(compression.text.contains("What happened, and what do you want to remember?"))
         assertTrue(compression.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
         assertEquals("I am awake.", compression.triggerText)
@@ -221,7 +222,7 @@ class Phase2AUiFixTest {
             ResidentUpdateVoice.FIRST_PERSON,
         )
         assertTrue(compressionWithJournal.text.contains(expectedJournalBlock))
-        assertTrue(compressionWithJournal.text.endsWith("\n\nWrite what happened, what I noticed, and what I want to do next."))
+        assertTrue(compressionWithJournal.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\nWrite what happened, what I noticed, and what I want to do next."))
         assertEquals("I am awake.", compressionWithJournal.triggerText)
 
         // The journal layer labels entries as past only. No goal, task, or instruction wording.
@@ -261,7 +262,7 @@ class Phase2AUiFixTest {
             appendLine("VOICE CHECKS")
             appendLine("First seed trigger: ${firstStart.triggerText}")
             appendLine("All session frame triggers: ${session.starts.map { it.triggerText }.distinct().joinToString(", ")}")
-            appendLine("Compression final line: journal shape present=${compression.text.endsWith("\n\nWrite what happened, what I noticed, and what I want to do next.")}")
+            appendLine("Compression final line: journal shape present=${compression.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\nWrite what happened, what I noticed, and what I want to do next.")}")
             appendLine("Journal honesty line exact: ${compression.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE)}")
             appendLine("First three updates:")
             for ((i, update) in session.updates.take(3).withIndex()) {

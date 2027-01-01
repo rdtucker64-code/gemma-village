@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.ConversationFrame
@@ -324,8 +325,8 @@ class FuzzyComparisonTest {
             emptyList(),
             ResidentActionFormat.FUZZY_TEXT,
         )
-        assertTrue("Native compression is plain text", compressionNative.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
-        assertTrue("Fuzzy compression is plain text", compressionFuzzy.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
+        assertTrue("Native compression is plain text", compressionNative.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
+        assertTrue("Fuzzy compression is plain text", compressionFuzzy.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
         assertEquals(
             "Both formats use the same compression frame except the verb word",
             compressionNative.text.replace("Calling the same verb", "Writing the same verb"),

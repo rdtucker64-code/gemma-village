@@ -1,5 +1,6 @@
 package com.gemmavillage.core.world
 
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.WorldConfig
 import com.gemmavillage.core.world.ResidentActionFormat
@@ -136,8 +137,8 @@ class ResidentPromptsTest {
         val state = world()
         val native = ResidentPrompts.buildCompressionFrame(state, emptyList())
         val fuzzy = ResidentPrompts.buildCompressionFrame(state, emptyList(), emptyList(), ResidentActionFormat.FUZZY_TEXT)
-        assertTrue(native.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
-        assertTrue(fuzzy.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
+        assertTrue(native.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
+        assertTrue(fuzzy.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
         assertFalse(fuzzy.text.lowercase().contains("tool"))
         assertFalse(fuzzy.text.lowercase().contains("function"))
         assertFalse(fuzzy.text.lowercase().contains("schema"))
@@ -223,7 +224,7 @@ class ResidentPromptsTest {
         assertTrue(frame.text.contains("You take 2 berries from the berry bush."))
         assertTrue(frame.text.contains("You rest a while."))
         assertTrue(frame.text.contains("Right now\n- You are not in the middle of anything."))
-        assertTrue(frame.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
+        assertTrue(frame.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
         assertFalse(frame.text.contains("What happened, and what do you want to remember?"))
         assertFalse(frame.text.contains("Call exactly one tool now."))
         assertFalse("No user speech wrapper", frame.text.contains("USER") || frame.text.contains("user:"))

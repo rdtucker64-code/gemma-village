@@ -137,6 +137,7 @@ data class PromptConfig(
         const val DEFAULT_NAME_LINE = "Your name is {name}."
         const val DEFAULT_JOURNAL_PROMPT = "Write what happened, what you noticed, and what you want to do next."
         const val DEFAULT_JOURNAL_TEXT = DEFAULT_JOURNAL_PROMPT
+        const val DEFAULT_JOURNAL_SECTION = "$DEFAULT_HONESTY_LINE\n$DEFAULT_JOURNAL_PROMPT"
         const val DEFAULT_AUTONOMY_LINE = "You are autonomous. No one is giving you instructions or waiting for a reply."
 
         val ACTION_VERB_CATALOG: List<String> = listOf(

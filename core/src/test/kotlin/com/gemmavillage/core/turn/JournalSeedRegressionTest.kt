@@ -300,10 +300,10 @@ class JournalSeedRegressionTest {
                 PromptConfig(
                     sections = com.gemmavillage.core.config.PromptSectionSettings(
                         name = com.gemmavillage.core.config.PromptSection(included = false),
-                        worldRules = com.gemmavillage.core.config.PromptSection(included = false),
+                        worldRules = com.gemmavillage.core.config.PromptSection(included = true),
                         energy = com.gemmavillage.core.config.PromptSection(included = false),
                         hunger = com.gemmavillage.core.config.PromptSection(included = false),
-                        journalPrompt = com.gemmavillage.core.config.PromptSection(included = false),
+                        journalPrompt = com.gemmavillage.core.config.PromptSection(included = true),
                         autonomy = com.gemmavillage.core.config.PromptSection(included = false),
                     ),
                 ),

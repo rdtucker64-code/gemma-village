@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.model.ModelRunSettings
 import com.gemmavillage.core.prompt.FrameKind
 import com.gemmavillage.core.world.ActionCall
@@ -69,7 +70,7 @@ class CompressionFailureTest {
         assertEquals(0, session.sendCount)
         for (frame in session.frames) {
             assertEquals(FrameKind.COMPRESSION, frame.kind)
-            assertTrue(frame.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
+            assertTrue(frame.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
             assertFalse(frame.text.contains("\nPerception\n"))
         }
     }
@@ -103,7 +104,7 @@ class CompressionFailureTest {
         assertTrue("A failed journal turn must not seed the action conversation", !outcome.state.resident.conversationSeeded)
         for (frame in session.frames) {
             assertEquals(FrameKind.COMPRESSION, frame.kind)
-            assertTrue(frame.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
+            assertTrue(frame.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
             assertFalse(frame.text.contains("\nPerception\n"))
         }
     }

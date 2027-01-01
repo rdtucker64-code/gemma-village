@@ -693,7 +693,7 @@ fun AdvancedPromptPanel(
             section = sections.worldRules,
             defaultText = sectionDefaults.worldRules,
             enabled = enabled,
-            supporting = "Time, free information, rain effort, repeat verbs, and journal honesty.",
+            supporting = "The How things work header plus time, free information, rain effort, and repeat verbs.",
         ) { next -> updateSection { it.copy(worldRules = next) } }
         PromptSectionEditor(
             label = "Energy explanation",
@@ -714,7 +714,7 @@ fun AdvancedPromptPanel(
             section = sections.journalPrompt,
             defaultText = sectionDefaults.journalPrompt,
             enabled = enabled,
-            supporting = "Journal turns are plain text. This section is the compression prompt and the seed journal line. Default: ${PromptConfig.DEFAULT_JOURNAL_TEXT}",
+            supporting = "Journal honesty, the journal header, and the plain-text journal prompt. This section is the compression prompt and the seed journal line.",
         ) { next -> updateSection { it.copy(journalPrompt = next) } }
         PromptSectionEditor(
             label = "Autonomy / no-user line · default off",

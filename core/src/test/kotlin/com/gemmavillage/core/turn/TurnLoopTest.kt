@@ -1,5 +1,6 @@
 package com.gemmavillage.core.turn
 
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.config.BodyRuleConfig
 import com.gemmavillage.core.config.Phenomenon
 import com.gemmavillage.core.model.ModelRunSettings
@@ -316,7 +317,7 @@ class TurnLoopTest {
         assertEquals(1, session.startCount)
         assertEquals(FrameKind.COMPRESSION, session.frames[0].kind)
         val compressionText = session.frames[0].text
-        assertTrue(compressionText.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
+        assertTrue(compressionText.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
         assertFalse(compressionText.contains("What happened, and what do you want to remember?"))
         assertFalse(compressionText.contains("\n\nPerception\n"))
         assertTrue(compressionText.contains("Since you last remembered"))
@@ -386,7 +387,7 @@ class TurnLoopTest {
         for (frame in session.frames) {
             assertEquals(FrameKind.COMPRESSION, frame.kind)
             assertTrue("Detailed events retained in every attempt", frame.text.contains("DETAIL_KEPT_ACROSS_FAILURE"))
-            assertTrue(frame.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
+            assertTrue(frame.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
             assertFalse(frame.text.contains("\n\nPerception\n"))
             assertFalse(frame.text.contains("SECRET_CHAIN_0"))
         }

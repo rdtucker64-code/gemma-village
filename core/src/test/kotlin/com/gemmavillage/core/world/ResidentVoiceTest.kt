@@ -1,5 +1,6 @@
 package com.gemmavillage.core.world
 
+import com.gemmavillage.core.config.PromptConfig
 import com.gemmavillage.core.prompt.FrameKind
 import com.gemmavillage.core.prompt.ResidentPrompts
 import com.gemmavillage.core.world.ResidentUpdateVoice.FIRST_PERSON
@@ -226,8 +227,8 @@ class ResidentVoiceTest {
         assertEquals(compSecond.text, compName.text)
         assertEquals(ResidentVoice.JOURNAL_QUESTION, ResidentVoice.journalQuestion(SECOND_PERSON))
         assertEquals("Calla, you are awake.", compName.triggerText)
-        assertTrue(compSecond.text.endsWith("\n\nWrite what happened, what you noticed, and what you want to do next."))
-        assertTrue(compFirst.text.endsWith("\n\nWrite what happened, what I noticed, and what I want to do next."))
+        assertTrue(compSecond.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
+        assertTrue(compFirst.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\nWrite what happened, what I noticed, and what I want to do next."))
         assertFalse(compSecond.text.contains("What happened, and what do you want to remember?"))
         assertFalse(compFirst.text.contains("What happened, and what do I want to remember?"))
         assertTrue(compFirst.text.contains(ResidentVoice.JOURNAL_HONESTY_LINE))
