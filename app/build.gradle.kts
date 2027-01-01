@@ -13,7 +13,7 @@ android {
         applicationId = "com.gemmavillage.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
+        versionCode = 35
         versionName = "0.7.0-follow-give"
     }
 

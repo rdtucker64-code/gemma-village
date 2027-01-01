@@ -358,7 +358,7 @@ class TurnLoopTest {
     }
 
     @Test
-    fun failedCompressionRetainsDetailLogsFailureAndUsesBoundedRetries() {
+    fun blankCompressionRetriesOnceThenSavesEmptyEntryAndProceeds() {
         val base = world()
         val history = listOf(
             com.gemmavillage.core.prompt.PromptHistoryEntry(
@@ -377,26 +377,27 @@ class TurnLoopTest {
         val session = PersistentTestSession()
         repeat(3) { session.enqueue(noCall(text = "", thought = "SECRET_CHAIN_$it")) }
         val outcome = run(state, session, kind = TurnKind.JOURNAL, history = history)
-        assertTrue(outcome.failed)
-        assertFalse(outcome.consumedSlot)
-        assertEquals(TurnPolicy.END_NO_TOOL_CALL, outcome.endReason)
-        assertEquals(3, outcome.attempts.size)
-        assertEquals(listOf(512, 256, 0), outcome.attempts.map { it.options.thinkingBudgetTokens })
-        assertEquals("Fresh compression frame per bounded attempt", 3, session.startCount)
-        assertEquals(3, session.frames.size)
-        for (frame in session.frames) {
-            assertEquals(FrameKind.COMPRESSION, frame.kind)
-            assertTrue("Detailed events retained in every attempt", frame.text.contains("DETAIL_KEPT_ACROSS_FAILURE"))
-            assertTrue(frame.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
-            assertFalse(frame.text.contains("\n\nPerception\n"))
-            assertFalse(frame.text.contains("SECRET_CHAIN_0"))
-        }
-        assertTrue("Compression stays pending", outcome.state.resident.pendingCompression)
-        assertEquals(24, outcome.state.resident.awakeTurnsSinceCompression)
-        assertEquals(-1L, outcome.state.resident.lastCompressionSlot)
-        assertEquals(0, outcome.state.resident.journalCount)
-        assertTrue(outcome.warnings.any { "compression failed after bounded retries" in it && "detailed events retained" in it })
-        assertNull(outcome.journalEntry)
+        assertFalse(outcome.failed)
+        assertTrue(outcome.consumedSlot)
+        assertEquals(TurnPolicy.END_JOURNAL_WRITTEN, outcome.endReason)
+        assertEquals(2, outcome.attempts.size)
+        assertEquals(listOf(512, 256), outcome.attempts.map { it.options.thinkingBudgetTokens })
+        assertEquals("One retry reuses the compression frame", 1, session.startCount)
+        assertEquals(1, session.retryCount)
+        assertEquals(listOf(ResidentPrompts.JOURNAL_RETRY_LINE), session.retryPrompts)
+        assertEquals(1, session.frames.size)
+        val frame = session.frames.single()
+        assertEquals(FrameKind.COMPRESSION, frame.kind)
+        assertTrue("Detailed events retained in every attempt", frame.text.contains("DETAIL_KEPT_ACROSS_FAILURE"))
+        assertTrue(frame.text.endsWith("\n\n${PromptConfig.DEFAULT_HONESTY_LINE}\n${PromptConfig.DEFAULT_JOURNAL_PROMPT}"))
+        assertFalse(frame.text.contains("\n\nPerception\n"))
+        assertFalse(frame.text.contains("SECRET_CHAIN_0"))
+        assertFalse("Compression proceeds", outcome.state.resident.pendingCompression)
+        assertEquals(0, outcome.state.resident.awakeTurnsSinceCompression)
+        assertEquals(1, outcome.state.resident.journalCount)
+        assertNotNull(outcome.journalEntry)
+        assertEquals("", outcome.journalEntry!!.text)
+        assertTrue(outcome.warnings.any { "empty journal entry" in it })
     }
 
     @Test

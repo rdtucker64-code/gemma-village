@@ -111,6 +111,7 @@ object ResidentPrompts {
     const val RULES_HEADER = "How things work"
     const val ACTION_HEADER = "How you act"
     const val FUZZY_JOURNAL_LINE = "Write your journal entry in plain words in your reply."
+    const val JOURNAL_RETRY_LINE = "Write your journal entry now."
     const val FUZZY_VERBS_LINE = "check body, check pack, examine, walk, take, eat, combine, place, put in ground, rest, sleep, do nothing"
     const val PERCEPTION_HEADER = "Perception"
     const val TALK_HEADER = "Talk"

@@ -287,17 +287,20 @@ class FuzzyActionParserTest {
         assertFalse("No tool language in fuzzy journal frame", frame.text.lowercase().contains("tool"))
         assertTrue(outcome.attempts.single().fuzzyParse.isBlank())
 
-        // Blank plain-text replies retry to the bound, then fail without advancing time.
+        // Blank plain-text replies retry once, then save an empty entry and proceed.
         val blankSession = PersistentTestSession()
         repeat(3) { blankSession.enqueue(textReply("   ")) }
         val blank = runFuzzy(state, blankSession, kind = TurnKind.JOURNAL)
-        assertTrue(blank.failed)
-        assertEquals(TurnPolicy.END_NO_TOOL_CALL, blank.endReason)
-        assertNull(blank.journalEntry)
-        assertEquals(3, blank.attempts.size)
-        assertEquals(0, blank.timeAdvancedMinutes)
-        assertTrue(blank.state.resident.pendingCompression)
-        assertEquals(24, blank.state.resident.awakeTurnsSinceCompression)
+        assertFalse(blank.failed)
+        assertTrue(blank.consumedSlot)
+        assertEquals(TurnPolicy.END_JOURNAL_WRITTEN, blank.endReason)
+        assertNotNull(blank.journalEntry)
+        assertEquals("", blank.journalEntry!!.text)
+        assertEquals(2, blank.attempts.size)
+        assertEquals(1, blankSession.retryCount)
+        assertEquals(15, blank.timeAdvancedMinutes)
+        assertFalse(blank.state.resident.pendingCompression)
+        assertEquals(0, blank.state.resident.awakeTurnsSinceCompression)
     }
 
     @Test

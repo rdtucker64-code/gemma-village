@@ -1403,8 +1403,13 @@ object WorldRules {
      * Save a plain-text compression journal reply verbatim: no trim, no truncation, newlines
      * kept. Used only on JOURNAL turns, which offer no tools and never execute tool calls.
      */
-    fun writeCompressionJournal(state: WorldState, rawText: String, nowEpochMs: Long): CallResult {
-        if (rawText.isBlank()) return refuse(state, "A journal entry cannot be blank.", invalid = true)
+    fun writeCompressionJournal(
+        state: WorldState,
+        rawText: String,
+        nowEpochMs: Long,
+        allowBlank: Boolean = false,
+    ): CallResult {
+        if (rawText.isBlank() && !allowBlank) return refuse(state, "A journal entry cannot be blank.", invalid = true)
         val resident = state.resident
         val day = WorldClock.dayOf(state.slot)
         val map = mapOf(state)

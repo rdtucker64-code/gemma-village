@@ -377,6 +377,51 @@ class TurnLoop(
         val offerActiveAtStart = priorOffer != null && !journalTurn &&
             initialState.resident.replyCount < priorOffer.expiresAfterReplyCount
         var offerStillAvailable = offerActiveAtStart
+        var partialJournalText = ""
+
+        fun completeJournalWrite(res: CallResult): Boolean {
+            val entry = res.journalEntry ?: return false
+            journalEntry = entry
+            consumed = true
+            onJournal(entry)
+            state = res.state
+            if (state.resident.asleep) {
+                val sleepRes = WorldRules.completeSleep(state)
+                state = sleepRes.state
+                wakeReason = sleepRes.wakeReason
+                timeAdvanced = sleepRes.minutes
+            } else {
+                val timeRes = advanceClock(state)
+                state = timeRes.state
+                wakeReason = timeRes.wakeReason
+                timeAdvanced = timeRes.minutes
+            }
+            val resident = state.resident
+            state = state.copy(
+                resident = resident.copy(
+                    pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
+                    pendingResult = "",
+                    pendingOffer = null,
+                    conversationSeeded = false,
+                    consecutiveInfoReplies = 0,
+                    consecutiveRefusals = 0,
+                    infoCallsThisTurn = emptyList(),
+                    replyCount = replyCountBefore + 1,
+                    contextSeedTokens = 0,
+                    contextUpdateTokens = 0,
+                    contextReplyTokens = 0,
+                    windowReplies = 0,
+                    lastPerception = emptyList(),
+                    perceptionDirty = false,
+                    resultOnlyNextUpdate = false,
+                ),
+            )
+            ctxSeed = 0
+            ctxUpdate = 0
+            ctxReply = 0
+            ctxReplies = 0
+            return true
+        }
 
         val attemptsLimit = maxAttempts.coerceAtLeast(1)
         var actionAttempt = 0
@@ -403,6 +448,10 @@ class TurnLoop(
                         } else {
                             ""
                         },
+                    )
+                    journalTurn && actionAttempt > 0 -> session.retryWithPrompt(
+                        options,
+                        ResidentPrompts.JOURNAL_RETRY_LINE,
                     )
                     mode == "update" -> session.send(update!!, options)
                     else -> session.start(frame!!, options)
@@ -449,69 +498,40 @@ class TurnLoop(
                 endReason = TurnPolicy.END_WALL_CAP
                 noActionReason = "wall-clock cap reached before an action"
             } else if (journalTurn) {
-                // Compression is plain text only: no tools are offered or executed, and the
-                // reply's plain text channel is saved verbatim.
-                val rawJournal = reply.text
-                if (rawJournal.isBlank()) {
-                    endReason = if (reply.calls.isNotEmpty()) {
+                // A journal turn accepts plain text, a write_journal entry, or the text
+                // argument of another tool call. No text gets one retry; after that an empty
+                // or partial entry is saved so compression always proceeds.
+                val calls = reply.calls
+                val writeCall = calls.firstOrNull { it.tool == "write_journal" }
+                val writeEntry = writeCall?.arguments?.get("entry")?.takeIf { it.isNotBlank() }
+                val candidate: String? = when {
+                    writeEntry != null -> writeEntry
+                    calls.isNotEmpty() -> calls.asSequence()
+                        .filter { it.tool != "write_journal" }
+                        .mapNotNull { journalTextArgument(it) }
+                        .firstOrNull()
+                    reply.text.isNotBlank() -> reply.text
+                    else -> null
+                }
+                if (reply.text.isNotBlank()) partialJournalText = reply.text
+                if (candidate == null) {
+                    endReason = if (calls.isNotEmpty()) {
                         TurnPolicy.END_CALL_REFUSED
                     } else {
                         TurnPolicy.END_NO_TOOL_CALL
                     }
-                    noActionReason = if (reply.calls.isNotEmpty()) {
-                        "tool call refused on journal turn; plain text is required"
-                    } else {
-                        "compression reply was blank"
+                    noActionReason = when {
+                        calls.isNotEmpty() && writeCall != null -> "write_journal call had no entry text"
+                        calls.isNotEmpty() -> "tool call refused on journal turn; no journal text found"
+                        else -> "compression reply was blank"
                     }
                 } else {
                     attempted = 1
-                    val res = WorldRules.writeCompressionJournal(state, rawJournal, nowEpochMs)
+                    val res = WorldRules.writeCompressionJournal(state, candidate, nowEpochMs)
                     callResult = res
                     finalResult = res
-                    if (res.applied && res.journalEntry != null) {
-                        journalEntry = res.journalEntry
+                    if (completeJournalWrite(res)) {
                         validCall = true
-                        consumed = true
-                        onJournal(res.journalEntry)
-                        state = res.state
-                        var resultText = res.resultText
-                        if (state.resident.asleep) {
-                            val sleepRes = WorldRules.completeSleep(state)
-                            state = sleepRes.state
-                            if (sleepRes.resultText.isNotBlank()) resultText = "$resultText ${sleepRes.resultText}"
-                            wakeReason = sleepRes.wakeReason
-                            timeAdvanced = sleepRes.minutes
-                        } else {
-                            val timeRes = advanceClock(state)
-                            state = timeRes.state
-                            if (timeRes.resultText.isNotBlank()) resultText = "$resultText ${timeRes.resultText}"
-                            wakeReason = timeRes.wakeReason
-                            timeAdvanced = timeRes.minutes
-                        }
-                        val resident = state.resident
-                        state = state.copy(
-                            resident = resident.copy(
-                                pendingAlerts = resident.pendingAlerts.drop(deliveredAlertCount),
-                                pendingResult = "",
-                                pendingOffer = null,
-                                conversationSeeded = false,
-                                consecutiveInfoReplies = 0,
-                                consecutiveRefusals = 0,
-                                infoCallsThisTurn = emptyList(),
-                                replyCount = replyCountBefore + 1,
-                                contextSeedTokens = 0,
-                                contextUpdateTokens = 0,
-                                contextReplyTokens = 0,
-                                windowReplies = 0,
-                                lastPerception = emptyList(),
-                                perceptionDirty = false,
-                                resultOnlyNextUpdate = false,
-                            ),
-                        )
-                        ctxSeed = 0
-                        ctxUpdate = 0
-                        ctxReply = 0
-                        ctxReplies = 0
                         endReason = TurnPolicy.END_JOURNAL_WRITTEN
                     } else {
                         endReason = TurnPolicy.END_CALL_REFUSED
@@ -953,10 +973,15 @@ class TurnLoop(
 
             if (consumed || endReason == TurnPolicy.END_DUPLICATE_CALL) break
             val compressionRefused = journalTurn && (endReason == TurnPolicy.END_CALL_REFUSED || endReason == TurnPolicy.END_NO_TOOL_CALL)
+            val retryLimitReached = if (journalTurn) actionAttempt >= 1 else actionAttempt >= attemptsLimit - 1
             val more = (TurnPolicy.retryable(endReason) || compressionRefused) &&
-                actionAttempt < attemptsLimit - 1 && !shouldStopTurn()
+                !retryLimitReached && !shouldStopTurn()
             if (!more) {
-                failed = (TurnPolicy.failed(endReason) || compressionRefused) && !validCall
+                failed = if (journalTurn) {
+                    false
+                } else {
+                    (TurnPolicy.failed(endReason) || compressionRefused) && !validCall
+                }
                 if (endReason == TurnPolicy.END_STOP_TURN || endReason == TurnPolicy.END_DUPLICATE_CALL) failed = false
                 break
             }
@@ -966,29 +991,36 @@ class TurnLoop(
             allWarnings += "attempt $replyIndex failed ($endReason); retrying with thinking budget $nextBudget"
         }
 
-        if (failed) {
-            if (journalTurn) {
-                allWarnings += "compression failed after bounded retries: detailed events retained and journal remains pending"
-                // Keep pending compression/journal work, slot, time, conversation seed state,
-                // and every other resident field exactly as they were before the failed turn.
-                state = initialState
-                ctxSeed = initialState.resident.contextSeedTokens
-                ctxUpdate = initialState.resident.contextUpdateTokens
-                ctxReply = initialState.resident.contextReplyTokens
-                ctxReplies = initialState.resident.windowReplies
+        if (journalTurn && journalEntry == null && finalReason != TurnPolicy.END_STOP_TURN) {
+            val fallbackText = partialJournalText
+            allWarnings += if (fallbackText.isBlank()) {
+                "journal turn had no journal text after retries; saved an empty journal entry so compression can proceed"
             } else {
-                state = initialState.copy(
-                    resident = initialState.resident.copy(
-                        conversationSeeded = initialSeeded,
-                        pendingResult = initialState.resident.pendingResult,
-                        pendingOffer = null,
-                    ),
-                )
-                ctxSeed = initialState.resident.contextSeedTokens
-                ctxUpdate = initialState.resident.contextUpdateTokens
-                ctxReply = initialState.resident.contextReplyTokens
-                ctxReplies = initialState.resident.windowReplies
+                "journal turn failed after retries; saved a partial journal entry so compression can proceed"
             }
+            val res = WorldRules.writeCompressionJournal(state, fallbackText, nowEpochMs, allowBlank = true)
+            finalResult = res
+            if (completeJournalWrite(res)) {
+                attempted = 1
+                finalReason = TurnPolicy.END_JOURNAL_WRITTEN
+                finalCall = null
+                finalNoAction = null
+                failed = false
+            }
+        }
+
+        if (failed) {
+            state = initialState.copy(
+                resident = initialState.resident.copy(
+                    conversationSeeded = initialSeeded,
+                    pendingResult = initialState.resident.pendingResult,
+                    pendingOffer = null,
+                ),
+            )
+            ctxSeed = initialState.resident.contextSeedTokens
+            ctxUpdate = initialState.resident.contextUpdateTokens
+            ctxReply = initialState.resident.contextReplyTokens
+            ctxReplies = initialState.resident.windowReplies
             timeAdvanced = 0
             wakeReason = null
             roundTimeDue = false
@@ -1043,6 +1075,12 @@ class TurnLoop(
 
     private     fun estimateTokens(text: String): Int =
         if (text.isEmpty()) 0 else (text.length + 3) / 4
+
+    /** Text argument of a non-journal tool call on a journal turn, when present. */
+    private fun journalTextArgument(call: ActionCall): String? {
+        val value = call.arguments["text"] ?: call.arguments["entry"]
+        return value?.takeIf { it.isNotBlank() }
+    }
 
     /** A new offer is valid for one reply only: the reply after the offering turn. */
     private fun nextOffer(offer: RefusalOffer?, replyCountAfterThisTurn: Int): RefusalOffer? =

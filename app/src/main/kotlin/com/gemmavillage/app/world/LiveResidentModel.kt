@@ -341,7 +341,7 @@ class LiveResidentModel(
                 ConversationFrame(FrameKind.SEED, systemText, emptyMap(), 0),
                 options,
             )
-            val suffix = if (native) promptSuffix else ""
+            val suffix = promptSuffix
             transcript.prepareRetry(suffix)
             val update = transcript.updatePending() ?: baseUpdate
             val cleanHistory = transcript.savedMessages()
